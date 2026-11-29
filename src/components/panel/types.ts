@@ -53,6 +53,8 @@ export interface PanelEnrollment {
   lastName: string;
   phone: string;
   course: string;
+  /** شناسه‌ی دوره‌ی متناظر (با تطبیق عنوان) — null یعنی دوره حذف/یافت نشد */
+  courseId: string | null;
   status: string; // new | contacted | enrolled | archived
   groupTitle: string | null;
   paymentMethod: PanelPaymentMethod | null;
@@ -67,6 +69,8 @@ export interface PanelEnrollment {
   discountAmount: number | null;
   /** معدل کارآموز در این دوره (۰ تا ۲۰) — null یعنی هنوز ثبت نشده */
   grade: number | null;
+  /** دوره‌ی متناظر توسط مدیر «پایان یافته» اعلام شده — true یعنی دوره تمام شده است */
+  courseFinished: boolean;
   createdAt: string;
   installments: PanelInstallment[];
   /** حضور و غیاب جلسات دوره — null یعنی دوره‌ی متناظر یافت نشد */
@@ -194,4 +198,101 @@ export interface PanelExamResult {
   hasEssay: boolean;
   finishedAt: string;
   review: PanelReviewQuestion[];
+}
+
+/* ————————————————— صفحه‌ی مستقل دوره (پنل کاربر/استاد) ————————————————— */
+
+/** اطلاعات عمومی دوره — GET /api/panel/course/[id] → course */
+export interface PanelCourseInfo {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  type: string;
+  level: string;
+  instructor: string;
+  hours: number;
+  sessions: number;
+  cashTuition: number;
+  installmentTuition: number;
+  capacity: number;
+  schedule: string;
+  icon: string;
+  imageUrl: string;
+  theme: string;
+  tag: string | null;
+  published: boolean;
+  finished: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** وضعیت بیننده‌ی صفحه‌ی دوره */
+export interface PanelCourseViewer {
+  loggedIn: boolean;
+  role: "student" | "teacher" | null;
+  /** استادِ مالک همین دوره؟ */
+  isOwner: boolean;
+}
+
+/** قسطِ ثبت‌نام‌شده در نمای مالی استاد — بدون note/createdAt */
+export interface PanelCourseEnrolleeInstallment {
+  id: string;
+  index: number;
+  amount: number;
+  dueDate: string;
+  status: PanelInstallmentStatus;
+  paidAt: string | null;
+}
+
+/** ثبت‌نام‌شده‌ی دوره در نمای مالی استاد */
+export interface PanelCourseEnrollee {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  status: string;
+  groupTitle: string | null;
+  paymentMethod: PanelPaymentMethod | null;
+  paymentAmount: number | null;
+  paymentStatus: PanelPaymentStatus;
+  paymentRefId: string | null;
+  paidAt: string | null;
+  discountCode: string | null;
+  discountAmount: number | null;
+  grade: number | null;
+  createdAt: string;
+  installments: PanelCourseEnrolleeInstallment[];
+}
+
+/** خلاصه‌ی مالی دوره برای استاد مالک */
+export interface PanelCourseTeacherSummary {
+  enrolleesCount: number;
+  studentsCount: number;
+  cashPaidCount: number;
+  cashPaidAmount: number;
+  cashPendingCount: number;
+  cashPendingAmount: number;
+  installmentPaidCount: number;
+  installmentPaidAmount: number;
+  installmentPendingCount: number;
+  installmentPendingAmount: number;
+}
+
+/** بخش استادِ مالک — GET /api/panel/course/[id] → teacher */
+export interface PanelCourseTeacherView {
+  summary: PanelCourseTeacherSummary;
+  /** برنامه/قالب اقساط خود دوره (سررسیدها) */
+  installmentPlan: Array<{ index: number; dueDate: string }>;
+  enrollees: PanelCourseEnrollee[];
+}
+
+/** پاسخ کامل GET /api/panel/course/[id] */
+export interface PanelCoursePageData {
+  course: PanelCourseInfo;
+  viewer: PanelCourseViewer;
+  /** ثبت‌نام خود بیننده در همین دوره (در صورت وجود) */
+  enrollment: PanelEnrollment | null;
+  /** نمای مالی استاد مالک (در صورت مالکیت) */
+  teacher: PanelCourseTeacherView | null;
 }

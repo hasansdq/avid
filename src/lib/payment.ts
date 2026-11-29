@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import type { Course, DiscountCode, PaymentSettings } from "@prisma/client";
+import type { Course, DiscountCode, PaymentSettings, Prisma } from "@prisma/client";
 import { computeDiscountAmount, type DiscountValueType } from "@/lib/discount";
 
 /**
@@ -42,8 +42,10 @@ export function isGateway(v: string): v is PaymentGateway {
 }
 
 /** دریافت (و در صورت نبود، ایجاد) تنظیمات یکتای پرداخت */
-export async function getPaymentSettings(): Promise<PaymentSettings> {
-  return db.paymentSettings.upsert({
+export async function getPaymentSettings(
+  client: Prisma.TransactionClient = db
+): Promise<PaymentSettings> {
+  return client.paymentSettings.upsert({
     where: { id: "main" },
     create: {},
     update: {},
@@ -78,26 +80,49 @@ export function payableAmount(
 /*                        کدهای تخفیف پیش‌ثبت‌نام                       */
 /* ------------------------------------------------------------------ */
 
-/** یافتن کد تخفیف بر اساس متن کد (نرمال‌شده با حروف بزرگ) */
+/** یافتن کد تخفیف بر اساس متن کد (نرمال‌شده با حروف بزرگ) —
+ * همراه با عنوان دوره‌ی اختصصی (برای پیام‌های دقیق) */
 export async function findDiscountCode(
-  raw: string
-): Promise<DiscountCode | null> {
+  raw: string,
+  client: Prisma.TransactionClient = db
+): Promise<(DiscountCode & { course: { title: string } | null }) | null> {
   const code = raw.trim().toUpperCase();
   if (!code) return null;
-  return db.discountCode.findUnique({ where: { code } });
+  return client.discountCode.findUnique({
+    where: { code },
+    include: { course: { select: { title: true } } },
+  });
 }
 
 /**
  * اعتبارسنجی کامل کد تخفیف برای یک روش پرداخت و مبلغ پایه‌ی مشخص —
  * فعال بودن، تناسب نوع پرداخت (نقدی/اقساطی)، انقضا و ظرفیت استفاده.
+ *
+ * opts.courseId: شناسه‌ی دوره‌ای که کد قرار است روی آن اعمال شود — اگر کد
+ * «دوره‌ی اختصاصی» داشته باشد و با این دوره نخواند، رد می‌شود.
+ * opts.codeCourseTitle: عنوان دوره‌ی اختصاصی خودِ کد (برای پیام خطا).
  */
 export function checkDiscountCode(
   code: DiscountCode,
   method: "cash" | "installment",
-  baseAmount: number
+  baseAmount: number,
+  opts?: { courseId?: string | null; codeCourseTitle?: string | null }
 ):
   | { ok: true; discountAmount: number }
   | { ok: false; reason: string } {
+  // — محدودیت دوره: کدِ اختصاصیِ یک دوره فقط روی همان دوره معتبر است —
+  if (
+    code.courseId &&
+    (!opts?.courseId || code.courseId !== opts.courseId)
+  ) {
+    const title = opts?.codeCourseTitle?.trim();
+    return {
+      ok: false,
+      reason: title
+        ? `این کد تخفیف فقط برای دوره‌ی «${title}» قابل استفاده است.`
+        : "این کد تخفیف فقط برای دوره‌ی خاصی قابل استفاده است؛ با دوره‌ی انتخابی فعلی شما نمی‌خواند.",
+    };
+  }
   if (!code.active) {
     return { ok: false, reason: "این کد تخفیف غیرفعال است." };
   }

@@ -67,6 +67,7 @@ CREATE TABLE "Course" (
     "tag" TEXT,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "published" BOOLEAN NOT NULL DEFAULT true,
+    "finished" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     "teacherId" TEXT,
@@ -527,7 +528,9 @@ CREATE TABLE "DiscountCode" (
     "active" BOOLEAN NOT NULL DEFAULT true,
     "note" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" DATETIME NOT NULL
+    "updatedAt" DATETIME NOT NULL,
+    "courseId" TEXT,
+    CONSTRAINT "DiscountCode_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -822,6 +825,9 @@ CREATE UNIQUE INDEX "DiscountCode_code_key" ON "DiscountCode"("code");
 
 -- CreateIndex
 CREATE INDEX "DiscountCode_active_idx" ON "DiscountCode"("active");
+
+-- CreateIndex
+CREATE INDEX "DiscountCode_courseId_idx" ON "DiscountCode"("courseId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "AdminUser_username_key" ON "AdminUser"("username");

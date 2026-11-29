@@ -92,11 +92,21 @@ export async function GET(req: NextRequest) {
 
     const enriched = enrollments.map((e) => {
       const course = courseByTitle.get(e.course);
-      if (!course) return { ...e, attendance: null };
+      if (!course)
+        return {
+          ...e,
+          courseId: null,
+          attendance: null,
+          courseFinished: false,
+        };
 
       const recs = recordsByEnrollment.get(e.id);
       return {
         ...e,
+        // شناسه‌ی دوره‌ی متناظر — برای لینک به صفحه‌ی مستقل دوره
+        courseId: course.id,
+        // دوره‌ی متناظر توسط مدیر «پایان یافته» اعلام شده است
+        courseFinished: course.finished,
         attendance: {
           // تعداد کل جلسات دوره از تعریف دوره
           courseSessions: course.sessions,

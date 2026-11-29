@@ -98,6 +98,7 @@ model Course {
   tag         String? // برچسب ویژه مثل «پرمخاطب»
   sortOrder   Int      @default(0)
   published   Boolean  @default(true)
+  finished    Boolean  @default(false) // پایان یافته — دوره‌ی تمام‌شده؛ از سایت حذف و در پنل دانشجویان «پایان یافته» نشان داده می‌شود
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -124,6 +125,9 @@ model Course {
   // null یعنی دوره‌ی مدیر. حذف استاد، دوره‌ها را نگه می‌دارد (SetNull).
   teacher   User?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
   teacherId String?
+
+  // — کدهای تخفیف اختصاصیِ این دوره — حذف دوره، این کدها را آبشاری حذف می‌کند
+  discountCodes DiscountCode[]
 
   @@index([teacherId])
 }
@@ -800,6 +804,8 @@ model UploadedFile {
 // کدهای تخفیف پیش‌ثبت‌نام — قابل تعریف برای پرداخت نقدی/اقساطی (یا هر دو)
 // valueType: percent (درصد ۱ تا ۱۰۰) یا amount (مبلغ ثابت تومان)
 // paymentType: cash | installment | both
+// courseId: (اختیاری) کدِ اختصاصیِ یک دوره — خالی یعنی همه‌ی دوره‌ها؛
+// حذف دوره، کدهای اختصاصیِ همان دوره را نیز آبشاری حذف می‌کند (Cascade)
 model DiscountCode {
   id          String    @id @default(cuid())
   code        String    @unique // کد یکتا (به‌صورت حروف بزرگ ذخیره می‌شود)
@@ -814,7 +820,12 @@ model DiscountCode {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  // — دوره‌ی اختصاصی کد (اختیاری) — null یعنی معتبر برای همه‌ی دوره‌ها
+  course   Course? @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId String?
+
   @@index([active])
+  @@index([courseId])
 }
 
 // تنظیمات درگاه پرداخت (رکورد یگانه با id = "main")

@@ -10,9 +10,11 @@ import {
   BookOpen,
   CalendarClock,
   Check,
+  ChevronLeft,
   ClipboardCheck,
   CreditCard,
   FilePlus2,
+  Flag,
   GraduationCap,
   Hourglass,
   IdCard,
@@ -978,9 +980,9 @@ export function PanelDashboard({
           {enrollments.length === 0 ? (
             <EmptyEnrollments />
           ) : (
-            <div className="flex flex-col gap-4 sm:gap-6">
+            <div className="flex flex-col gap-2.5">
               {enrollments.map((e) => (
-                <EnrollmentCard key={e.id} enrollment={e} />
+                <EnrollmentListRow key={e.id} enrollment={e} />
               ))}
             </div>
           )}
@@ -1119,10 +1121,21 @@ function PaymentCard({ enrollment: e }: { enrollment: PanelEnrollment }) {
 
   return (
     <article className={CARD}>
-      {/* عنوان دوره + وضعیت پرداخت */}
+      {/* عنوان دوره (+ لینک صفحه‌ی مستقل دوره) + وضعیت پرداخت */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-3 dark:border-white/[0.07]">
-        <h3 className="text-base font-black leading-7 text-foreground sm:text-lg">
+        <h3 className="flex flex-wrap items-center gap-2 text-base font-black leading-7 text-foreground sm:text-lg">
           {e.course}
+          {e.courseId ? (
+            <Link
+              href={`/panel/course/${e.courseId}`}
+              className="inline-flex select-none items-center gap-1 rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-0.5 text-[0.6rem] font-black text-teal-700 transition-colors hover:bg-teal-500/[0.16] dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-300"
+              aria-label={`مشاهده‌ی صفحه‌ی دوره ${e.course}`}
+              title="مشاهده‌ی صفحه‌ی مستقل این دوره"
+            >
+              صفحه‌ی دوره
+              <ChevronLeft className="size-3" />
+            </Link>
+          ) : null}
         </h3>
         {payStatus ? <Chip className={payStatus.badge}>{payStatus.label}</Chip> : null}
       </div>
@@ -1209,6 +1222,93 @@ function EmptyEnrollments() {
   );
 }
 
+/* ————————————————— ردیف فهرست دوره‌های ثبت‌نام‌شده ————————————————— */
+
+/**
+ * EnrollmentListRow — ردیف فشرده‌ی «دوره‌های من» در زیر باکس‌های آماری:
+ * فقط عنوان دوره، وضعیت ثبت‌نام/پایان دوره و وضعیت پرداخت/اقساط.
+ * با کلیک روی هر ردیف، صفحه‌ی مستقل همان دوره باز می‌شود (جزئیات کامل:
+ * پرداخت‌ها، اقساط، حضور و غیاب و معدل). برای ثبت‌نامِ دوره‌ی حذف‌شده
+ * (بدون courseId) ردیف بدون لینک رندر می‌شود.
+ */
+function EnrollmentListRow({ enrollment: e }: { enrollment: PanelEnrollment }) {
+  const status = isEnrollmentStatus(e.status)
+    ? ENROLLMENT_STATUSES[e.status]
+    : null;
+  const payStatus = PAYMENT_STATUSES[e.paymentStatus] ?? null;
+  const paidInstallments = e.installments.filter((i) => i.status === "paid").length;
+  const totalInstallments = e.installments.length;
+
+  const body = (
+    <>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h3 className="truncate text-sm font-black leading-6 text-foreground sm:text-base">
+            {e.course}
+          </h3>
+          {e.courseFinished ? (
+            <Chip className="border-transparent bg-foreground/[0.85] text-white dark:border-white/10 dark:bg-white/[0.9] dark:text-black">
+              <Flag className="size-3" aria-hidden />
+              پایان یافته
+            </Chip>
+          ) : null}
+          {status ? <Chip className={status.badge}>{status.label}</Chip> : null}
+        </div>
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.65rem] font-semibold leading-5 text-muted-foreground">
+          {e.paymentMethod === "installment" && totalInstallments > 0 ? (
+            <span className="flex items-center gap-1">
+              <CalendarClock className="size-3 shrink-0" />
+              اقساط: {faDigits(paidInstallments)} از {faDigits(totalInstallments)} قسط پرداخت شده
+            </span>
+          ) : e.paymentMethod === "cash" ? (
+            <span className="flex items-center gap-1">
+              <Banknote className="size-3 shrink-0" />
+              نقدی
+              {payStatus ? ` · ${payStatus.label}` : ""}
+              {e.paymentAmount != null ? ` · ${faAmount(e.paymentAmount)} تومان` : ""}
+            </span>
+          ) : (
+            <span className="flex items-center gap-1">
+              <Wallet className="size-3 shrink-0" />
+              هنوز پرداختی ثبت نشده است
+            </span>
+          )}
+          <span aria-hidden>·</span>
+          <span>ثبت‌نام: {faDate(e.createdAt)}</span>
+        </p>
+      </div>
+
+      {/* راهنمای کلیک — فقط وقتی دوره دارای صفحه‌ی مستقل است */}
+      {e.courseId ? (
+        <div className="flex shrink-0 select-none items-center gap-1 text-[0.6rem] font-black text-muted-foreground transition-colors group-hover:text-teal-700 dark:group-hover:text-teal-300">
+          صفحه‌ی دوره
+          <ChevronLeft className="size-4 shrink-0 transition-transform duration-200 group-hover:-translate-x-0.5" />
+        </div>
+      ) : (
+        <Chip className="border-foreground/15 bg-foreground/[0.03] text-muted-foreground dark:border-white/15 dark:bg-white/[0.03]">
+          دوره حذف شده
+        </Chip>
+      )}
+    </>
+  );
+
+  const frame =
+    "group flex items-center justify-between gap-3 rounded-2xl border border-foreground/[0.08] bg-card/85 px-4 py-3.5 shadow-xl shadow-black/[0.04] backdrop-blur-xl transition-all duration-200 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+
+  if (e.courseId) {
+    return (
+      <Link
+        href={`/panel/course/${e.courseId}`}
+        className={cn(frame, "hover:-translate-y-0.5 hover:border-teal-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+        aria-label={`مشاهده‌ی صفحه‌ی دوره ${e.course}`}
+      >
+        {body}
+      </Link>
+    );
+  }
+  return <article className={frame}>{body}</article>;
+}
+
 /* ————————————————— کارت ثبت‌نام ————————————————— */
 
 /** ردیف فراداده — برچسب کم‌رنگ + مقدار پررنگ */
@@ -1231,7 +1331,11 @@ function MetaRow({
   );
 }
 
-function EnrollmentCard({ enrollment: e }: { enrollment: PanelEnrollment }) {
+export function EnrollmentCard({
+  enrollment: e,
+}: {
+  enrollment: PanelEnrollment;
+}) {
   const status = isEnrollmentStatus(e.status)
     ? ENROLLMENT_STATUSES[e.status]
     : null;
@@ -1239,12 +1343,20 @@ function EnrollmentCard({ enrollment: e }: { enrollment: PanelEnrollment }) {
 
   return (
     <article className={CARD}>
-      {/* عنوان دوره + وضعیت ثبت‌نام */}
+      {/* عنوان دوره + وضعیت پایان دوره + وضعیت ثبت‌نام */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-3 dark:border-white/[0.07]">
         <h3 className="text-base font-black leading-7 text-foreground sm:text-lg">
           {e.course}
         </h3>
-        {status ? <Chip className={status.badge}>{status.label}</Chip> : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {e.courseFinished ? (
+            <Chip className="border-transparent bg-foreground/[0.85] text-white dark:border-white/10 dark:bg-white/[0.9] dark:text-black">
+              <Flag className="size-3" aria-hidden />
+              دوره پایان یافته
+            </Chip>
+          ) : null}
+          {status ? <Chip className={status.badge}>{status.label}</Chip> : null}
+        </div>
       </div>
 
       {/* ————— اقساط و پرداختی‌ها — بالاتر از حضور و غیاب و برجسته — */}

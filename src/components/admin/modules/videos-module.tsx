@@ -945,13 +945,15 @@ export function VideosModule() {
                 </Field>
               </div>
               {/* وضعیت انتشار: منتشر شده (در سایت) یا پیش‌نویس (فقط پنل مدیر) */}
-              <Field label="وضعیت انتشار" htmlFor="video-published-published">
-                <PublishStatusSelect
-                  id="video-published"
-                  value={form.published}
-                  onChange={(v) => set("published", v)}
-                />
-              </Field>
+              <div className="sm:col-span-2">
+                <Field label="وضعیت انتشار" htmlFor="video-published-published">
+                  <PublishStatusSelect
+                    id="video-published"
+                    value={form.published ? "published" : "draft"}
+                    onChange={(v) => set("published", v === "published")}
+                  />
+                </Field>
+              </div>
             </div>
           ) : null}
 
@@ -1087,17 +1089,19 @@ export function VideosModule() {
               </div>
 
               {/* وضعیت انتشار لیست پخش: منتشر شده (در سایت) یا پیش‌نویس (فقط پنل مدیر) */}
-              <Field label="وضعیت انتشار" htmlFor="playlist-published-published">
-                <PublishStatusSelect
-                  id="playlist-published"
-                  value={playlistForm.published}
-                  onChange={(v) =>
-                    setPlaylistForm((prev) =>
-                      prev ? { ...prev, published: v } : prev
-                    )
-                  }
-                />
-              </Field>
+              <div className="sm:col-span-2">
+                <Field label="وضعیت انتشار" htmlFor="playlist-published-published">
+                  <PublishStatusSelect
+                    id="playlist-published"
+                    value={playlistForm.published ? "published" : "draft"}
+                    onChange={(v) =>
+                      setPlaylistForm((prev) =>
+                        prev ? { ...prev, published: v === "published" } : prev
+                      )
+                    }
+                  />
+                </Field>
+              </div>
             </div>
           ) : null}
 

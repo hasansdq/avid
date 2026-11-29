@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ClipboardCheck, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Columns3 } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Columns3 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -44,7 +45,6 @@ import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ImageUrlField, OptionalImage } from "@/components/admin/shared/image-url-field";
 import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
-import { PublishSwitch } from "@/components/admin/shared/publish-switch";
 import { PublishStatusSelect } from "@/components/admin/shared/publish-status-select";
 import {
   SortableCard,
@@ -60,11 +60,14 @@ import type {
 import {
   COURSE_ICON_OPTIONS,
   COURSE_LEVELS,
+  COURSE_PUBLISH_STATUSES,
   COURSE_THEME_OPTIONS,
   COURSE_TYPES,
+  coursePublishStatusOf,
   getCourseIcon,
   getCourseTheme,
   isCourseType,
+  type CoursePublishStatus,
   type CourseType,
 } from "@/lib/course-theme";
 import { faDigits } from "@/lib/fa";
@@ -99,7 +102,8 @@ interface CourseForm {
   imageUrl: string;
   theme: string;
   tag: string;
-  published: boolean;
+  /** وضعیت انتشار — منتشر شده / پیش‌نویس / پایان یافته */
+  status: CoursePublishStatus;
   /** گروه‌های زمان‌بندی — برای دوره‌های حضوری و ترکیبی (حضوری و آنلاین) */
   groups: GroupDraft[];
   /** تاریخ سررسید هر قسط (YYYY-MM-DD) — فقط وقتی شهریه‌ی اقساطی مثبت است */
@@ -107,6 +111,9 @@ interface CourseForm {
 }
 
 type TypeFilter = "all" | CourseType;
+
+/** فیلتر وضعیت انتشار — «پایان یافته» سومین وضعیت است */
+type StatusFilter = "all" | CoursePublishStatus;
 
 /* — نمایش/مخفی‌کردن ستون‌های جدول (با ماندگاری در localStorage) — */
 
@@ -217,6 +224,7 @@ export function CoursesModule() {
   const [courses, setCourses] = useState<CourseWithUsage[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
 
   // — نمایش/مخفی‌کردن ستون‌ها (جلسات و ظرفیت به‌طور پیش‌فرض مخفی) —
@@ -275,10 +283,21 @@ export function CoursesModule() {
     const q = search.trim();
     return courses.filter((c) => {
       if (typeFilter !== "all" && c.type !== typeFilter) return false;
-      if (q && !c.title.includes(q) && !c.instructor.includes(q)) return false;
+      if (
+        statusFilter !== "all" &&
+        coursePublishStatusOf(c) !== statusFilter
+      )
+        return false;
+      if (
+        q &&
+        !c.title.includes(q) &&
+        !c.instructor.includes(q) &&
+        !COURSE_PUBLISH_STATUSES[coursePublishStatusOf(c)].label.includes(q)
+      )
+        return false;
       return true;
     });
-  }, [courses, typeFilter, search]);
+  }, [courses, typeFilter, statusFilter, search]);
 
   // — صفحه‌ی حضور و غیاب — با کلیک روی هر دوره باز می‌شود و با «بازگشت» به لیست برمی‌گردد
   if (attendanceCourse) {
@@ -311,7 +330,7 @@ export function CoursesModule() {
       imageUrl: "",
       theme: "teal",
       tag: "",
-      published: true,
+      status: "published",
       groups: [],
       // پیش‌فرض: سه قسط با سررسید ۳۰ روزه
       installments: buildInstallmentDates(DEFAULT_INSTALLMENT_COUNT, []),
@@ -340,7 +359,7 @@ export function CoursesModule() {
       imageUrl: course.imageUrl ?? "",
       theme: course.theme,
       tag: course.tag ?? "",
-      published: course.published,
+      status: coursePublishStatusOf(course),
       groups: (course.groups ?? []).map((g) => ({
         id: g.id,
         title: g.title,
@@ -484,29 +503,67 @@ export function CoursesModule() {
     }
   }
 
-  /** تغییر انتشار دوره — بهینه‌با روال آپدیت + بازگشت در صورت خطا */
-  async function togglePublish(course: Course, next: boolean) {
+  /**
+   * تغییر وضعیت انتشار/پایان دوره از جدول (منوی وضعیت ردیف) — بهینه‌با
+   * روال آپدیت + بازگشت در صورت خطا.
+   * «پایان یافته» = published:false + finished:true → دوره از سایت حذف
+   * و در پنل دانشجویانِ همان دوره «پایان یافته» نشان داده می‌شود.
+   */
+  async function setCourseStatus(
+    course: CourseWithUsage,
+    next: CoursePublishStatus
+  ) {
+    const prev = coursePublishStatusOf(course);
+    if (prev === next) return;
+
     setCourses(
-      (prev) =>
-        prev?.map((c) => (c.id === course.id ? { ...c, published: next } : c)) ??
-        prev
+      (p) =>
+        p?.map((c) =>
+          c.id === course.id
+            ? {
+                ...c,
+                published: next === "published",
+                finished: next === "finished",
+              }
+              : c
+        ) ?? p
     );
     try {
       await apiFetch<Course>(`/api/admin/courses/${course.id}`, {
         method: "PUT",
-        body: JSON.stringify({ ...course, published: next }),
+        body: JSON.stringify({
+          ...course,
+          published: next === "published",
+          finished: next === "finished",
+          // قالب اقساط موجود دوباره ارسال می‌شود تا هنگام تغییر وضعیت پاک نشود
+          ...(course.installmentTemplate && course.installmentTemplate.length > 0
+            ? {
+                installments: course.installmentTemplate.map((t) => ({
+                  dueDate: t.dueDate,
+                })),
+              }
+            : {}),
+        }),
       });
       toast.success(
-        next
-          ? "دوره فعال شد و در فرم پیش‌ثبت‌نام نمایش داده می‌شود"
-          : "دوره غیرفعال شد و از فرم پیش‌ثبت‌نام حذف می‌شود"
+        next === "finished"
+          ? `دوره «${course.title}» پایان یافته اعلام شد؛ از فهرست سایت حذف و در پنل دانشجویانِ همین دوره «پایان یافته» نمایش داده می‌شود.`
+          : next === "published"
+            ? "دوره فعال شد و در فرم پیش‌ثبت‌نام نمایش داده می‌شود"
+            : "دوره غیرفعال شد و از فرم پیش‌ثبت‌نام حذف می‌شود"
       );
     } catch (error) {
       setCourses(
-        (prev) =>
-          prev?.map(
-            (c) => (c.id === course.id ? { ...c, published: course.published } : c)
-          ) ?? prev
+        (p) =>
+          p?.map((c) =>
+            c.id === course.id
+              ? {
+                  ...c,
+                  published: prev === "published",
+                  finished: prev === "finished",
+                }
+              : c
+          ) ?? p
       );
       toastApiError(error);
     }
@@ -526,7 +583,8 @@ export function CoursesModule() {
   /* ————— جابه‌جایی با کشیدن و رها کردن ————— */
 
   // فقط وقتی هیچ فیلتر/جستجویی فعال نیست، ترتیب قابل تغییر است
-  const canReorder = typeFilter === "all" && search.trim() === "";
+  const canReorder =
+    typeFilter === "all" && statusFilter === "all" && search.trim() === "";
 
   /** ذخیره‌ی ترتیب جدید دوره‌ها — به‌روی کور محلی، در خطا بازگشت */
   async function handleReorder(orderedIds: string[]): Promise<void> {
@@ -646,7 +704,8 @@ export function CoursesModule() {
       imageUrl: form.imageUrl.trim(),
       theme: form.theme,
       tag: form.tag.trim() || null,
-      published: form.published,
+      published: form.status === "published",
+      finished: form.status === "finished",
       groups,
       installments: installmentPlan.map((dueDate) => ({ dueDate })),
     };
@@ -694,12 +753,12 @@ export function CoursesModule() {
       </ModuleHeader>
 
       {/* فیلترها */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:flex-wrap">
         <Select
           value={typeFilter}
           onValueChange={(v) => setTypeFilter(v as TypeFilter)}
         >
-          <SelectTrigger className="w-full sm:w-40" aria-label="فیلتر نوع دوره">
+          <SelectTrigger className="w-full sm:w-36" aria-label="فیلتر نوع دوره">
             <SelectValue placeholder="نوع دوره" />
           </SelectTrigger>
           <SelectContent>
@@ -709,12 +768,33 @@ export function CoursesModule() {
             <SelectItem value="hybrid">حضوری و آنلاین</SelectItem>
           </SelectContent>
         </Select>
-        <div className="relative flex-1">
+        <Select
+          value={statusFilter}
+          onValueChange={(v) => setStatusFilter(v as StatusFilter)}
+        >
+          <SelectTrigger
+            className="w-full sm:w-36"
+            aria-label="فیلتر وضعیت دوره"
+          >
+            <SelectValue placeholder="وضعیت" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">همه وضعیت‌ها</SelectItem>
+            {(Object.keys(COURSE_PUBLISH_STATUSES) as CoursePublishStatus[]).map(
+              (key) => (
+                <SelectItem key={key} value={key}>
+                  {COURSE_PUBLISH_STATUSES[key].label}
+                </SelectItem>
+              )
+            )}
+          </SelectContent>
+        </Select>
+        <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute inset-y-0 start-3.5 my-auto size-4 text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="جستجوی عنوان یا مدرس..."
+            placeholder="جستجوی عنوان، مدرس یا وضعیت..."
             className="ps-10"
             aria-label="جستجوی دوره"
           />
@@ -989,9 +1069,11 @@ export function CoursesModule() {
                         ) : null}
                         {visibleCols.published ? (
                           <TableCell>
-                            <PublishSwitch
-                              published={course.published}
-                              onToggle={(next) => togglePublish(course, next)}
+                            <CourseStatusMenu
+                              course={course}
+                              onPick={(next) =>
+                                void setCourseStatus(course, next)
+                              }
                             />
                           </TableCell>
                         ) : null}
@@ -1103,9 +1185,11 @@ export function CoursesModule() {
                           </p>
                         </button>
                         {visibleCols.published ? (
-                          <PublishSwitch
-                            published={course.published}
-                            onToggle={(next) => togglePublish(course, next)}
+                          <CourseStatusMenu
+                            course={course}
+                            onPick={(next) =>
+                              void setCourseStatus(course, next)
+                            }
                           />
                         ) : null}
                       </div>
@@ -1756,14 +1840,18 @@ export function CoursesModule() {
                 </Field>
               </div>
 
-              {/* وضعیت انتشار: منتشر شده (در سایت) یا پیش‌نویس (فقط پنل مدیر) */}
-              <Field label="وضعیت انتشار" htmlFor="course-published-published">
-                <PublishStatusSelect
-                  id="course-published"
-                  value={form.published}
-                  onChange={(v) => set("published", v)}
-                />
-              </Field>
+              {/* وضعیت انتشار: منتشر شده (در سایت) / پیش‌نویس (فقط پنل مدیر) /
+                  پایان یافته (دوره تمام‌شده — از سایت حذف و در پنل دانشجویان نمایش) */}
+              <div className="sm:col-span-2">
+                <Field label="وضعیت انتشار" htmlFor="course-status-published">
+                  <PublishStatusSelect
+                    id="course-status"
+                    value={form.status}
+                    onChange={(v) => set("status", v)}
+                    allowFinished
+                  />
+                </Field>
+              </div>
             </div>
           ) : null}
 
@@ -1812,5 +1900,66 @@ function Field({
         <p className="text-[0.7rem] leading-5 text-muted-foreground">{hint}</p>
       ) : null}
     </div>
+  );
+}
+
+/* ————————————————— منوی وضعیت دوره (ردیف جدول/کارت موبایل) ————————————————— */
+
+/**
+ * نشان و منوی تغییر وضعیت انتشار دوره — سه حالت:
+ * منتشر شده / پیش‌نویس / پایان یافته.
+ * «پایان یافته» = دوره تمام‌شده؛ از سایت حذف و در پنل دانشجویانِ
+ * همان دوره با نشان «پایان یافته» نمایش داده می‌شود.
+ */
+function CourseStatusMenu({
+  course,
+  onPick,
+}: {
+  course: { published: boolean; finished: boolean };
+  onPick: (next: CoursePublishStatus) => void;
+}) {
+  const current = coursePublishStatusOf(course);
+  const meta = COURSE_PUBLISH_STATUSES[current];
+  const StatusIcon = meta.icon;
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-label={`وضعیت دوره: ${meta.label} — برای تغییر کلیک کنید`}
+          title="تغییر وضعیت دوره"
+          className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[0.65rem] font-black outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring ${meta.badge}`}
+        >
+          <StatusIcon className="size-3" aria-hidden />
+          {meta.label}
+          <ChevronDown className="size-3 opacity-70" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        {(Object.keys(COURSE_PUBLISH_STATUSES) as CoursePublishStatus[]).map(
+          (key) => {
+            const option = COURSE_PUBLISH_STATUSES[key];
+            const OptionIcon = option.icon;
+            const active = key === current;
+            return (
+              <DropdownMenuItem
+                key={key}
+                onClick={() => onPick(key)}
+                className="gap-2 py-2.5 text-xs"
+                aria-label={`اعلام ${option.label}`}
+              >
+                <OptionIcon className="size-3.5 shrink-0" aria-hidden />
+                <span className="font-bold">{option.label}</span>
+                {active ? (
+                  <Check className="ms-auto size-3.5 shrink-0" aria-hidden />
+                ) : null}
+              </DropdownMenuItem>
+            );
+          }
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

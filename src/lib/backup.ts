@@ -121,7 +121,6 @@ const CREATE_ORDER: TableSpec[] = [
   { key: "installedFont", label: "فونت‌ها" },
   { key: "navLink", label: "لینک‌های هدر و فوتر" },
   { key: "testimonial", label: "نظرات کاربران" },
-  { key: "discountCode", label: "کدهای تخفیف" },
   // کاربران — والدِ مشترکِ چند جدول پایین‌دستی: دوره‌های استاد
   // (Course.teacherId)، واریزی‌های درآمد استاد، کلاس‌ها/عضویت‌ها، آزمون‌ها
   // و پاسخ‌ها و گواهی‌نامه‌ها و… ؛ بنابراین باید پیش از همه‌ی آن‌ها درج
@@ -136,6 +135,9 @@ const CREATE_ORDER: TableSpec[] = [
   { key: "teacherPayout", label: "واریزی‌های درآمد استاد" },
   // دوره — ممکن است استاد داشته (teacherId → User که بالاتر درج شد)
   { key: "course", label: "دوره‌ها" },
+  // کدهای تخفیف — ممکن است دوره‌ی اختصاصی داشته باشند (courseId →
+  // Course)؛ پس از دوره‌ها درج می‌شوند تا ارجاع‌ها معتبر باشند.
+  { key: "discountCode", label: "کدهای تخفیف" },
   { key: "courseGroup", label: "گروه‌های دوره" },
   { key: "courseInstallment", label: "قالب اقساط دوره" },
   { key: "playlist", label: "لیست‌های پخش" },
@@ -314,6 +316,10 @@ const RELATIONS: RelationEdge[] = [
   // استاد در رکوردهای دوره + شناسایی «قطع پیوند دوره‌ها» هنگام جایگزینی
   // کاربران (بکاپ قدیمیِ فاقد کاربران با دوره‌های دارای استاد).
   { parent: "user", child: "course", field: "teacherId", action: "setnull", nullable: true },
+  // — کد تخفیف اختصاصی یک دوره — DiscountCode.courseId → Course (Cascade):
+  // بازیابی/جایگزینی دوره‌ها، کدهای اختصاصیِ همان دوره‌ها را آبشاری پاک
+  // می‌کند (به‌عنوان «خطر از دست رفتن داده» گزارش و نیازمند force است).
+  { parent: "course", child: "discountCode", field: "courseId", action: "cascade", nullable: true },
   { parent: "course", child: "courseGroup", field: "courseId", action: "cascade", nullable: false },
   { parent: "course", child: "courseInstallment", field: "courseId", action: "cascade", nullable: false },
   { parent: "course", child: "attendanceSession", field: "courseId", action: "cascade", nullable: false },
@@ -569,6 +575,7 @@ export interface BackupForeignKeyIssue {
 
 /** عبارت‌های فارسی جدول‌های فرزند برای پیام خطای کلید خارجی */
 const FK_CHILD_SHORT: Record<string, string> = {
+  discountCode: "کد تخفیف",
   courseGroup: "گروه دوره",
   courseInstallment: "قالب اقساط",
   attendanceSession: "جلسه حضور و غیاب",

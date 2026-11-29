@@ -22,6 +22,12 @@
  * سیگنالینگ/عضو متصل) نباشد، جلسه در دیتابیس «ended» می‌شود تا باکس دعوت
  * هم از پنل کاربران حذف شود (جاروی دوره‌ای هر ۶۰ ثانیه).
  *
+ * پایان خودکار جلسه‌ی بی‌میزبان: اگر جلسه‌ی «زنده» بی‌استاد بماند (خروج
+ * خودخواسته، قطع اینترنت یا بستن تب استاد) و استاد در مهلت ۵ دقیقه‌ای
+ * برنگرد، جلسه خودکار «ended» می‌شود و باکس «دعوت به کلاس» هم از پنل
+ * دانشجوها حذف می‌شود؛ بازگشت استاد (ورود/شروع پخش) شمارش معکوس را لغو
+ * می‌کند (STREAM_HOST_OFFLINE_CLOSE_MS فقط برای تست/تنظیم؛ پیش‌فرض ۵ دقیقه).
+ *
  * توپولوژی رسانه: مش (mesh) — ناشران = استاد (پیش‌فرض: فقط صدا و تصویر او)
  * و دانشجوهایی که اجازه گرفته و «publish» کرده‌اند. هر بیننده به هر ناشر یک
  * اتصال WebRTC مستقل می‌سازد و کیفیت خودش را («full» | «low» | «audio») در
@@ -584,6 +590,11 @@ interface StreamRoom {
   chat: ChatMsg[];
   /** آخرین لحظه‌ی فعالیت (هر رویداد اتاق/حضور) — مبنا بستن خودکار بیکاری */
   lastActivityAt: number;
+  /** لحظه‌ی آفلاین‌شدن آخرین سوکت میزبان در جلسه‌ی زنده — مبنا برای پایان
+   *  خودکار ۵ دقیقه‌ای بی‌میزبانی؛ null یعنی استاد آنلاین/حاضر است */
+  hostOfflineSince: number | null;
+  /** تایمر پایان خودکار جلسه‌ی بی‌میزبان — با بازگشت استاد لغو می‌شود */
+  hostOfflineTimer: ReturnType<typeof setTimeout> | null;
 }
 
 const rooms = new Map<string, StreamRoom>();
@@ -605,8 +616,15 @@ function ensureRoom(streamId: string, status: string): StreamRoom {
       hostOnline: false,
       chat: [],
       lastActivityAt: Date.now(),
+      hostOfflineSince: null,
+      hostOfflineTimer: null,
     };
     rooms.set(streamId, room);
+    // بازیابی پس از ری‌استارت سرویس: جلسه‌ی «زنده»‌ای که اتاقش در حافظه نیست —
+    // اگر میزبان در مهلت مقرر وصل نشود (اتاق با ورود بازسازی شده است)،
+    // شمارش معکوس پایان خودکار از همین لحظه شروع می‌شود؛ ورود خودِ استاد
+    // آن را بلافاصله لغو می‌کند.
+    if (status === "live") armHostOfflineTimer(room);
   }
   return room;
 }
@@ -625,6 +643,61 @@ function roomUsers(room: StreamRoom, exceptSocketId?: string) {
 function pushChat(room: StreamRoom, msg: ChatMsg) {
   room.chat.push(msg);
   if (room.chat.length > 50) room.chat.splice(0, room.chat.length - 50);
+}
+
+/* ------------------------------------------------------------------ */
+/*  پایان خودکار جلسه‌ی زنده‌ی بی‌میزبان (۵ دقیقه)                        */
+/* ------------------------------------------------------------------ */
+
+/** مهلت بازگشت استاد پیش از پایان خودکار جلسه — پیش‌فرض ۵ دقیقه */
+const configuredHostTimeout = Number(process.env.STREAM_HOST_OFFLINE_CLOSE_MS);
+const HOST_OFFLINE_CLOSE_MS =
+  Number.isSafeInteger(configuredHostTimeout) &&
+  configuredHostTimeout > 0 &&
+  configuredHostTimeout <= 2_147_483_647
+    ? configuredHostTimeout
+    : 5 * 60 * 1000;
+
+/** بازگشت استاد (ورود/شروع پخش/host:live) یا پایان جلسه — شمارش معکوس لغو */
+function clearHostOffline(room: StreamRoom): void {
+  if (room.hostOfflineTimer !== null) {
+    clearTimeout(room.hostOfflineTimer);
+    room.hostOfflineTimer = null;
+  }
+  room.hostOfflineSince = null;
+}
+
+/** مسلح‌کردن تایمر پایان خودکار — جلسه‌ی زنده بدون میزبان؛ شمارش از
+ *  hostOfflineSince (لحظه‌ی آفلاین‌شدن استاد) تا مهلت ۵ دقیقه‌ای. */
+function armHostOfflineTimer(room: StreamRoom): void {
+  if (room.hostOfflineTimer !== null) return; // هم‌اکنون مسلح است
+  if (room.hostOfflineSince === null) {
+    room.hostOfflineSince = Date.now();
+  }
+  const streamId = room.streamId;
+  room.hostOfflineTimer = setTimeout(() => {
+    room.hostOfflineTimer = null;
+    // بازبینی لحظه‌ای: بازگشت استاد باید تایمر را لغو کرده باشد —
+    // دوباره بررسی می‌شود که هنوز میزبانی در اتاق نیست.
+    const hasHost = Array.from(room.members.values()).some(
+      (m) => m.role === "host"
+    );
+    if (room.hostOfflineSince === null || hasHost) return;
+    // زمان قطع را تا ثبت پایان در دیتابیس نگه می‌داریم تا در صورت خطای
+    // موقت نوشتن، بررسی دوره‌ای بتواند پایان جلسه را دوباره ثبت کند.
+    const title = getStream(streamId)?.title ?? streamId;
+    console.log(
+      `[stream-service] استاد آفلاین شد و در ${
+        HOST_OFFLINE_CLOSE_MS / 60000
+      } دقیقه برنگشت — جلسه پایان می‌یابد: «${title}» (${streamId})`
+    );
+    closeIdleStream(streamId, title, "استاد آفلاین بود و برنگشت");
+  }, HOST_OFFLINE_CLOSE_MS);
+}
+
+/** آیا فعلاً میزبانی در اتاق حضور دارد؟ */
+function roomHasHost(room: StreamRoom): boolean {
+  return Array.from(room.members.values()).some((m) => m.role === "host");
 }
 
 /** حذف عضویت سوکت از اتاق + رویداد خروج به بقیه */
@@ -649,6 +722,13 @@ function removeMember(room: StreamRoom, socketId: string, kicked = false) {
     room.hostOnline = false;
     io.to(`stream:${room.streamId}`).emit("host:offline");
   }
+  // آخرین سوکت استاد از جلسه‌ی «زنده» بیرون رفت (خروج خودخواسته، قطع
+  // اتصال/اینترنت یا بستن تب) — شمارش معکوس پایان خودکار ۵ دقیقه‌ای مسلح
+  // می‌شود؛ بازگشت استاد آن را لغو می‌کند.
+  if (hostLeft && !anyHostLeft && room.status === "live") {
+    room.hostOfflineSince = Date.now();
+    armHostOfflineTimer(room);
+  }
   io.to(`stream:${room.streamId}`).emit("user-left", {
     userId: member.userId,
     name: member.name,
@@ -656,6 +736,7 @@ function removeMember(room: StreamRoom, socketId: string, kicked = false) {
   });
   if (room.members.size === 0 && room.status !== "live") {
     // خالی و غیرزنده — اتاق از حافظه جمع می‌شود (چت پیش‌از-شروع هم پاک می‌شود)
+    clearHostOffline(room);
     rooms.delete(room.streamId);
   }
 }
@@ -760,6 +841,8 @@ io.on("connection", (socket: Socket) => {
     // برای سادگی رسانه، هر سوکت اتصالات خودش را می‌سازد.
     if (memberRole === "host") {
       room.hostOnline = room.hostOnline || room.publishers.size > 0;
+      // استاد آنلاین است — شمارش معکوس پایان خودکار جلسه لغو می‌شود
+      clearHostOffline(room);
     }
 
     room.members.set(socket.id, {
@@ -877,7 +960,11 @@ io.on("connection", (socket: Socket) => {
     const active = data.active === true;
     if (active) {
       room.publishers.add(socket.id);
-      if (isHostHere) room.hostOnline = true;
+      if (isHostHere) {
+        room.hostOnline = true;
+        // استاد دوباره در حال پخش است — شمارش معکوس پایان خودکار لغو شد
+        clearHostOffline(room);
+      }
     } else {
       room.publishers.delete(socket.id);
       if (isHostHere) {
@@ -988,6 +1075,8 @@ io.on("connection", (socket: Socket) => {
     touchRoom(room);
     room.status = "live";
     room.hostOnline = true;
+    // استاد شروع به پخش کرد — شمارش معکوس پایان خودکار لغو شد
+    clearHostOffline(room);
     io.to(`stream:${data.streamId}`).emit("stream:live", { hostName: auth.name });
   });
 
@@ -1004,6 +1093,8 @@ io.on("connection", (socket: Socket) => {
     room.status = "ended";
     room.publishers.clear();
     room.hostOnline = false;
+    // جلسه خودخواسته پایان یافت — شمارش معکوس پایان خودکار دیگر معنا ندارد
+    clearHostOffline(room);
     io.to(`stream:${data.streamId}`).emit("stream:ended");
   });
 
@@ -1072,8 +1163,9 @@ function tsOf(v: unknown): number {
   return Number.isFinite(t) ? t : 0;
 }
 
-/** بستن یک کلاس بیکار در دیتابیس + اطلاع به اتاق (در صورت وجود) */
-function closeIdleStream(id: string, title: string): void {
+/** بستن یک کلاس در دیتابیس + اطلاع به اتاق (در صورت وجود) —
+ *  reason برای تمایز پیام لاگ «بیکاری» و «بی‌میزبانی» است. */
+function closeIdleStream(id: string, title: string, reason = "بیکاری"): void {
   const wdb = getWriteDb();
   if (!wdb) return;
   try {
@@ -1094,16 +1186,18 @@ function closeIdleStream(id: string, title: string): void {
     }
     const room = rooms.get(id);
     if (room) {
+      // باکس «دعوت به کلاس» از پنل دانشجوها حذف می‌شود (پنل هر ۳۰ ثانیه
+      // فقط جلسه‌های scheduled/live را می‌گیرد) و دانشجوهای متصل همین
+      // لحظه با رویداد stream:ended از پایان جلسه باخبر می‌شوند.
+      clearHostOffline(room);
       io.to(`stream:${id}`).emit("stream:ended");
       rooms.delete(id);
     }
     console.log(
-      `[stream-service] کلاس بیکار بسته شد: «${title}» (${id}) — بیش از ${
-        IDLE_CLOSE_MS / 60000
-      } دقیقه بدون فعالیت`
+      `[stream-service] کلاس بسته شد: «${title}» (${id}) — دلیل: ${reason}`
     );
   } catch (error) {
-    console.warn("[stream-service] خطا در بستن کلاس بیکار:", error);
+    console.warn("[stream-service] خطا در بستن کلاس:", error);
   }
 }
 
@@ -1122,6 +1216,22 @@ function sweepIdleStreams(): void {
   for (const row of rows) {
     const room = rooms.get(row.id);
     if (room) {
+      // — جلسه‌ی زنده‌ی بی‌میزبان: استاد آفلاین/خارج شده و در مهلت مقرر
+      //    برنگشته — پایان خودکار (تایمر دقیق معمولاً زودتر همین کار را
+      //    کرده؛ این چکِ جارو تور ایمنی برای حالت‌های خاص است) —
+      if (
+        room.status === "live" &&
+        room.hostOfflineSince !== null &&
+        now - room.hostOfflineSince >= HOST_OFFLINE_CLOSE_MS &&
+        !roomHasHost(room)
+      ) {
+        closeIdleStream(
+          row.id,
+          row.title,
+          `استاد ${HOST_OFFLINE_CLOSE_MS / 60000} دقیقه آفلاین بود و برنگشت`
+        );
+        continue;
+      }
       if (room.members.size > 0) {
         // عضو متصل = کلاس فعال — حضور خودش فعالیت است
         room.lastActivityAt = now;
@@ -1134,7 +1244,7 @@ function sweepIdleStreams(): void {
       const last = Math.max(tsOf(row.updatedAt), tsOf(row.createdAt));
       if (now - last <= IDLE_CLOSE_MS) continue;
     }
-    closeIdleStream(row.id, row.title);
+    closeIdleStream(row.id, row.title, "بیکاری");
   }
 }
 

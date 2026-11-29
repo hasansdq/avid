@@ -34,6 +34,17 @@ export async function PUT(req: NextRequest, { params }: Params) {
       if (clash) return bad("کد تخفیف با همین متن از قبل ثبت شده است.", 409);
     }
 
+    // — دوره‌ی اختصاصی (اختیاری): اگر ارسال شده باشد باید دوره‌ی موجود باشد —
+    if (data.courseId) {
+      const course = await db.course.findUnique({
+        where: { id: data.courseId },
+        select: { id: true },
+      });
+      if (!course) {
+        return bad("دوره‌ی انتخاب‌شده برای این کد تخفیف یافت نشد.", 404);
+      }
+    }
+
     const updated = await db.discountCode.update({
       where: { id },
       data,

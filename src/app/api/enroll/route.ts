@@ -23,6 +23,18 @@ import { checkDiscountCode, findDiscountCode } from "@/lib/payment";
  * • کد تخفیف در سرور دوباره اعتبارسنجی می‌شود؛ در صورت معتبر بودن
  *   مبلغ تخفیف روی ثبت‌نام ذخیره و شمارنده‌ی استفاده‌ی کد افزایش می‌یابد.
  */
+
+// صف محلی از رقابت درخواست‌های ثبت‌نام بر سر قفل نوشتن SQLite می‌کاهد.
+let enrollChain: Promise<unknown> = Promise.resolve();
+function serializedEnroll<T>(task: () => Promise<T>): Promise<T> {
+  const run = enrollChain.then(task, task);
+  // زنجیره همیشه «حل‌شده» می‌ماند تا درخواست بعدی گیر نکند
+  enrollChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
 export async function POST(req: NextRequest) {
   try {
     const user = await getSessionUser(req);
@@ -53,30 +65,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // — دوره‌ی منتشرشده با این عنوان —
-    const courseRecord = await db.course.findFirst({
-      where: { title: course, published: true },
-      include: {
-        groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-      },
-    });
-    if (!courseRecord) {
-      return NextResponse.json(
-        { error: "دوره‌ی انتخاب‌شده در سیستم یافت نشد." },
-        { status: 404 }
-      );
-    }
+    const fullName = `${user.firstName} ${user.lastName}`.trim();
+    const created = await serializedEnroll(() => db.$transaction(async (tx) => {
+      // — دوره‌ی منتشرشده با این عنوان —
+      const courseRecord = await tx.course.findFirst({
+        where: { title: course, published: true, finished: false },
+        include: {
+          groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+        },
+      });
+      if (!courseRecord) {
+        return NextResponse.json(
+          { error: "دوره‌ی انتخاب‌شده در سیستم یافت نشد." },
+          { status: 404 }
+        );
+      }
 
-    let selectedGroup: {
-      id: string;
-      title: string;
-      capacity: number;
-    } | null = null;
-
-    // — دوره‌ی گروه‌دار (حضوری/ترکیبی): انتخاب گروه و اعمال ظرفیت گروه —
-    if (courseRecord.type !== "online" && courseRecord.groups.length > 0) {
-      const group = courseRecord.groups.find((g) => g.id === groupId);
-      if (!group) {
+      // — دوره‌ی گروه‌دار (حضوری/ترکیبی): اعتبارسنجی انتخاب گروه —
+      const selectedGroup =
+        courseRecord.type !== "online" && courseRecord.groups.length > 0
+          ? courseRecord.groups.find((g) => g.id === groupId) ?? null
+          : null;
+      if (
+        courseRecord.type !== "online" &&
+        courseRecord.groups.length > 0 &&
+        !selectedGroup
+      ) {
         return NextResponse.json(
           {
             error:
@@ -85,115 +99,131 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      const groupEnrolled = await db.enrollment.count({
-        where: { groupId: group.id, status: { not: "archived" } },
+
+      // شمارش ظرفیت در همان تراکنش ثبت‌نام
+      if (selectedGroup) {
+        // — دوره‌ی گروه‌دار: ظرفیت در سطح گروه اعمال می‌شود —
+        const groupEnrolled = await tx.enrollment.count({
+          where: { groupId: selectedGroup.id, status: { not: "archived" } },
+        });
+        if (isGroupFull(selectedGroup, groupEnrolled)) {
+          return { full: "group" as const };
+        }
+      } else {
+        // — ظرفیت کل دوره (آنلاین یا حضوری/ترکیبی بدون گروه) —
+        const enrolledCount = await tx.enrollment.count({
+          where: { course, status: { not: "archived" } },
+        });
+        if (
+          courseRecord.capacity > 0 &&
+          enrolledCount >= courseRecord.capacity
+        ) {
+          return { full: "course" as const };
+        }
+      }
+
+      // — کد تخفیف (اختیاری): اعتبارسنجی سروری بر اساس شهریه‌ی همین دوره —
+      let discountAmount = 0;
+      let appliedDiscountCode: string | null = null;
+      let discountRecordId: string | null = null;
+      if (discountCodeRaw) {
+        const base =
+          paymentMethod === "installment"
+            ? courseRecord.installmentTuition
+            : courseRecord.cashTuition;
+        const record = await findDiscountCode(discountCodeRaw, tx);
+        if (!record) {
+          return NextResponse.json(
+            { error: "کد تخفیف یافت نشد." },
+            { status: 400 }
+          );
+        }
+        const check = checkDiscountCode(record, paymentMethod, base, {
+          courseId: courseRecord.id,
+          codeCourseTitle: record.course?.title,
+        });
+        if (!check.ok) {
+          return NextResponse.json(
+            { error: check.reason },
+            { status: 400 }
+          );
+        }
+        discountAmount = check.discountAmount;
+        appliedDiscountCode = record.code;
+        discountRecordId = record.id;
+      }
+
+      // مصرف کد تخفیف — هر ثبت‌نام یک استفاده
+      if (discountRecordId) {
+        await tx.discountCode.update({
+          where: { id: discountRecordId },
+          data: { usedCount: { increment: 1 } },
+        });
+      }
+
+      // ایجاد ثبت‌نام
+      const enrollment = await tx.enrollment.create({
+        data: {
+          name: fullName,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          phone: user.phone,
+          course,
+          paymentMethod,
+          ...(appliedDiscountCode
+            ? {
+                discountCode: appliedDiscountCode,
+                discountAmount:
+                  discountAmount > 0 ? discountAmount : null,
+              }
+            : {}),
+          ...(selectedGroup
+            ? {
+                group: { connect: { id: selectedGroup.id } },
+                groupTitle: selectedGroup.title,
+              }
+            : {}),
+          user: { connect: { id: user.id } },
+        },
       });
-      if (isGroupFull(group, groupEnrolled)) {
-        return NextResponse.json(
-          {
-            error: `ظرفیت «${group.title}» از دوره «${course}» تکمیل شده است؛ لطفاً گروه یا دوره‌ی دیگری انتخاب کنید.`,
-            full: true,
-          },
-          { status: 409 }
+
+      // پرداخت اقساطی: طرح اقساط همین‌جا ساخته می‌شود —
+      // (مبلغ کل = شهریه‌ی اقساطی دوره منهای تخفیف)
+      if (paymentMethod === "installment") {
+        await ensureInstallmentPlan(
+          enrollment.id,
+          courseRecord.installmentTuition > 0
+            ? Math.max(
+                0,
+                courseRecord.installmentTuition - discountAmount
+              )
+            : undefined,
+          { client: tx, courseId: courseRecord.id }
         );
       }
-      selectedGroup = {
-        id: group.id,
-        title: group.title,
-        capacity: group.capacity,
-      };
-    } else {
-      // — ظرفیت کل دوره (آنلاین یا حضوری/ترکیبی بدون گروه) —
-      const enrolledCount = await db.enrollment.count({
-        where: { course, status: { not: "archived" } },
-      });
-      if (
-        courseRecord.capacity > 0 &&
-        enrolledCount >= courseRecord.capacity
-      ) {
-        return NextResponse.json(
-          {
-            error: `ظرفیت دوره «${course}» تکمیل شده است؛ امکان پیش‌ثبت‌نام و پرداخت برای این دوره وجود ندارد.`,
-            full: true,
-          },
-          { status: 409 }
-        );
-      }
-    }
 
-    const fullName = `${user.firstName} ${user.lastName}`.trim();
+      return { enrollmentId: enrollment.id };
+    }));
 
-    // — کد تخفیف (اختیاری): اعتبارسنجی سروری بر اساس شهریه‌ی همین دوره —
-    let discountAmount = 0;
-    let appliedDiscountCode: string | null = null;
-    if (discountCodeRaw) {
-      const base =
-        paymentMethod === "installment"
-          ? courseRecord.installmentTuition
-          : courseRecord.cashTuition;
-      const record = await findDiscountCode(discountCodeRaw);
-      if (!record) {
-        return NextResponse.json(
-          { error: "کد تخفیف یافت نشد." },
-          { status: 400 }
-        );
-      }
-      const check = checkDiscountCode(record, paymentMethod, base);
-      if (!check.ok) {
-        return NextResponse.json(
-          { error: check.reason },
-          { status: 400 }
-        );
-      }
-      discountAmount = check.discountAmount;
-      appliedDiscountCode = record.code;
-      // مصرف کد — هر ثبت‌نام یک استفاده
-      await db.discountCode.update({
-        where: { id: record.id },
-        data: { usedCount: { increment: 1 } },
-      });
-    }
+    if (created instanceof NextResponse) return created;
 
-    const enrollment = await db.enrollment.create({
-      data: {
-        name: fullName,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        phone: user.phone,
-        course,
-        paymentMethod,
-        ...(appliedDiscountCode
-          ? {
-              discountCode: appliedDiscountCode,
-              discountAmount:
-                discountAmount > 0 ? discountAmount : null,
-            }
-          : {}),
-        ...(selectedGroup
-          ? {
-              group: { connect: { id: selectedGroup.id } },
-              groupTitle: selectedGroup.title,
-            }
-          : {}),
-        user: { connect: { id: user.id } },
-      },
-    });
-
-    // — پرداخت اقساطی: طرح اقساط همین‌جا ساخته می‌شود —
-    // (مبلغ کل = شهریه‌ی اقساطی دوره منهای تخفیف)
-    if (paymentMethod === "installment") {
-      await ensureInstallmentPlan(
-        enrollment.id,
-        courseRecord.installmentTuition > 0
-          ? Math.max(
-              0,
-              courseRecord.installmentTuition - discountAmount
-            )
-          : undefined
+    if ("full" in created) {
+      return NextResponse.json(
+        {
+          error:
+            created.full === "group"
+              ? "متاسفم در همین لحظه ظرفیت این گروه زمانی از دوره پر شد!"
+              : "متاسفم در همین لحظه ظرفیت این دوره پر شد!",
+          full: true,
+        },
+        { status: 409 }
       );
     }
 
-    return NextResponse.json({ ok: true, id: enrollment.id }, { status: 201 });
+    return NextResponse.json(
+      { ok: true, id: created.enrollmentId },
+      { status: 201 }
+    );
   } catch (error) {
     console.error("enroll error:", error);
     return NextResponse.json(

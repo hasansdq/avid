@@ -90,6 +90,8 @@ export interface CourseInput {
   tag: string | null;
   sortOrder: number;
   published: boolean;
+  /** پایان یافته — دوره‌ی تمام‌شده؛ از سایت حذف و در پنل دانشجویان «پایان یافته» نمایش داده می‌شود */
+  finished: boolean;
   /** گروه‌های زمان‌بندی — فقط برای دوره‌های حضوری */
   groups: CourseGroupInput[];
   /** قالب اقساط — تعداد و تاریخ سررسید هر قسط (وقتی شهریه‌ی اقساطی مثبت است) */
@@ -206,6 +208,11 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
       ? groups.reduce((sum, g) => sum + g.capacity, 0)
       : int(body.capacity, 0);
 
+  // — وضعیت انتشار — «پایان یافته» بر «منتشر شده» مقدم است: دوره‌ی پایان‌یافته
+  // همیشه از سایت حذف می‌شود (published=false) تا ثبت‌نام جدید ممکن نباشد.
+  const finished = bool(body.finished, false);
+  const published = finished ? false : bool(body.published, true);
+
   return {
     title,
     description,
@@ -226,7 +233,8 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
     theme: str(body.theme, "teal") || "teal",
     tag: tag ? tag.slice(0, 40) : null,
     sortOrder: int(body.sortOrder, 0),
-    published: bool(body.published, true),
+    published,
+    finished,
     groups,
     installments,
   };
@@ -247,6 +255,8 @@ export interface DiscountCodeInput {
   active?: boolean;
   note?: string | null;
   usedCount?: number;
+  /** شناسه‌ی دوره‌ی اختصاصی (اختیاری) — null یعنی همه‌ی دوره‌ها */
+  courseId?: string | null;
 }
 
 /** تبدیل تاریخ انقضای ورودی (YYYY-MM-DD یا ISO) به Date — خالی = null */
@@ -354,6 +364,19 @@ export function parseDiscountFields(
       return "شمارنده‌ی استفاده معتبر نیست.";
     }
     data.usedCount = Math.round(n);
+  }
+
+  // — دوره‌ی اختصاصی (اختیاری) — خالی/null یعنی بدون محدودیت دوره؛
+  // اعتبارِ وجودِ دوره در مسیر API بررسی می‌شود (این‌جا فقط نرمال‌سازی)
+  if ("courseId" in body) {
+    const v = body.courseId;
+    if (v === null || v === undefined || v === "" || v === "all") {
+      data.courseId = null;
+    } else if (typeof v === "string" && v.trim()) {
+      data.courseId = v.trim();
+    } else {
+      return "شناسه‌ی دوره‌ی اختصاصی کد تخفیف معتبر نیست.";
+    }
   }
 
   if (Object.keys(data).length === 0) {

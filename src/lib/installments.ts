@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getPaymentSettings } from "@/lib/payment";
 
@@ -15,7 +16,7 @@ import { getPaymentSettings } from "@/lib/payment";
  *  • اقساط ۲ تا N-۱ = تقسیم پایه‌ی باقیمانده (floor)
  *  • قسط آخر = جبران باقیمانده تا جمع کل دقیقاً برابر مبلغ کل شود
  *
- * هر دو تابع throw-safe هستند؛ خطاها فقط ثبت می‌شوند.
+ * در تراکنش ثبت‌نام، خطای ساخت اقساط به فراخواننده منتقل می‌شود.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,16 +32,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export async function ensureInstallmentPlan(
   enrollmentId: string,
-  totalOverride?: number
+  totalOverride?: number,
+  transaction?: { client: Prisma.TransactionClient; courseId: string }
 ): Promise<number> {
+  const client = transaction?.client ?? db;
   try {
-    const enrollment = await db.enrollment.findUnique({
+    const enrollment = await client.enrollment.findUnique({
       where: { id: enrollmentId },
     });
     if (!enrollment) return 0;
 
     // طرح از قبل وجود دارد — دوباره‌سازی ممنوع
-    const existing = await db.installment.findFirst({
+    const existing = await client.installment.findFirst({
       where: { enrollmentId },
       select: { id: true },
     });
@@ -48,8 +51,8 @@ export async function ensureInstallmentPlan(
 
     // مبلغ کل طرح = شهریه‌ی اقساطی همان دوره (بر اساس عنوان ذخیره‌شده)
     // منهای تخفیف اعمال‌شده (totalOverride)
-    const course = await db.course.findFirst({
-      where: { title: enrollment.course },
+    const course = await client.course.findFirst({
+      where: transaction ? { id: transaction.courseId } : { title: enrollment.course },
       include: {
         installmentTemplate: { orderBy: { index: "asc" } },
       },
@@ -61,7 +64,7 @@ export async function ensureInstallmentPlan(
     );
     if (total <= 0) return 0;
 
-    const settings = await getPaymentSettings();
+    const settings = await getPaymentSettings(client);
 
     // — قالب اختصاصی دوره: تعداد و تاریخ سررسید هر قسط —
     const template = course.installmentTemplate;
@@ -105,9 +108,10 @@ export async function ensureInstallmentPlan(
     }
     if (rows.length === 0) return 0;
 
-    await db.installment.createMany({ data: rows });
+    await client.installment.createMany({ data: rows });
     return rows.length;
   } catch (error) {
+    if (transaction) throw error;
     console.error("ensureInstallmentPlan error:", error);
     return 0;
   }

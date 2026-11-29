@@ -81,6 +81,12 @@ export interface ChatConversationDetail {
 /** گروه زمان‌بندی + تعداد ثبت‌نام فعال آن (پاسخ GET /api/admin/courses) */
 export type CourseGroupWithUsage = CourseGroup & { enrolledCount?: number };
 
+/** کد تخفیف + دوره‌ی اختصاصی‌اش (پاسخ GET /api/admin/discount-codes) */
+export type DiscountCodeRow = DiscountCode & {
+  /** دوره‌ی اختصاصی کد — null یعنی معتبر برای همه‌ی دوره‌ها */
+  course: { id: string; title: string } | null;
+};
+
 /** دوره + تعداد ثبت‌نام فعال آن و گروه‌هایش (پاسخ GET /api/admin/courses) */
 export type CourseWithUsage = Course & {
   enrolledCount?: number;

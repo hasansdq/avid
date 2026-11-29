@@ -28,6 +28,8 @@ import {
   Calculator,
   Microscope,
   Layers,
+  Flag,
+  PenLine,
   type LucideIcon,
 } from "lucide-react";
 
@@ -236,4 +238,54 @@ export type EnrollmentStatus = keyof typeof ENROLLMENT_STATUSES;
 
 export function isEnrollmentStatus(v: string): v is EnrollmentStatus {
   return v in ENROLLMENT_STATUSES;
+}
+
+/* ————————————————— وضعیت انتشار دوره ————————————————— */
+
+/**
+ * وضعیت انتشار دوره — سه حالت:
+ *   • published = «منتشر شده» (در سایت قابل مشاهده)
+ *   • draft     = «پیش‌نویس» (فقط پنل مدیر)
+ *   • finished  = «پایان یافته» (دوره‌ی تمام‌شده؛ از سایت حذف و در پنل
+ *                 دانشجویانِ همان دوره با وضعیت «پایان یافته» نمایش داده می‌شود)
+ */
+export const COURSE_PUBLISH_STATUSES = {
+  published: {
+    label: "منتشر شده",
+    badge:
+      "border-teal-500/25 bg-teal-500/10 text-teal-700 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-300",
+    icon: Globe,
+  },
+  draft: {
+    label: "پیش‌نویس",
+    badge:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300",
+    icon: PenLine,
+  },
+  finished: {
+    label: "پایان یافته",
+    badge:
+      "border-violet-500/25 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300",
+    icon: Flag,
+  },
+} as const;
+
+export type CoursePublishStatus = keyof typeof COURSE_PUBLISH_STATUSES;
+
+export function isCoursePublishStatus(
+  v: string
+): v is CoursePublishStatus {
+  return v in COURSE_PUBLISH_STATUSES;
+}
+
+/**
+ * استخراج وضعیت انتشار از پرچم‌های دوره — «پایان یافته» بر «منتشر شده»
+ * مقدم است (دوره‌ی پایان‌یافته همیشه از سایت حذف می‌شود؛ published=false).
+ */
+export function coursePublishStatusOf(course: {
+  published: boolean;
+  finished: boolean;
+}): CoursePublishStatus {
+  if (course.finished) return "finished";
+  return course.published ? "published" : "draft";
 }

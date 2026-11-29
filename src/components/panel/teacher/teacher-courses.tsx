@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import Image from "next/image";
 import {
   Banknote,
@@ -9,6 +10,7 @@ import {
   Check,
   Clock,
   Eye,
+  ExternalLink,
   GraduationCap,
   Image as ImageIcon,
   Loader2,
@@ -1503,7 +1505,23 @@ function TeacherCourseCard({
       </dl>
 
       {/* عملیات — همیشه در دسترس لمسی */}
-      <div className="mt-3 flex items-center justify-end gap-2 border-t border-foreground/[0.07] pt-3 dark:border-white/[0.07]">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-foreground/[0.07] pt-3 dark:border-white/[0.07]">
+        {/* صفحه‌ی مستقل و قابل‌اشتراک دوره — مالی و پرداخت‌های همان دوره یک‌جا */}
+        <Button
+          asChild
+          variant="outline"
+          size="sm"
+          className="h-11 rounded-xl px-5 text-xs font-bold"
+        >
+          <Link
+            href={`/panel/course/${course.id}`}
+            aria-label={`صفحه‌ی دوره ${course.title}`}
+            title="صفحه‌ی مستقل و قابل‌اشتراک این دوره — مالی و پرداخت‌ها یک‌جا"
+          >
+            <ExternalLink className="size-4" />
+            صفحه‌ی دوره
+          </Link>
+        </Button>
         <Button
           type="button"
           variant="outline"

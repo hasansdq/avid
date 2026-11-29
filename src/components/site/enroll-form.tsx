@@ -267,6 +267,18 @@ export function EnrollForm({
     }
   }, []);
 
+  // — تازه‌سازی دوره‌ای ظرفیت‌ها (هر ۳۰ ثانیه) —
+  // کاربر ممکن است روی فرم نشسته باشد در حالی که آخرین جای خالیِ گروه/دوره‌ی
+  // انتخابی‌اش همین حالا پر شده؛ برچسب «تکمیل ظرفیت» و قفل رابط کاربری
+  // باید به‌روز بمانند (اعمال نهایی همیشه با سرور است — صف سریالی /api/enroll).
+  React.useEffect(() => {
+    const timer = window.setInterval(
+      () => void refreshAvailability(),
+      30_000
+    );
+    return () => window.clearInterval(timer);
+  }, [refreshAvailability]);
+
   // — نشست کاربر: اگر وارد شده باشد مستقیم مرحله‌ی ۳ (بدون ۱ و ۲) —
   React.useEffect(() => {
     fetch("/api/user/session")
@@ -752,6 +764,21 @@ export function EnrollForm({
         setStage(1);
         throw new Error(data.error || "ابتدا ثبت‌نام خود را کامل کنید.");
       }
+
+      // — ظرفیت همین لحظه پر شد (رقابت ثبت‌نام) —
+      // انتخابِ کاربر از مرحله‌ی سه گذشته بود ولی آخرین جای خالی همین حالا
+      // گرفته شد؛ به‌جای پیام موفقیت، پیام «متاسفم...» می‌بیند و به
+      // مرحله‌ی انتخاب دوره برمی‌گردد تا گروه/دوره‌ی دیگری انتخاب کند.
+      if (res.status === 409 && data.full) {
+        setStage(3);
+        // تازه‌سازی ظرفیت‌ها — گروه/دوره‌ی پرشده با برچسب «تکمیل ظرفیت» دیده می‌شود
+        void refreshAvailability();
+        toast.error(
+          data.error || "متاسفم در همین لحظه ظرفیت این دوره پر شد!"
+        );
+        return; // در finally قفل ارسال باز می‌شود
+      }
+
       if (!res.ok) throw new Error(data.error || "خطا در ثبت درخواست");
 
       // — پرداخت فعال است و دوره‌ی انتخابی شهریه دارد: انتقال به درگاه —
@@ -1111,7 +1138,7 @@ export function EnrollForm({
                       aria-required="true"
                     />
                     <span className="text-sm font-bold text-foreground/90">
-                      {notRobot ? "تأیید شد — انسان هستم" : "من ربات نیستم"}
+                      {notRobot ? "تأیید شد" : "من ربات نیستم"}
                     </span>
                   </label>
 

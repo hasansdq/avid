@@ -8,6 +8,7 @@ import {
   CalendarDays,
   CheckCircle2,
   CreditCard,
+  GraduationCap,
   Infinity as InfinityIcon,
   Loader2,
   Pencil,
@@ -57,7 +58,10 @@ import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { TableSkeleton } from "@/components/admin/shared/table-skeleton";
 import { btnGradient, tileGradient } from "@/components/admin/shared/styles";
-import type { DiscountCode, PaymentSettings } from "@/components/admin/types";
+import type {
+  DiscountCodeRow,
+  PaymentSettings,
+} from "@/components/admin/types";
 import { PAYMENT_GATEWAYS } from "@/lib/payment";
 import {
   DISCOUNT_PAYMENT_TYPES,
@@ -359,6 +363,8 @@ interface DiscountDraft {
   expiresAt: string; // YYYY-MM-DD
   active: boolean;
   note: string;
+  /** شناسه‌ی دوره‌ی اختصاصی — خالی یعنی همه‌ی دوره‌ها */
+  courseId: string;
 }
 
 const EMPTY_DISCOUNT: DiscountDraft = {
@@ -370,6 +376,7 @@ const EMPTY_DISCOUNT: DiscountDraft = {
   expiresAt: "",
   active: true,
   note: "",
+  courseId: "",
 };
 
 function DiscountFormDialog({
@@ -378,14 +385,19 @@ function DiscountFormDialog({
   onOpenChange,
   onSaved,
 }: {
-  editing: DiscountCode | null;
+  editing: DiscountCodeRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
   const [draft, setDraft] = useState<DiscountDraft>(EMPTY_DISCOUNT);
   const [saving, setSaving] = useState(false);
+  // — فهرست دوره‌ها برای انتخاب «دوره‌ی اختصصی» کد —
+  const [courses, setCourses] = useState<{ id: string; title: string }[]>(
+    []
+  );
 
+  // هنگام باز شدن دیالوگ: پیش‌فرض‌های فرم + فهرست دوره‌ها
   useEffect(() => {
     if (open) {
       setDraft(
@@ -405,9 +417,18 @@ function DiscountFormDialog({
               expiresAt: toDateInput(editing.expiresAt),
               active: editing.active,
               note: editing.note ?? "",
+              courseId: editing.courseId ?? "",
             }
           : EMPTY_DISCOUNT
       );
+      // بارگذاری یک‌باره‌ی دوره‌ها — فقط عنوان و شناسه
+      apiFetch<{ id: string; title: string }[]>("/api/admin/courses")
+        .then((rows) =>
+          setCourses(
+            rows.map((c) => ({ id: c.id, title: c.title })).slice(0, 500)
+          )
+        )
+        .catch(() => setCourses([]));
     }
   }, [open, editing]);
 
@@ -452,6 +473,7 @@ function DiscountFormDialog({
         expiresAt: draft.expiresAt || null,
         active: draft.active,
         note: draft.note.trim(),
+        courseId: draft.courseId || null,
       });
       if (editing) {
         await apiFetch(`/api/admin/discount-codes/${editing.id}`, {
@@ -484,7 +506,8 @@ function DiscountFormDialog({
           </DialogTitle>
           <DialogDescription className="leading-6">
             کدهای تخفیف برای پرداخت نقدی، اقساطی یا هر دو تعریف می‌شوند و
-            در فرم پیش‌ثبت‌نام قابل استفاده‌اند.
+            در فرم پیش‌ثبت‌نام قابل استفاده‌اند؛ می‌توانید کد را «اختصصیِ یک
+            دوره» ساخت تا فقط در فرم همان دوره پذیرفته شود.
           </DialogDescription>
         </DialogHeader>
 
@@ -622,6 +645,41 @@ function DiscountFormDialog({
           </div>
         </div>
 
+        {/* — دوره‌ی اختصصی: کد فقط در فرم پیش‌ثبت‌نام همین دوره پذیرفته می‌شود — */}
+        <div className="space-y-2 rounded-xl border border-teal-500/25 bg-teal-500/[0.04] p-3.5 dark:border-teal-400/20 dark:bg-teal-400/[0.04]">
+          <Label className="flex items-center gap-1.5 text-xs font-black text-foreground/90">
+            <GraduationCap className="size-3.5 text-teal-600 dark:text-teal-300" />
+            دوره‌ی اختصصی (اختیاری)
+          </Label>
+          <Select
+            value={draft.courseId || "all"}
+            onValueChange={(v) => {
+              if (v === "") return;
+              set({ courseId: v === "all" ? "" : v });
+            }}
+            dir="rtl"
+          >
+            <SelectTrigger className="h-11 w-full rounded-xl bg-foreground/[0.03] text-sm dark:bg-white/[0.04]">
+              <SelectValue placeholder="انتخاب دوره" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">
+                همه دوره‌ها — بدون محدودیت دوره
+              </SelectItem>
+              {courses.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[0.6rem] leading-5 text-muted-foreground">
+            {draft.courseId
+              ? "این کد فقط در فرم پیش‌ثبت‌نامِ همین دوره پذیرفته می‌شود؛ برای بقیه‌ی دوره‌ها رد می‌شود."
+              : "اگر دوره‌ای انتخاب کنید، کد فقط برای همان دوره معتبر می‌شود؛ حذف دوره، کدهای اختصصی‌اش را هم پاک می‌کند."}
+          </p>
+        </div>
+
         <div className="space-y-2">
           <Label htmlFor="dc-note" className="text-xs font-black text-foreground/90">
             یادداشت داخلی (اختیاری)
@@ -693,16 +751,18 @@ function DiscountCodesSection({
 }: {
   onChanged?: () => void;
 }) {
-  const [codes, setCodes] = useState<DiscountCode[] | null>(null);
+  const [codes, setCodes] = useState<DiscountCodeRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<DiscountCode | null>(null);
+  const [editing, setEditing] = useState<DiscountCodeRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      setCodes(await apiFetch<DiscountCode[]>("/api/admin/discount-codes"));
+      setCodes(
+        await apiFetch<DiscountCodeRow[]>("/api/admin/discount-codes")
+      );
     } catch (error) {
       toastApiError(error);
     } finally {
@@ -724,18 +784,21 @@ function DiscountCodesSection({
     return { active, total: codes?.length ?? 0, totalUses };
   }, [codes]);
 
-  async function toggleActive(code: DiscountCode) {
+  async function toggleActive(code: DiscountCodeRow) {
     setBusyId(code.id);
     try {
-      const updated = await apiFetch<DiscountCode>(
+      const updated = await apiFetch<DiscountCodeRow>(
         `/api/admin/discount-codes/${code.id}`,
         {
           method: "PUT",
           body: JSON.stringify({ active: !code.active }),
         }
       );
+      // پاسخ PUT فیلد course ندارد — اطلاعات دوره‌ی رکورد فعلی حفظ می‌شود
       setCodes((prev) =>
-        prev?.map((c) => (c.id === updated.id ? updated : c)) ?? prev
+        prev?.map((c) =>
+          c.id === updated.id ? { ...c, ...updated } : c
+        ) ?? prev
       );
       toast.success(
         updated.active
@@ -750,7 +813,7 @@ function DiscountCodesSection({
     }
   }
 
-  async function handleDelete(code: DiscountCode) {
+  async function handleDelete(code: DiscountCodeRow) {
     try {
       await apiFetch(`/api/admin/discount-codes/${code.id}`, {
         method: "DELETE",
@@ -765,7 +828,7 @@ function DiscountCodesSection({
   }
 
   /** برچسب نوع پرداخت کد */
-  function payTypeMeta(c: DiscountCode) {
+  function payTypeMeta(c: DiscountCodeRow) {
     const isBoth = c.paymentType === "both";
     const isInst = c.paymentType === "installment";
     return {
@@ -783,7 +846,7 @@ function DiscountCodesSection({
   }
 
   /** وضعیت کد: فعال / غیرفعال / منقضی / تکمیل ظرفیت */
-  function stateMeta(c: DiscountCode) {
+  function stateMeta(c: DiscountCodeRow) {
     // expiresAt در سمت کلاینت رشته‌ی ISO است (JSON) — با new Date هر دو حالت پوشش داده می‌شود
     const expired =
       c.expiresAt && new Date(c.expiresAt).getTime() < Date.now();
@@ -814,7 +877,7 @@ function DiscountCodesSection({
   }
 
   /** ردیف استفاده: «۳ از ۱۰» یا «۴ · نامحدود» */
-  function usesLabel(c: DiscountCode) {
+  function usesLabel(c: DiscountCodeRow) {
     if (c.maxUses > 0) {
       return `${faDigits(c.usedCount)} از ${faDigits(c.maxUses)}`;
     }
@@ -822,7 +885,7 @@ function DiscountCodesSection({
   }
 
   /** مقدار تخفیف به متن */
-  function valueLabel(c: DiscountCode) {
+  function valueLabel(c: DiscountCodeRow) {
     if (c.valueType === "percent") return `${faDigits(c.value)}٪`;
     return `${faAmount(c.value)} تومان`;
   }
@@ -844,7 +907,7 @@ function DiscountCodesSection({
               کدهای تخفیف پیش‌ثبت‌نام
             </h2>
             <p className="text-xs leading-5 text-muted-foreground">
-              تعریف کد برای پرداخت نقدی/اقساطی + درصد یا مبلغ ثابت
+              تعریف کد برای پرداخت نقدی/اقساطی + درصد یا مبلغ ثابت + کد اختصصیِ یک دوره
             </p>
           </div>
         </div>
@@ -894,7 +957,7 @@ function DiscountCodesSection({
         <EmptyState
           icon={BadgePercent}
           title="هنوز کد تخفیفی تعریف نشده"
-          description="اولین کد تخفیف را برای پرداخت نقدی یا اقساطی پیش‌ثبت‌نام‌ها بسازید؛ کد در فرم پیش‌ثبت‌نام سایت قابل استفاده خواهد بود."
+          description="اولین کد تخفیف را برای پرداخت نقدی یا اقساطی پیش‌ثبت‌نام‌ها بسازید؛ کد می‌تواند سراسری یا اختصصیِ یک دوره باشد و در فرم پیش‌ثبت‌نام سایت قابل استفاده خواهد بود."
         >
           <Button
             onClick={() => {
@@ -939,6 +1002,15 @@ function DiscountCodesSection({
                           >
                             {c.code}
                           </span>
+                          {c.course ? (
+                            <p
+                              className="mt-1 max-w-44 truncate text-[0.6rem] font-bold text-teal-700 dark:text-teal-300"
+                              title={`کد اختصصیِ دوره‌ی «${c.course.title}»`}
+                            >
+                              <GraduationCap className="ml-1 inline size-3 align-[-2px]" />
+                              فقط دوره: {c.course.title}
+                            </p>
+                          ) : null}
                           {c.note ? (
                             <p className="mt-1 max-w-44 truncate text-[0.6rem] text-muted-foreground">
                               {c.note}
@@ -1086,6 +1158,15 @@ function DiscountCodesSection({
                     >
                       {payType.label}
                     </span>
+                    {c.course ? (
+                      <span
+                        className="max-w-full truncate rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-1 text-teal-700 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-300"
+                        title={`کد اختصصیِ دوره‌ی «${c.course.title}»`}
+                      >
+                        <GraduationCap className="ml-1 inline size-3 align-[-2px]" />
+                        فقط دوره: {c.course.title}
+                      </span>
+                    ) : null}
                     <span className="rounded-full bg-foreground/[0.05] px-2.5 py-1 tabular-nums text-foreground">
                       {valueLabel(c)}
                     </span>

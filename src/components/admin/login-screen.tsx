@@ -296,7 +296,7 @@ export function LoginScreen({
                     className="size-5"
                   />
                   <span className="text-sm font-bold text-foreground/90">
-                    {notRobot ? "تأیید شد — انسان هستم" : "من ربات نیستم"}
+                    {notRobot ? "تأیید شد" : "من ربات نیستم"}
                   </span>
                 </label>
 

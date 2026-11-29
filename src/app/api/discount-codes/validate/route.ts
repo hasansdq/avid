@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     // — دوره‌ی منتشرشده با این عنوان —
     const course = await db.course.findFirst({
       where: { title: courseTitle, published: true },
-      select: { cashTuition: true, installmentTuition: true },
+      select: { id: true, cashTuition: true, installmentTuition: true },
     });
     if (!course) return bad("دوره‌ی انتخاب‌شده در سیستم یافت نشد.", 404);
 
@@ -49,7 +49,11 @@ export async function POST(req: NextRequest) {
     const record = await findDiscountCode(code);
     if (!record) return bad("کد تخفیف یافت نشد.", 404);
 
-    const check = checkDiscountCode(record, method, baseAmount);
+    // محدودیت دوره‌ی اختصاصی: کدِ مخصوص یک دوره فقط روی همان دوره معتبر است
+    const check = checkDiscountCode(record, method, baseAmount, {
+      courseId: course.id,
+      codeCourseTitle: record.course?.title,
+    });
     if (!check.ok) return bad(check.reason);
 
     return NextResponse.json({
