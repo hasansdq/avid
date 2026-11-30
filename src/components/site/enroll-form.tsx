@@ -931,7 +931,7 @@ export function EnrollForm({
           <GraduationCap className="size-6 text-teal-950" />
         </span>
         <div>
-          <h4 className="text-lg font-black text-foreground">فرم پیش‌ثبت‌نام</h4>
+          <h4 className="text-lg font-black text-foreground">فرم ثبت‌نام</h4>
           <p className="text-xs text-muted-foreground">{stageSubtitle}</p>
         </div>
         <Sparkles className="mr-auto size-5 text-violet-600 dark:text-violet-300" />

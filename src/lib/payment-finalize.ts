@@ -88,6 +88,9 @@ export async function finalizeSuccessfulPayment(
             ? { paymentCardPan: cardPan }
             : {}),
           paidAt: new Date(),
+          // پرداخت موفق (نقدی یا پیش‌پرداخت اقساطی) → عضویت در «لیست
+          // فراگیران» دوره: دوره در پنل کاربر دیده می‌شود و از ظرفیت می‌کاهد
+          learnerList: true,
         },
       });
 

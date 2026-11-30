@@ -33,15 +33,22 @@ export async function syncGroups(courseId: string, incoming: CourseGroupInput[])
   );
   const existingIds = new Set(existing.map((g) => g.id));
 
-  // — حذف گروه‌های حذف‌شده (با محافظِ ثبت‌نام فعال) —
+  // — حذف گروه‌های حذف‌شده (با محافظِ فراگیر) —
   for (const group of existing) {
     if (incomingIds.has(group.id)) continue;
+    // فقط «فراگیران» جا اشغال می‌کنند؛ پیش‌ثبت‌نامِ پرداخت‌نشده مانع حذف
+    // گروه نیست (با حذف گروه، پیوندش خنثی می‌شود و در تلاش بعدی، گروه تازه
+    // انتخاب می‌شود)
     const active = await db.enrollment.count({
-      where: { groupId: group.id, status: { not: "archived" } },
+      where: {
+        groupId: group.id,
+        learnerList: true,
+        status: { not: "archived" },
+      },
     });
     if (active > 0) {
       return bad(
-        `گروه «${group.title}» دارای ${active} پیش‌ثبت‌نام فعال است و حذف نمی‌شود؛ ابتدا وضعیت آن‌ها را «بایگانی» کنید یا گروه را نگه دارید.`,
+        `گروه «${group.title}» دارای ${active} فراگیر فعال است و حذف نمی‌شود؛ ابتدا آن‌ها را از لیست فراگیران دوره خارج کنید یا گروه را نگه دارید.`,
         409
       );
     }

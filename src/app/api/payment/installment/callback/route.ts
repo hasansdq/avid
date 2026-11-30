@@ -91,6 +91,7 @@ export async function GET(req: NextRequest) {
       const result = await finalizeInstallmentPayment({
         payment: {
           id: payment.id,
+          enrollmentId: payment.enrollmentId,
           attemptCode: payment.attemptCode,
           amount: payment.amount,
         },
@@ -134,6 +135,7 @@ export async function GET(req: NextRequest) {
       const final = await finalizeInstallmentPayment({
         payment: {
           id: payment.id,
+          enrollmentId: payment.enrollmentId,
           attemptCode: payment.attemptCode,
           amount: payment.amount,
         },
@@ -292,6 +294,7 @@ export async function POST(req: NextRequest) {
     const final = await finalizeInstallmentPayment({
       payment: {
         id: payment.id,
+        enrollmentId: payment.enrollmentId,
         attemptCode: payment.attemptCode,
         amount: payment.amount,
       },

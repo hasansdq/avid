@@ -8,14 +8,15 @@
 # خواندن نشست و دعوت با اتصال فقط‌خواندنی انجام می‌شود.
 # پایان خودکار کلاس از اتصال نوشتنی جداگانه استفاده می‌کند.
 # ---------------------------------------------------------------------------
-FROM oven/bun:1.3.14 AS check
+ARG BUN_IMAGE=oven/bun:1.3.14
+FROM ${BUN_IMAGE} AS check
 WORKDIR /app
 COPY package.json bun.lock tsconfig.json ./
 COPY index.ts healthcheck.ts ./
 RUN bun install --frozen-lockfile \
  && bun run typecheck
 
-FROM oven/bun:1.3.14 AS runner
+FROM ${BUN_IMAGE} AS runner
 ENV NODE_ENV=production \
     TZ=Asia/Tehran \
     STREAM_PORT=3005

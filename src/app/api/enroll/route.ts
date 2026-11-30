@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/user-auth";
-import { isGroupFull, isSystemsFull } from "@/lib/course-availability";
+import { isGroupFull, isSystemsFull, LEARNER_COUNT_WHERE } from "@/lib/course-availability";
 import { ensureInstallmentPlan } from "@/lib/installments";
 import { checkDiscountCode, findDiscountCode } from "@/lib/payment";
 
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
       if (selectedGroup) {
         // — دوره‌ی گروه‌دار: ظرفیت در سطح گروه اعمال می‌شود —
         const groupEnrolled = await tx.enrollment.count({
-          where: { groupId: selectedGroup.id, status: { not: "archived" } },
+          where: { groupId: selectedGroup.id, ...LEARNER_COUNT_WHERE },
         });
         if (isGroupFull(selectedGroup, groupEnrolled)) {
           return { full: "group" as const };
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
       } else {
         // — ظرفیت کل دوره (آنلاین یا حضوری/ترکیبی بدون گروه) —
         const enrolledCount = await tx.enrollment.count({
-          where: { course, status: { not: "archived" } },
+          where: { course, ...LEARNER_COUNT_WHERE },
         });
         if (
           courseRecord.capacity > 0 &&
@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
 
       if (courseRecord.systemCapacity > 0 && !bringsLaptop) {
         const systemUsers = await tx.enrollment.count({
-          where: { course, status: { not: "archived" }, bringsLaptop: false },
+          where: { course, ...LEARNER_COUNT_WHERE, bringsLaptop: false },
         });
         if (isSystemsFull(courseRecord, systemUsers)) {
           return NextResponse.json(
@@ -140,88 +140,100 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // — کد تخفیف (اختیاری): اعتبارسنجی سروری بر اساس شهریه‌ی همین دوره —
-      let discountAmount = 0;
-      let appliedDiscountCode: string | null = null;
-      let discountRecordId: string | null = null;
-      if (discountCodeRaw) {
-        const base =
-          paymentMethod === "installment"
-            ? courseRecord.installmentTuition
-            : courseRecord.cashTuition;
-        const record = await findDiscountCode(discountCodeRaw, tx);
-        if (!record) {
-          return NextResponse.json(
-            { error: "کد تخفیف یافت نشد." },
-            { status: 400 }
-          );
-        }
-        const check = checkDiscountCode(record, paymentMethod, base, {
-          courseId: courseRecord.id,
-          codeCourseTitle: record.course?.title,
-        });
-        if (!check.ok) {
-          return NextResponse.json(
-            { error: check.reason },
-            { status: 400 }
-          );
-        }
-        discountAmount = check.discountAmount;
-        appliedDiscountCode = record.code;
-        discountRecordId = record.id;
-      }
-
-      // مصرف کد تخفیف — هر ثبت‌نام یک استفاده
-      if (discountRecordId) {
-        await tx.discountCode.update({
-          where: { id: discountRecordId },
-          data: { usedCount: { increment: 1 } },
-        });
-      }
-
-      // ایجاد ثبت‌نام
-      const enrollment = await tx.enrollment.create({
-        data: {
-          name: fullName,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          phone: user.phone,
-          course,
-          bringsLaptop,
-          paymentMethod,
-          ...(appliedDiscountCode
-            ? {
-                discountCode: appliedDiscountCode,
-                discountAmount:
-                  discountAmount > 0 ? discountAmount : null,
-              }
-            : {}),
-          ...(selectedGroup
-            ? {
-                group: { connect: { id: selectedGroup.id } },
-                groupTitle: selectedGroup.title,
-              }
-            : {}),
-          user: { connect: { id: user.id } },
-        },
+      const existing = await tx.enrollment.findFirst({
+        where: { userId: user.id, course, status: { not: "archived" } },
+        orderBy: [{ learnerList: "desc" }, { paidAt: "desc" }, { createdAt: "desc" }],
       });
-
-      // پرداخت اقساطی: طرح اقساط همین‌جا ساخته می‌شود —
-      // (مبلغ کل = شهریه‌ی اقساطی دوره منهای تخفیف)
-      if (paymentMethod === "installment") {
-        await ensureInstallmentPlan(
-          enrollment.id,
-          courseRecord.installmentTuition > 0
-            ? Math.max(
-                0,
-                courseRecord.installmentTuition - discountAmount
-              )
-            : undefined,
-          { client: tx, courseId: courseRecord.id }
+      if (existing?.learnerList || existing?.paymentStatus === "paid") {
+        return NextResponse.json(
+          { error: "ثبت‌نام این دوره قبلاً برای شما ثبت شده است." },
+          { status: 409 }
         );
       }
 
-      return { enrollmentId: enrollment.id };
+      const previousCode = existing?.discountCode ?? null;
+      const code = discountCodeRaw.toUpperCase() || previousCode;
+      const sameCode = code === previousCode;
+      const sameMethod = paymentMethod === existing?.paymentMethod;
+      const settingsChanged = !sameCode || !sameMethod ||
+        (selectedGroup?.id ?? null) !== existing?.groupId ||
+        bringsLaptop !== existing?.bringsLaptop;
+
+      if (existing && settingsChanged) {
+        const installmentActivity = await tx.installmentPayment.findFirst({
+          where: { enrollmentId: existing.id, status: { in: ["pending", "paid"] } },
+          select: { id: true },
+        });
+        if ((existing.paymentStatus === "pending" && existing.paymentRefId) || installmentActivity) {
+          return NextResponse.json(
+            { error: "برای تغییر ثبت‌نام، ابتدا وضعیت تلاش پرداخت قبلی را مشخص کنید." },
+            { status: 409 }
+          );
+        }
+      }
+
+      let discountAmount = sameCode && sameMethod ? existing?.discountAmount ?? 0 : 0;
+      if (code && (!sameCode || !sameMethod)) {
+        const record = await findDiscountCode(code, tx);
+        if (!record) {
+          return NextResponse.json({ error: "کد تخفیف یافت نشد." }, { status: 400 });
+        }
+        const tuition = paymentMethod === "installment"
+          ? courseRecord.installmentTuition
+          : courseRecord.cashTuition;
+        const check = checkDiscountCode(
+          sameCode ? { ...record, usedCount: Math.max(0, record.usedCount - 1) } : record,
+          paymentMethod,
+          tuition,
+          { courseId: courseRecord.id, codeCourseTitle: record.course?.title }
+        );
+        if (!check.ok) {
+          return NextResponse.json({ error: check.reason }, { status: 400 });
+        }
+        discountAmount = check.discountAmount;
+        if (!sameCode) {
+          await tx.discountCode.update({
+            where: { id: record.id },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
+      }
+
+      const choices = {
+        bringsLaptop,
+        paymentMethod,
+        discountCode: code,
+        discountAmount: discountAmount || null,
+        groupId: selectedGroup?.id ?? null,
+        groupTitle: selectedGroup?.title ?? null,
+      };
+      const enrollment = existing
+        ? await tx.enrollment.update({ where: { id: existing.id }, data: choices })
+        : await tx.enrollment.create({
+            data: {
+              ...choices,
+              name: fullName,
+              firstName: user.firstName,
+              lastName: user.lastName,
+              phone: user.phone,
+              course,
+              userId: user.id,
+            },
+          });
+
+      if (existing && (!sameCode || !sameMethod)) {
+        await tx.installment.deleteMany({
+          where: { enrollmentId: existing.id, status: { not: "paid" } },
+        });
+      }
+      if (paymentMethod === "installment") {
+        await ensureInstallmentPlan(
+          enrollment.id,
+          Math.max(0, courseRecord.installmentTuition - discountAmount),
+          { client: tx, courseId: courseRecord.id }
+        );
+      }
+      return { enrollmentId: enrollment.id, existing: !!existing };
     }));
 
     if (created instanceof NextResponse) return created;
@@ -240,7 +252,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { ok: true, id: created.enrollmentId },
+      { ok: true, id: created.enrollmentId, existing: created.existing },
       { status: 201 }
     );
   } catch (error) {

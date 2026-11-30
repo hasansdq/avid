@@ -1,3 +1,4 @@
+import type { Enrollment, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { Course } from "@prisma/client";
 import {
@@ -11,8 +12,10 @@ import {
 /**
  * ظرفیت دوره‌ها و گروه‌هایشان — منطق مشترک سرور
  *
- * «نفر ثبت‌نام‌شده» = تعداد Enrollmentهای همان دوره/گروه با هر وضعیتی
- * به‌جز archived (بایگانی‌شده‌ها جا اشغال نمی‌کنند).
+ * «فراگیر» = ثبت‌نامِ عضو «لیست فراگیران» (learnerList=true) و غیر
+ * بایگانی. فراگیر کسی است که پرداختش انجام شده (نقدی/اقساطی) یا مدیر
+ * او را به لیست فراگیران دوره افزوده است؛ فقط فراگیران از ظرفیت دوره
+ * می‌کاهند — پیش‌ثبت‌نامِ پرداخت‌نشده جایی اشغال نمی‌کند.
  *
  * ظرفیت صفر یعنی بدون محدودیت (برای دوره‌های قدیمی/بدون ظرفیت).
  *
@@ -20,26 +23,31 @@ import {
  * «ظرفیت دوره» = مجموع ظرفیت گروه‌ها و «تکمیل» یعنی پر بودن همه‌ی گروه‌ها.
  */
 
-/** تعداد ثبت‌نام فعال به تفکیک عنوان دوره */
+/**
+ * شرط مشترک «فراگیر» برای شمارش ظرفیت — عضو لیست فراگیران و غیر بایگانی.
+ * همه‌ی شمارنده‌های این فایل از همین شرط استفاده می‌کنند تا «جای خالی»
+ * فقط با فراگیران واقعی پر شود، نه با پیش‌ثبت‌نام‌های پرداخت‌نشده.
+ */
+export const LEARNER_COUNT_WHERE = {
+  learnerList: true,
+  status: { not: "archived" },
+} as const;
+
+/** تعداد فراگیران دوره به تفکیک عنوان دوره */
 export async function getEnrolledCounts(): Promise<Map<string, number>> {
   const rows = await db.enrollment.groupBy({
     by: ["course"],
-    where: {
-      status: { not: "archived" },
-    },
+    where: { ...LEARNER_COUNT_WHERE },
     _count: { _all: true },
   });
   return new Map(rows.map((r) => [r.course, r._count._all]));
 }
 
-/** تعداد ثبت‌نام فعال به تفکیک گروه */
+/** تعداد فراگیران به تفکیک گروه */
 export async function getGroupEnrolledCounts(): Promise<Map<string, number>> {
   const rows = await db.enrollment.groupBy({
     by: ["groupId"],
-    where: {
-      status: { not: "archived" },
-      groupId: { not: null },
-    },
+    where: { ...LEARNER_COUNT_WHERE, groupId: { not: null } },
     _count: { _all: true },
   });
   return new Map(
@@ -48,42 +56,39 @@ export async function getGroupEnrolledCounts(): Promise<Map<string, number>> {
 }
 
 /**
- * تعداد «اشغالگرهای سیستم» به تفکیک عنوان دوره — ثبت‌نام‌های فعالی که
+ * تعداد «اشغالگرهای سیستم» به تفکیک عنوان دوره — فراگیرانی که
  * چک‌باکس «در کلاس از لپتاپ خودم استفاده می‌کنم» را نزده‌اند و هر کدام
  * یک جایگاه از سیستم‌های آموزشگاه را اشغال می‌کنند.
  */
 export async function getSystemUsersCounts(): Promise<Map<string, number>> {
   const rows = await db.enrollment.groupBy({
     by: ["course"],
-    where: {
-      status: { not: "archived" },
-      bringsLaptop: false,
-    },
+    where: { ...LEARNER_COUNT_WHERE, bringsLaptop: false },
     _count: { _all: true },
   });
   return new Map(rows.map((r) => [r.course, r._count._all]));
 }
 
-/** تعداد ثبت‌نام فعال یک دوره‌ی مشخص */
+/** تعداد فراگیران یک دوره‌ی مشخص (اعضای لیست فراگیران) */
 export async function countActiveEnrollments(
   courseTitle: string
 ): Promise<number> {
   return db.enrollment.count({
     where: {
       course: courseTitle,
-      status: { not: "archived" },
+      ...LEARNER_COUNT_WHERE,
     },
   });
 }
 
-/** تعداد ثبت‌نام فعال یک گروه مشخص */
+/** تعداد فراگیران یک گروه مشخص (اعضای لیست فراگیران) */
 export async function countActiveGroupEnrollments(
   groupId: string
 ): Promise<number> {
   return db.enrollment.count({
     where: {
       groupId,
-      status: { not: "archived" },
+      ...LEARNER_COUNT_WHERE,
     },
   });
 }
@@ -175,4 +180,46 @@ export async function getPublicAvailability(): Promise<AvailabilityMap> {
     };
   }
   return map;
+}
+
+/** بررسی ظرفیت پیش از پرداخت یک پیش‌ثبت‌نام؛ فراگیر قبلاً صندلی دارد. */
+export async function checkPaymentCapacity(
+  enrollment: Pick<Enrollment, "course" | "groupId" | "learnerList" | "bringsLaptop">,
+  course: Pick<Course, "id" | "title" | "capacity" | "systemCapacity" | "type">,
+  client: Prisma.TransactionClient = db
+) {
+  if (enrollment.learnerList) return null;
+
+  const group = enrollment.groupId
+    ? await client.courseGroup.findFirst({
+        where: { id: enrollment.groupId, courseId: course.id },
+        select: { id: true, capacity: true },
+      })
+    : null;
+  if (course.type !== "online" && !group && await client.courseGroup.findFirst({
+    where: { courseId: course.id },
+    select: { id: true },
+  })) {
+    return { error: "گروه این ثبت‌نام معتبر نیست. گروه زمانی را دوباره انتخاب کنید." };
+  }
+
+  const limit = group?.capacity ?? course.capacity;
+  if (limit > 0) {
+    const occupied = await client.enrollment.count({
+      where: { ...LEARNER_COUNT_WHERE, ...(group ? { groupId: group.id } : { course: course.title }) },
+    });
+    if (occupied >= limit) {
+      return { error: "ظرفیت دوره یا گروه تکمیل شده است.", full: true };
+    }
+  }
+
+  if (!enrollment.bringsLaptop && course.systemCapacity > 0) {
+    const occupied = await client.enrollment.count({
+      where: { ...LEARNER_COUNT_WHERE, course: course.title, bringsLaptop: false },
+    });
+    if (isSystemsFull(course, occupied)) {
+      return { error: "ظرفیت سیستم‌های آموزشگاه تکمیل شده است.", systemsFull: true };
+    }
+  }
+  return null;
 }

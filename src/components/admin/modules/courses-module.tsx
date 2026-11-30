@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ClipboardCheck, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Columns3 } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Users, Columns3 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { CourseAttendancePage } from "@/components/admin/shared/course-attendance";
+import { CourseLearnersPage } from "@/components/admin/shared/course-learners";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ImageUrlField, OptionalImage } from "@/components/admin/shared/image-url-field";
@@ -267,6 +268,9 @@ export function CoursesModule() {
   // — دوره‌ی انتخاب‌شده برای صفحه‌ی حضور و غیاب —
   const [attendanceCourse, setAttendanceCourse] = useState<CourseWithUsage | null>(null);
 
+  // — دوره‌ی انتخاب‌شده برای صفحه‌ی «لیست فراگیران» —
+  const [learnersCourse, setLearnersCourse] = useState<CourseWithUsage | null>(null);
+
   const load = useCallback(async () => {
     try {
       setLoading(true);
@@ -302,6 +306,17 @@ export function CoursesModule() {
       return true;
     });
   }, [courses, typeFilter, statusFilter, search]);
+
+  // — صفحه‌ی «لیست فراگیران» — با کلیک روی آیکون فراگیران هر دوره باز
+  // می‌شود و با «بازگشت» به لیست برمی‌گردد
+  if (learnersCourse) {
+    return (
+      <CourseLearnersPage
+        course={learnersCourse}
+        onBack={() => setLearnersCourse(null)}
+      />
+    );
+  }
 
   // — صفحه‌ی حضور و غیاب — با کلیک روی هر دوره باز می‌شود و با «بازگشت» به لیست برمی‌گردد
   if (attendanceCourse) {
@@ -1092,6 +1107,16 @@ export function CoursesModule() {
                             <Button
                               variant="ghost"
                               size="icon"
+                              onClick={() => setLearnersCourse(course)}
+                              aria-label={`لیست فراگیران دوره ${course.title}`}
+                              title="لیست فراگیران — افزودن کاربر و مدیریت پرداخت‌ها"
+                              className="text-violet-600 hover:bg-violet-500/10 hover:text-violet-700 dark:text-violet-300 dark:hover:bg-violet-400/10 dark:hover:text-violet-200"
+                            >
+                              <Users className="size-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
                               onClick={() => setAttendanceCourse(course)}
                               aria-label={`حضور و غیاب دوره ${course.title}`}
                               title="حضور و غیاب"
@@ -1283,7 +1308,17 @@ export function CoursesModule() {
                   </div>
 
                   {/* عملیات — همیشه در دسترس لمسی */}
-                  <div className="mt-3 flex items-center justify-end gap-2 border-t border-foreground/[0.07] pt-3 dark:border-white/[0.07]">
+                  <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-foreground/[0.07] pt-3 dark:border-white/[0.07]">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setLearnersCourse(course)}
+                      aria-label={`لیست فراگیران دوره ${course.title}`}
+                      className="h-11 rounded-xl border-violet-500/30 px-4 text-xs font-bold text-violet-700 hover:bg-violet-500/10 hover:text-violet-800 dark:border-violet-400/25 dark:text-violet-300 dark:hover:bg-violet-400/10 dark:hover:text-violet-200"
+                    >
+                      <Users className="size-4" />
+                      فراگیران
+                    </Button>
                     <Button
                       variant="outline"
                       size="sm"

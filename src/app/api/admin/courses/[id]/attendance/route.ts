@@ -44,9 +44,15 @@ export async function GET(req: NextRequest, { params }: Params) {
     const course = await db.course.findUnique({ where: { id } });
     if (!course) return bad("دوره‌ای با این شناسه یافت نشد.", 404);
 
-    // ثبت‌نام‌های این دوره — تطبیق با عنوان دوره؛ آرشیوشده‌ها کنار گذاشته می‌شوند
+    // فراگیران این دوره — تطبیق با عنوان دوره؛ فقط اعضای «لیست فراگیران»
+    // (پرداخت‌شده یا افزوده‌شده توسط مدیر) — آرشیوشده‌ها و پیش‌ثبت‌نام‌های
+    // پرداخت‌نشده کنار گذاشته می‌شوند
     const enrollments = await db.enrollment.findMany({
-      where: { course: course.title, status: { not: "archived" } },
+      where: {
+        course: course.title,
+        learnerList: true,
+        status: { not: "archived" },
+      },
       orderBy: { createdAt: "asc" },
     });
 
@@ -179,8 +185,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
       // رکوردهای قبلی این جلسه پاک و همه «حاضر» ثبت می‌شوند
       await db.attendanceRecord.deleteMany({ where: { sessionId: session.id } });
+      // حضور و غیاب فقط برای فراگیران دوره ثبت می‌شود
       const enrollments = await db.enrollment.findMany({
-        where: { course: course.title, status: { not: "archived" } },
+        where: {
+          course: course.title,
+          learnerList: true,
+          status: { not: "archived" },
+        },
         select: { id: true },
       });
       if (enrollments.length > 0) {

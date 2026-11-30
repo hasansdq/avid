@@ -52,10 +52,13 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     // — کنترل دسترسی —
     if (exam.accessType === "course") {
+      // عضویت = «فراگیر» دوره (عضو لیست فراگیران) — پیش‌ثبت‌نامِ
+      // پرداخت‌نشده به آزمون‌های دوره‌ای دسترسی ندارد
       const membership = await db.enrollment.findFirst({
         where: {
           userId: session.id,
           course: exam.course?.title ?? "__none__",
+          learnerList: true,
           status: { not: "archived" },
         },
         select: { id: true },

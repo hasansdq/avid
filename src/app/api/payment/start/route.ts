@@ -9,10 +9,7 @@ import {
   requestZarinpalPayment,
   requestPaypingPayment,
 } from "@/lib/payment";
-import {
-  countActiveEnrollments,
-  countActiveGroupEnrollments,
-} from "@/lib/course-availability";
+import { checkPaymentCapacity } from "@/lib/course-availability";
 import { forwardedOrigin } from "@/lib/http";
 
 /**
@@ -130,51 +127,16 @@ export async function POST(req: NextRequest) {
           : settings.installmentCount,
     };
 
-    // — اعمال ظرفیت: اگر ظرفیت دوره/گروه تکمیل شده باشد، پرداخت انجام نمی‌شود —
-    // توجه: خودِ این ثبت‌نام یک صندلی را اشغال کرده است؛ بنابراین فقط وقتی
-    // تعداد فعال‌ها از ظرفیت «فراتر» رفته باشد (مثلاً بعد از کاهش ظرفیت توسط
-    // مدیر) مسدود می‌کنیم.
-
- // — گروه انتخابی (دوره‌ی حضوری): ظرفیت گروه معیار است —
-    if (enrollment.groupId) {
-      const group = await db.courseGroup.findUnique({
-        where: { id: enrollment.groupId },
-      });
-      if (group && group.capacity > 0) {
-        const groupActive = await countActiveGroupEnrollments(group.id);
-        if (groupActive > group.capacity) {
-          return NextResponse.json(
-            {
-              error:
-                "ظرفیت این گروه از دوره در همین لحظه تکمیل شده است؛ پرداخت انجام نمی‌شود. کارشناسان ما با شما تماس می‌گیرند.",
-              full: true,
-            },
-            { status: 409 }
-          );
-        }
-      }
+    if (enrollment.status === "archived") {
+      return NextResponse.json({ error: "این ثبت‌نام بایگانی شده است." }, { status: 409 });
     }
+    const capacityError = await checkPaymentCapacity(enrollment, course);
+    if (capacityError) return NextResponse.json(capacityError, { status: 409 });
 
-    // — سطح دوره (آنلاین / حضوری بدون گروه) —
-    if (course.capacity > 0) {
-      const activeCount = await countActiveEnrollments(course.title);
-      if (activeCount > course.capacity) {
-        return NextResponse.json(
-          {
-            error:
-              "ظرفیت این دوره در همین لحظه تکمیل شده است؛ پرداخت انجام نمی‌شود. کارشناسان ما با شما تماس می‌گیرند.",
-            full: true,
-          },
-          { status: 409 }
-        );
-      }
-    }
-
-    const method =
-      body?.method === "installment" ||
-      enrollment.paymentMethod === "installment"
-        ? "installment"
-        : "cash";
+    const method = enrollment.paymentMethod === "installment" ||
+      (!enrollment.paymentMethod && body?.method === "installment")
+      ? "installment"
+      : "cash";
     // — تخفیف اعمال‌شده‌ی همین ثبت‌نام (در صورت استفاده از کد) —
     const discountAmount = enrollment.discountAmount ?? 0;
     const amount = payableAmount(
@@ -199,16 +161,27 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      await db.enrollment.update({
-        where: { id: enrollment.id },
-        data: {
-          paymentMethod: method,
-          paymentAmount: 0,
-          paymentGateway: settings.gateway,
-          paymentStatus: "paid",
-          paidAt: new Date(),
-        },
+      const capacityConflict = await db.$transaction(async (tx) => {
+        const current = await tx.enrollment.findUniqueOrThrow({ where: { id: enrollment.id } });
+        if (current.paymentStatus === "paid" || current.status === "archived") {
+          return { error: "وضعیت ثبت‌نام تغییر کرده است؛ صفحه را تازه کنید." };
+        }
+        const conflict = await checkPaymentCapacity(current, course, tx);
+        if (conflict) return conflict;
+        await tx.enrollment.update({
+          where: { id: enrollment.id },
+          data: {
+            paymentMethod: method,
+            paymentAmount: 0,
+            paymentGateway: settings.gateway,
+            paymentStatus: "paid",
+            paidAt: new Date(),
+            learnerList: true,
+          },
+        });
+        return null;
       });
+      if (capacityConflict) return NextResponse.json(capacityConflict, { status: 409 });
       return NextResponse.json({
         redirectUrl: `${origin}/panel?payment=success`,
         free: true,

@@ -1,3 +1,4 @@
+import { checkPaymentCapacity } from "@/lib/course-availability";
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
@@ -97,6 +98,16 @@ export async function POST(req: NextRequest) {
         { error: "این اقساط به حساب شما تعلق ندارد." },
         { status: 403 }
       );
+    }
+
+    if (enrollment.status === "archived") {
+      return NextResponse.json({ error: "این ثبت‌نام بایگانی شده است." }, { status: 409 });
+    }
+    if (!enrollment.learnerList && enrollment.paymentStatus !== "paid") {
+      const course = await db.course.findFirst({ where: { title: enrollment.course } });
+      if (!course) return NextResponse.json({ error: "دوره یافت نشد." }, { status: 404 });
+      const capacityError = await checkPaymentCapacity(enrollment, course);
+      if (capacityError) return NextResponse.json(capacityError, { status: 409 });
     }
 
     // همه پرداخت‌نشده‌اند

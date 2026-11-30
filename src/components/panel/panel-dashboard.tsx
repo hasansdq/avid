@@ -754,6 +754,14 @@ export function PanelDashboard({
     (e) => e.paymentMethod !== null || e.installments.length > 0
   ).length;
 
+  // «دوره‌های من» — فقط دوره‌هایی که کاربر «فراگیر» آنهاست: پرداخت انجام
+  // شده (نقدی/اقساطی) یا مدیر او را به لیست فراگیران افزوده است. پیش‌ثبت‌نامِ
+  // پرداخت‌نشده اینجا دیده نمی‌شود و از ظرفیت هم نکاسته است — اما در بخش
+  // «پرداخت‌های من» می‌ماند تا بتواند از همان‌جا پرداخت را تکمیل کند.
+  const myCourses = enrollments.filter(
+    (e) => e.learnerList && e.status !== "archived"
+  );
+
   return (
     <div
       className={cn(
@@ -980,7 +988,7 @@ export function PanelDashboard({
         }
         isTeacher={isTeacher}
         counts={{
-          courses: enrollments.length,
+          courses: myCourses.length,
           assignments: assignmentsCount,
           exams: examsCount,
           certificates: certificatesCount,
@@ -998,7 +1006,8 @@ export function PanelDashboard({
         id="panel-section-content"
         className="flex scroll-mt-6 flex-col gap-4 sm:gap-6"
       >
-      {/* دوره‌ها — لیست دوره‌های ثبت‌نام‌شده/گذرانده با حضور و غیاب و معدل */}
+      {/* دوره‌ها — لیست دوره‌های فراگیری‌شده با حضور و غیاب و معدل؛
+          پیش‌ثبت‌نام‌های پرداخت‌نشده اینجا نمایش داده نمی‌شوند */}
       {section === "courses" ? (
         <section aria-label="دوره‌های من">
           <div className="mb-3 flex items-center justify-between gap-2 sm:mb-4">
@@ -1007,15 +1016,15 @@ export function PanelDashboard({
               دوره‌های من
             </h2>
             <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-              {faDigits(enrollments.length)} دوره
+              {faDigits(myCourses.length)} دوره
             </span>
           </div>
 
-          {enrollments.length === 0 ? (
+          {myCourses.length === 0 ? (
             <EmptyEnrollments />
           ) : (
             <div className="flex flex-col gap-2.5">
-              {enrollments.map((e) => (
+              {myCourses.map((e) => (
                 <EnrollmentListRow key={e.id} enrollment={e} />
               ))}
             </div>

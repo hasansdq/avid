@@ -75,7 +75,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     // — ثبت‌نام خود کاربر در همین دوره (جدیدترین) با اقساط و حضور و غیاب —
     const mine = user
       ? await db.enrollment.findFirst({
-          where: { ...enrollmentScope, userId: user.id },
+          where: { ...enrollmentScope, userId: user.id, learnerList: true, status: { not: "archived" } },
           orderBy: { createdAt: "desc" },
           include: { installments: { orderBy: { index: "asc" } } },
         })

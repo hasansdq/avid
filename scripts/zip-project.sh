@@ -232,6 +232,7 @@ for CRITICAL in \
   "prisma/migrations/20261214000000_assignment_multi_files/migration.sql" \
   "prisma/migrations/20261216000000_register_page_lock/migration.sql" \
   "prisma/migrations/20261215000000_course_age_group/migration.sql" \
+  "prisma/migrations/20261217000000_enrollment_learner_list/migration.sql" \
   "prisma/migrations/migration_lock.toml" \
   "prisma/baseline.sql" \
   "mini-services/chat-service/index.ts" \

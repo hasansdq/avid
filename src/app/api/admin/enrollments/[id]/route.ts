@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { bad, str } from "@/lib/api-helpers";
+import { ensureInstallmentPlan } from "@/lib/installments";
 
 type Params = { params: Promise<{ id: string }> };
 
 const STATUSES = new Set(["new", "contacted", "enrolled", "archived"]);
 const PAYMENT_STATUSES = new Set(["pending", "paid", "failed"]);
+const PAYMENT_METHODS = new Set(["cash", "installment"]);
 const MIN_AMOUNT = 1_000;
 const MAX_AMOUNT = 500_000_000;
 
@@ -33,9 +35,17 @@ function parseAmount(v: unknown): number | null {
  *                  null/خالی/صفر = حذف رکورد مبلغ (بدون پرداخت)
  *   paidAt:        تاریخ پرداخت (ISO یا YYYY-MM-DD) — خالی = خودکار
  *                  (paid → همین حالا؛ غیر paid → پاک‌شدن)
+ *   learnerList:   عضویت در «لیست فراگیران» دوره — true یعنی دوره در پنل
+ *                  کاربر دیده می‌شود و از ظرفیت می‌کاهد (افزودن/حذف دستی)
+ *   paymentMethod: روش پرداخت — cash | installment | null (حذف روش)
  *
  * منطق تاریخ پرداخت: تغییر وضعیت به «پرداخت‌شده» بدون تاریخ صریح، همین حالا
  * را ثبت می‌کند؛ هر وضعیت دیگر تاریخ پرداخت را پاک می‌کند.
+ *
+ * منطق لیست فراگیران: تبدیل وضعیت پرداخت به «پرداخت‌شده»، ثبت‌نام را
+ * خودکار به لیست فراگیران می‌افزاید (پرداخت انجام شده است). تبدیل روش
+ * پرداخت به «اقساطی» در نبود طرح اقساط، طرح دوره را می‌سازد تا مدیر
+ * بتواند سررسیدها را مدیریت کند.
  */
 export async function PUT(req: NextRequest, { params }: Params) {
   const { denial } = await requireAdmin(req);
@@ -53,6 +63,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
       paymentStatus?: string;
       paymentAmount?: number | null;
       paidAt?: Date | null;
+      learnerList?: boolean;
+      paymentMethod?: string | null;
     } = {};
 
     // — وضعیت پیگیری (اختیاری) —
@@ -65,6 +77,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
     }
 
     // — وضعیت پرداخت (دستی — هر وضعیتی به دیگری قابل تبدیل است) —
+    // تبدیل به «پرداخت‌شده» یعنی پرداخت انجام شده → ثبت‌نام خودکار عضو
+    // «لیست فراگیران» می‌شود (دوره در پنل کاربر می‌آید و جا می‌گیرد).
+    let becamePaid = false;
     if ("paymentStatus" in body) {
       const paymentStatus = str(body.paymentStatus);
       if (!PAYMENT_STATUSES.has(paymentStatus)) {
@@ -73,8 +88,33 @@ export async function PUT(req: NextRequest, { params }: Params) {
         );
       }
       data.paymentStatus = paymentStatus;
+      becamePaid = paymentStatus === "paid";
+      if (becamePaid) {
+        data.learnerList = true;
+      }
       if (!("paidAt" in body)) {
-        data.paidAt = paymentStatus === "paid" ? new Date() : null;
+        data.paidAt = becamePaid ? new Date() : null;
+      }
+    }
+
+    // — عضویت در «لیست فراگیران» (افزودن/حذف دستی از صفحه‌ی فراگیران) —
+    if ("learnerList" in body) {
+      data.learnerList = body.learnerList === true;
+    }
+
+    // — روش پرداخت (نقدی/اقساطی) — null/خالی = حذف روش —
+    let switchedToInstallment = false;
+    if ("paymentMethod" in body) {
+      const raw = body.paymentMethod;
+      if (raw === null || raw === undefined || raw === "") {
+        data.paymentMethod = null;
+      } else {
+        const method = str(raw);
+        if (!PAYMENT_METHODS.has(method)) {
+          return bad("روش پرداخت باید «cash» یا «installment» باشد.");
+        }
+        data.paymentMethod = method;
+        switchedToInstallment = method === "installment";
       }
     }
 
@@ -110,6 +150,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     if (Object.keys(data).length === 0) {
       return bad("هیچ فیلد قابل ویرایشی ارسال نشده است.");
+    }
+
+    // — تبدیل روش پرداخت به «اقساطی»: در نبود طرح اقساط، طرح دوره ساخته
+    // می‌شود تا مدیر بتواند تاریخ سررسیدها را مدیریت کند —
+    if (switchedToInstallment) {
+      await ensureInstallmentPlan(id);
     }
 
     const enrollment = await db.enrollment

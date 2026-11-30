@@ -21,6 +21,8 @@ interface InstallmentFinalizeOpts {
   /** رکورد تلاشِ خوانده‌شده در کال‌بک (پیش از تراکنش) */
   payment: {
     id: string;
+    /** ثبت‌نامی که این قسط به آن تعلق دارد */
+    enrollmentId: string;
     attemptCode: string;
     amount: number;
   };
@@ -106,6 +108,24 @@ export async function finalizeInstallmentPayment(
           },
         });
       }
+
+      // ۳) پرداخت موفقِ قسط روی ثبت‌نامِ هنوز-پرداخت‌نشده (مثلاً کاربری که
+      //    فرم را نیمه رها کرده و بعداً قسط اول را از پنل پرداخته) =
+      //    پیش‌پرداخت انجام شد → ثبت‌نام paid می‌شود و کاربر عضو «لیست
+      //    فراگیران» دوره می‌شود. گاردِ paymentStatus این بخش را اتمیک و
+      //    بی‌اثرِ تکراری می‌کند (فقط نخستین پرداخت موفق ثبت‌نام را علامت می‌زند).
+      await tx.enrollment.updateMany({
+        where: {
+          id: payment.enrollmentId,
+          paymentStatus: { not: "paid" },
+        },
+        data: {
+          paymentStatus: "paid",
+          paymentAmount: payment.amount,
+          paidAt: new Date(),
+          learnerList: true,
+        },
+      });
 
       return { alreadyPaid: false };
     },

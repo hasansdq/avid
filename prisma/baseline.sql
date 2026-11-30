@@ -215,6 +215,7 @@ CREATE TABLE "Enrollment" (
     "course" TEXT NOT NULL,
     "message" TEXT,
     "status" TEXT NOT NULL DEFAULT 'new',
+    "learnerList" BOOLEAN NOT NULL DEFAULT false,
     "groupId" TEXT,
     "groupTitle" TEXT,
     "bringsLaptop" BOOLEAN NOT NULL DEFAULT false,

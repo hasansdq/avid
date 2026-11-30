@@ -20,9 +20,14 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // دوره‌هایی که کاربر عضو آنهاست (ثبت‌نام فعال)
+    // دوره‌هایی که کاربر «فراگیر» آنهاست — فقط اعضای لیست فراگیران
+    // (پرداخت‌شده یا افزوده‌شده توسط مدیر) به آزمون‌های دوره‌ای می‌رسند
     const enrollments = await db.enrollment.findMany({
-      where: { userId: session.id, status: { not: "archived" } },
+      where: {
+        userId: session.id,
+        learnerList: true,
+        status: { not: "archived" },
+      },
       select: { course: true },
     });
     const myCourseTitles = Array.from(

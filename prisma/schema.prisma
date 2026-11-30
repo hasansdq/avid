@@ -312,6 +312,12 @@ model Enrollment {
   message        String? // (کاربرد قدیمی — از فرم سایت حذف شده)
   status         String    @default("new") // new | contacted | enrolled | archived
 
+  // — عضویت در «لیست فراگیران» دوره — با پرداخت موفق (نقدی/اقساطی) یا
+  // افزودن توسط مدیر فعال می‌شود. فقط فراگیران از ظرفیت دوره می‌کاهند و
+  // دوره را در پنل کاربری خود می‌بینند؛ پیش‌ثبت‌نامِ پرداخت‌نشده نه جا
+  // اشغال می‌کند و نه در پنل دیده می‌شود.
+  learnerList    Boolean   @default(false)
+
   // — گروه انتخابی (برای دوره‌های حضوری دارای گروه) —
   group          CourseGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
   groupId        String?

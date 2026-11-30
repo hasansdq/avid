@@ -56,6 +56,8 @@ export interface PanelEnrollment {
   /** شناسه‌ی دوره‌ی متناظر (با تطبیق عنوان) — null یعنی دوره حذف/یافت نشد */
   courseId: string | null;
   status: string; // new | contacted | enrolled | archived
+  /** عضویت در «لیست فراگیران» دوره — true یعنی پرداخت انجام شده (نقدی/اقساطی) یا مدیر افزوده است؛ فقط فراگیران دوره را در پنل می‌بینند */
+  learnerList: boolean;
   groupTitle: string | null;
   paymentMethod: PanelPaymentMethod | null;
   paymentAmount: number | null;
