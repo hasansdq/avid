@@ -47,6 +47,23 @@ export async function getGroupEnrolledCounts(): Promise<Map<string, number>> {
   );
 }
 
+/**
+ * تعداد «اشغالگرهای سیستم» به تفکیک عنوان دوره — ثبت‌نام‌های فعالی که
+ * چک‌باکس «در کلاس از لپتاپ خودم استفاده می‌کنم» را نزده‌اند و هر کدام
+ * یک جایگاه از سیستم‌های آموزشگاه را اشغال می‌کنند.
+ */
+export async function getSystemUsersCounts(): Promise<Map<string, number>> {
+  const rows = await db.enrollment.groupBy({
+    by: ["course"],
+    where: {
+      status: { not: "archived" },
+      bringsLaptop: false,
+    },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.course, r._count._all]));
+}
+
 /** تعداد ثبت‌نام فعال یک دوره‌ی مشخص */
 export async function countActiveEnrollments(
   courseTitle: string
@@ -87,6 +104,16 @@ export function isGroupFull(
   return group.capacity > 0 && enrolledCount >= group.capacity;
 }
 
+/** آیا ظرفیت سیستم‌های این دوره پر شده است؟ (ثبت‌نام جدید فقط با لپ‌تاپ) */
+export function isSystemsFull(
+  course: Pick<Course, "systemCapacity">,
+  systemUsersCount: number
+): boolean {
+  return (
+    course.systemCapacity > 0 && systemUsersCount >= course.systemCapacity
+  );
+}
+
 /**
  * گروه‌های یک دوره به‌همراه وضعیت ظرفیت هر گروه
  * (مرتب بر اساس sortOrder و بعد تاریخ ایجاد)
@@ -106,7 +133,7 @@ export async function getGroupsWithAvailability(
 
 /** نقشه‌ی ظرفیت دوره‌های منتشرشده — برای فرانت سایت */
 export async function getPublicAvailability(): Promise<AvailabilityMap> {
-  const [courses, counts, groupCounts] = await Promise.all([
+  const [courses, counts, groupCounts, systemCounts] = await Promise.all([
     db.course.findMany({
       where: { published: true },
       include: {
@@ -117,10 +144,17 @@ export async function getPublicAvailability(): Promise<AvailabilityMap> {
     }),
     getEnrolledCounts(),
     getGroupEnrolledCounts(),
+    getSystemUsersCounts(),
   ]);
 
   const map: AvailabilityMap = {};
   for (const c of courses) {
+    // — ظرفیت سیستم‌های آموزشگاه (سراسر دوره؛ سیستم‌ها در سطح دوره اشغال می‌شوند) —
+    const systemsInfo = {
+      systemCapacity: c.systemCapacity,
+      systemsFull: isSystemsFull(c, systemCounts.get(c.title) ?? 0),
+    };
+
     // — دوره‌ی گروه‌دار (حضوری/ترکیبی): ظرفیت در سطح گروه اعمال می‌شود —
     if (c.type !== "online" && c.groups.length > 0) {
       const groups = c.groups.map((g) =>
@@ -128,13 +162,17 @@ export async function getPublicAvailability(): Promise<AvailabilityMap> {
       );
       map[c.title] = {
         ...aggregateGroupsAvailability(groups),
+        ...systemsInfo,
         groups,
       };
       continue;
     }
 
     // — بقیه‌ی دوره‌ها (آنلاین یا حضوری/ترکیبی بدون گروه) —
-    map[c.title] = computeAvailability(c.capacity, counts.get(c.title) ?? 0);
+    map[c.title] = {
+      ...computeAvailability(c.capacity, counts.get(c.title) ?? 0),
+      ...systemsInfo,
+    };
   }
   return map;
 }

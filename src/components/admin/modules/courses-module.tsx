@@ -95,6 +95,8 @@ interface CourseForm {
   cashTuition: string;
   installmentTuition: string;
   capacity: string;
+  /** تعداد سیستم‌های موجود آموزشگاه (نفر) — صفر یعنی بدون محدودیت */
+  systemCapacity: string;
   sortOrder: string;
   schedule: string;
   icon: string;
@@ -324,6 +326,7 @@ export function CoursesModule() {
       cashTuition: "10000000",
       installmentTuition: "12000000",
       capacity: DEFAULT_CAPACITY.online,
+      systemCapacity: "0",
       sortOrder: String(nextOrder),
       schedule: "",
       icon: "Sparkles",
@@ -353,6 +356,7 @@ export function CoursesModule() {
       cashTuition: String(course.cashTuition),
       installmentTuition: String(course.installmentTuition),
       capacity: String(course.capacity),
+      systemCapacity: String(course.systemCapacity),
       sortOrder: String(course.sortOrder),
       schedule: course.schedule,
       icon: course.icon,
@@ -650,6 +654,7 @@ export function CoursesModule() {
         form.type !== "online" && groups.length > 0
           ? groups.reduce((sum, g) => sum + g.capacity, 0)
           : toInt(form.capacity),
+      systemCapacity: toInt(form.systemCapacity),
       sortOrder: toInt(form.sortOrder),
     };
     if (Object.values(numbers).some((n) => n < 0)) {
@@ -1595,6 +1600,19 @@ export function CoursesModule() {
                       onChange={(e) => set("capacity", e.target.value)}
                     />
                   )}
+                </Field>
+                <Field
+                  label="تعداد سیستم‌های موجود (نفر)"
+                  htmlFor="course-systemCapacity"
+                  hint="صفر یعنی بدون محدودیت — پس از پر شدن، ثبت‌نام فقط با تیک «در کلاس از لپتاپ خودم استفاده می‌کنم» در فرم سایت ممکن است"
+                >
+                  <Input
+                    id="course-systemCapacity"
+                    type="number"
+                    min={0}
+                    value={form.systemCapacity}
+                    onChange={(e) => set("systemCapacity", e.target.value)}
+                  />
                 </Field>
                 <Field label="ترتیب نمایش" htmlFor="course-sortOrder">
                   <Input

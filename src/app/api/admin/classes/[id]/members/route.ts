@@ -45,9 +45,26 @@ export async function GET(req: NextRequest, { params }: Params) {
       },
     });
 
+    // — تعداد تکالیف ارسال‌شده‌ی هر عضو (ارسال در تکالیف همین کلاس) —
+    const memberIds = members.map((m) => m.user.id);
+    const submissionCounts = await db.assignmentSubmission.groupBy({
+      by: ["userId"],
+      where: {
+        userId: { in: memberIds },
+        assignment: { classId: id },
+      },
+      _count: { _all: true },
+    });
+    const countsByUser = new Map(
+      submissionCounts.map((s) => [s.userId, s._count._all])
+    );
+
     return NextResponse.json({
       classTitle: classRoom.title,
-      members,
+      members: members.map((m) => ({
+        ...m,
+        submissionCount: countsByUser.get(m.user.id) ?? 0,
+      })),
     });
   } catch (error) {
     console.error("class members GET error:", error);

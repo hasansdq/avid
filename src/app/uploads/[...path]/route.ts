@@ -197,6 +197,9 @@ export async function GET(
   ctx: { params: Promise<{ path: string[] }> }
 ): Promise<Response> {
   const { path: segments } = await ctx.params;
+  if (segments[0] === "assignments") {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
   const file = resolveFile(segments);
   if (!file) {
     return new NextResponse("not found", {
@@ -269,6 +272,9 @@ export async function HEAD(
   ctx: { params: Promise<{ path: string[] }> }
 ): Promise<Response> {
   const { path: segments } = await ctx.params;
+  if (segments[0] === "assignments") {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
   const file = resolveFile(segments);
   if (!file) return new NextResponse(null, { status: 404 });
 

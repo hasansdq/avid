@@ -28,3 +28,6 @@ mini-services/**/node_modules
 mini-services/chat-service/*.db
 .DS_Store
 deploy/turn/private
+
+# Private assignment attachments
+public/uploads/assignments/

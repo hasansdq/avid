@@ -81,6 +81,8 @@ export interface CourseInput {
   cashTuition: number;
   installmentTuition: number;
   capacity: number;
+  /** تعداد سیستم‌های موجود آموزشگاه؛ صفر = بدون محدودیت — پر شدن آن یعنی ثبت‌نام فقط با لپ‌تاپ */
+  systemCapacity: number;
   schedule: string;
   students: number;
   icon: string;
@@ -208,6 +210,11 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
       ? groups.reduce((sum, g) => sum + g.capacity, 0)
       : int(body.capacity, 0);
 
+  // — تعداد سیستم‌های موجود آموزشگاه (نفر)؛ صفر = بدون محدودیت —
+  // وقتی مثلاً ۷ باشد، فقط ۷ ثبت‌نامِ «بدون لپ‌تاپ» ممکن است؛ پس از پر شدن،
+  // ثبت‌نام فقط برای کاربرانی که چک‌باکس «لپ‌تاپ می‌آورم» را تیک بزنند.
+  const systemCapacity = int(body.systemCapacity, 0);
+
   // — وضعیت انتشار — «پایان یافته» بر «منتشر شده» مقدم است: دوره‌ی پایان‌یافته
   // همیشه از سایت حذف می‌شود (published=false) تا ثبت‌نام جدید ممکن نباشد.
   const finished = bool(body.finished, false);
@@ -226,6 +233,7 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
     cashTuition,
     installmentTuition,
     capacity,
+    systemCapacity,
     schedule: str(body.schedule),
     students: int(body.students, 0),
     icon: str(body.icon, "Sparkles") || "Sparkles",

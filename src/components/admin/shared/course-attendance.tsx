@@ -6,6 +6,7 @@ import {
   CalendarDays,
   Check,
   ClipboardCheck,
+  Laptop,
   Loader2,
   UsersRound,
   X,
@@ -52,6 +53,8 @@ interface AttEnrollment {
   name: string;
   phone: string;
   status: string;
+  /** «در کلاس از لپتاپ خودم استفاده می‌کنم» — سبز: لپ‌تاپ دارد / قرمز: از سیستم آموزشگاه استفاده می‌کند */
+  bringsLaptop: boolean;
   /** معدل کارآموز در این دوره (۰ تا ۲۰) — null یعنی ثبت نشده */
   grade: number | null;
   /** پیوند به حساب کاربری (برای آمار و شناسایی کاربر) */
@@ -689,15 +692,41 @@ export function CourseAttendancePage({
                         "transition-colors group-hover/row:bg-muted/40"
                       )}
                     >
-                      <p className="truncate text-sm font-bold text-foreground">
-                        {e.name}
-                      </p>
-                      <p
-                        dir="ltr"
-                        className="text-[0.65rem] tabular-nums text-muted-foreground"
-                      >
-                        {faDigits(e.phone)}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-bold text-foreground">
+                            {e.name}
+                          </p>
+                          <p
+                            dir="ltr"
+                            className="text-[0.65rem] tabular-nums text-muted-foreground"
+                          >
+                            {faDigits(e.phone)}
+                          </p>
+                        </div>
+                        {/* لپ‌تاپ شخصی — سبز: لپ‌تاپ می‌آورد / قرمز: از سیستم‌های آموزشگاه استفاده می‌کند */}
+                        <span
+                          title={
+                            e.bringsLaptop
+                              ? "لپ‌تاپ شخصی خود را می‌آورد"
+                              : "از سیستم‌های آموزشگاه استفاده می‌کند"
+                          }
+                          aria-label={
+                            e.bringsLaptop
+                              ? "لپ‌تاپ شخصی دارد"
+                              : "لپ‌تاپ شخصی ندارد"
+                          }
+                        >
+                          <Laptop
+                            className={cn(
+                              "size-4 shrink-0",
+                              e.bringsLaptop
+                                ? "text-emerald-500 dark:text-emerald-400"
+                                : "text-red-500 dark:text-red-400"
+                            )}
+                          />
+                        </span>
+                      </div>
                     </th>
                     {sessionList.map((i) => {
                       const sess = sessionByIndex.get(i);

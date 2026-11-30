@@ -34,6 +34,18 @@ export interface CourseAvailability {
    * برای دوره‌های حضوریِ گروه‌دار: وقتی «همه‌ی گروه‌ها» پر شده باشند.
    */
   full: boolean;
+  /**
+   * تعداد سیستم‌های موجود آموزشگاه برای این دوره (نفر)؛
+   * صفر یعنی بدون محدودیت — محدودیتِ سیستم برای این دوره فعال نیست.
+   * (در سطح دوره تعیین می‌شود؛ در computeAvailability تنها نمی‌آید)
+   */
+  systemCapacity?: number;
+  /**
+   * آیا ظرفیت سیستم‌های آموزشگاه پر شده؟
+   * در این حالت ثبت‌نام جدید فقط با تیک چک‌باکس «در کلاس از لپتاپ خودم
+   * استفاده می‌کنم» ممکن است — صرفِ اعلامی، اعمال نهایی با سرور است.
+   */
+  systemsFull?: boolean;
   /** گروه‌های زمان‌بندی — فقط برای دوره‌های حضوریِ دارای گروه */
   groups?: GroupAvailability[];
 }
@@ -49,7 +61,7 @@ export type AvailabilityMap = Record<string, CourseAvailability>;
  */
 export type PublicCourseAvailability = Pick<
   CourseAvailability,
-  "capacity" | "full"
+  "capacity" | "full" | "systemsFull"
 > & {
   /** گروه‌های زمانی — بدون اعداد باقیمانده/ثبت‌نام‌شده */
   groups?: Pick<
@@ -68,6 +80,7 @@ export function toPublicAvailability(map: AvailabilityMap): PublicAvailabilityMa
     out[title] = {
       capacity: a.capacity,
       full: a.full,
+      systemsFull: a.systemsFull === true,
       ...(a.groups
         ? {
             groups: a.groups.map((g) => ({

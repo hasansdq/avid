@@ -12,6 +12,7 @@ import {
   Check,
   ChevronLeft,
   ClipboardCheck,
+  ClipboardList,
   CreditCard,
   FilePlus2,
   Flag,
@@ -63,6 +64,7 @@ import type {
 } from "@/components/panel/types";
 import { ExamsSection } from "@/components/panel/panel-exams";
 import { CertificatesSection } from "@/components/panel/panel-certificates";
+import { PanelAssignmentsSection } from "@/components/panel/panel-assignments";
 import { StreamInviteBox } from "@/components/panel/panel-stream-invites";
 import { TeacherCoursesSection } from "@/components/panel/teacher/teacher-courses";
 import { TeacherClassesSection } from "@/components/panel/teacher/teacher-classes";
@@ -152,6 +154,7 @@ function Chip({
 
 type SectionKey =
   | "courses"
+  | "assignments"
   | "exams"
   | "certificates"
   | "payments"
@@ -167,6 +170,7 @@ type PanelMode = "teacher" | "student";
 /** کلید بخش‌های پایه — نمای «ورود به عنوان دانشجو» برای همه‌ی کاربران */
 const BASE_SECTION_KEYS: SectionKey[] = [
   "courses",
+  "assignments",
   "exams",
   "certificates",
   "payments",
@@ -214,6 +218,13 @@ const SECTIONS: Record<
     idle: "border-teal-500/60 bg-teal-500/[0.05] text-teal-700 shadow-[0_0_16px_rgba(20,184,166,0.20)] hover:shadow-[0_0_26px_rgba(20,184,166,0.35)] dark:border-teal-400/50 dark:text-teal-300",
     active:
       "border-teal-500 bg-teal-500/[0.10] text-teal-800 shadow-[0_0_28px_rgba(20,184,166,0.45)] dark:border-teal-300 dark:text-teal-200 dark:bg-teal-400/[0.12]",
+  },
+  assignments: {
+    label: "تکالیف",
+    icon: ClipboardList,
+    idle: "border-cyan-500/60 bg-cyan-500/[0.05] text-cyan-700 shadow-[0_0_16px_rgba(6,182,212,0.20)] hover:shadow-[0_0_26px_rgba(6,182,212,0.35)] dark:border-cyan-400/50 dark:text-cyan-300",
+    active:
+      "border-cyan-500 bg-cyan-500/[0.10] text-cyan-800 shadow-[0_0_28px_rgba(6,182,212,0.45)] dark:border-cyan-300 dark:text-cyan-200 dark:bg-cyan-400/[0.12]",
   },
   exams: {
     label: "آزمون‌ها",
@@ -285,9 +296,9 @@ function sectionLabel(key: SectionKey, isTeacher: boolean): string {
   return SECTIONS[key].label;
 }
 
-/** کارت‌های آماری مربعی — بخش‌های پایه برای همه، بخش‌های استاد فقط با نقش استاد.
- *  هر ضلع کارت ۳۰٪ کوچکتر از سلول شبکه است (عرض ۷۰٪ + نسبت مربع)،
- *  محتوا هم به همان نسبت جمع می‌شود. */
+/** کارت‌های آماری — بخش‌های پایه برای همه، بخش‌های استاد فقط با نقش استاد.
+ *  در همه‌ی اندازه‌ها (موبایل/تبلت/دسکتاپ) ۵ ستون با کمترین فاصله‌ی ممکن؛
+ *  کارت تمام سلول را می‌گیرد و به‌جای مربع، مستطیل فشرده می‌شود. */
 function StatCards({
   active,
   onSelect,
@@ -306,7 +317,7 @@ function StatCards({
   return (
     <nav
       aria-label="بخش‌های پنل کاربر"
-      className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"
+      className="grid grid-cols-5 gap-0.5 sm:gap-1"
     >
       {keys.map((key) => {
         const meta = SECTIONS[key];
@@ -325,23 +336,23 @@ function StatCards({
             }`}
             title={`${label} — نمایش جزئیات`}
             className={cn(
-              "group flex aspect-square w-[70%] select-none flex-col items-center justify-center gap-1 justify-self-center rounded-2xl border-2 p-2 text-center transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-1.5 sm:p-2.5",
+              "group flex w-full select-none flex-col items-center justify-center gap-0 rounded-xl border-2 p-1 text-center transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-0.5 sm:rounded-2xl sm:p-1.5",
               meta.idle,
               isActive && meta.active
             )}
           >
             <Icon
-              className="size-5 shrink-0 transition-transform duration-200 group-hover:scale-110 sm:size-6"
+              className="size-4 shrink-0 transition-transform duration-200 group-hover:scale-110 sm:size-5 md:size-6"
               strokeWidth={1.9}
             />
-            <span className="flex h-5 items-center text-2xl font-black leading-none tabular-nums sm:text-3xl">
+            <span className="flex h-5 items-center text-lg font-black leading-none tabular-nums sm:text-2xl md:text-3xl">
               {count === null ? (
                 <Loader2 className="size-4 animate-spin opacity-60" />
               ) : (
                 faDigits(count)
               )}
             </span>
-            <span className="text-[0.62rem] font-bold leading-4 sm:text-[0.7rem]">
+            <span className="text-[0.55rem] font-bold leading-tight sm:text-[0.62rem] md:text-[0.7rem]">
               {label}
             </span>
           </button>
@@ -466,6 +477,7 @@ export function PanelDashboard({
     if (typeof window === "undefined") return "courses";
     const tab = new URLSearchParams(window.location.search).get("tab");
     return tab === "courses" ||
+      tab === "assignments" ||
       tab === "exams" ||
       tab === "certificates" ||
       tab === "payments" ||
@@ -529,6 +541,9 @@ export function PanelDashboard({
   const [certificatesCount, setCertificatesCount] = React.useState<
     number | null
   >(null);
+  const [assignmentsCount, setAssignmentsCount] = React.useState<number | null>(
+    null
+  );
 
   // شمارنده‌های بخش‌های استاد — فقط برای حساب استاد با دریافت سبک پر می‌شود
   const [teacherCounts, setTeacherCounts] = React.useState<
@@ -611,6 +626,24 @@ export function PanelDashboard({
     void loadCount("/api/panel/certificates", "certificates", (n) => {
       if (!cancelled) setCertificatesCount(n);
     });
+
+    // تکالیف — جمع تکالیف کلاس‌های عضو
+    (async () => {
+      try {
+        const res = await fetch("/api/panel/assignments", { cache: "no-store" });
+        if (!res.ok) throw new Error();
+        const json = (await res.json()) as {
+          classes?: { assignments: unknown[] }[];
+        };
+        const total = (json.classes ?? []).reduce(
+          (s, c) => s + (c.assignments?.length ?? 0),
+          0
+        );
+        if (!cancelled) setAssignmentsCount(total);
+      } catch {
+        if (!cancelled) setAssignmentsCount(0);
+      }
+    })();
 
     return () => {
       cancelled = true;
@@ -948,6 +981,7 @@ export function PanelDashboard({
         isTeacher={isTeacher}
         counts={{
           courses: enrollments.length,
+          assignments: assignmentsCount,
           exams: examsCount,
           certificates: certificatesCount,
           payments: paymentsCount,
@@ -988,6 +1022,9 @@ export function PanelDashboard({
           )}
         </section>
       ) : null}
+
+      {/* تکالیف — تکالیف کلاس‌های عضو با ارسال و وضعیت بررسی */}
+      {section === "assignments" ? <PanelAssignmentsSection /> : null}
 
       {/* آزمون‌ها — لیست آزمون‌های قابل مشاهده و نتایج */}
       {section === "exams" ? <ExamsSection /> : null}

@@ -42,9 +42,22 @@ function deny(): NextResponse {
 }
 
 export function middleware(req: NextRequest): NextResponse {
-  if (!MUTATING.has(req.method)) return NextResponse.next();
-
   const pathname = req.nextUrl.pathname;
+  if (pathname === "/_next/image" || pathname === "/_next/image/") {
+    const source = req.nextUrl.searchParams.get("url");
+    if (source) {
+      try {
+        const target = new URL(decodeURIComponent(source), req.url);
+        if (/^\/(?:api\/)?uploads\/assignments(?:\/|$)/i.test(target.pathname)) {
+          return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+        }
+      } catch {
+        // اعتبارسنجی بقیهٔ URLها بر عهدهٔ بهینه‌ساز تصویر است.
+      }
+    }
+    return NextResponse.next();
+  }
+  if (!MUTATING.has(req.method)) return NextResponse.next();
   if (EXEMPT_PATHS.has(pathname)) return NextResponse.next();
 
   // بدون کوکی نشست، جعل درخواست متقابل (CSRF) بی‌معنی است — بگذران
@@ -92,6 +105,5 @@ export function middleware(req: NextRequest): NextResponse {
 }
 
 export const config = {
-  // فقط API — صفحه‌ها و مسیرهای سوکت دست‌نخورده‌اند
-  matcher: ["/api/:path*"],
+  matcher: ["/api/:path*", "/_next/image"],
 };

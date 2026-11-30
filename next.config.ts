@@ -83,17 +83,21 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // ————— فایل‌های گواهینامه خصوصی‌اند (بند ۸) —————
+  // ————— فایل‌های گواهینامه و تکالیف خصوصی‌اند (بند ۸) —————
   // beforeFiles: پیش از مسیر فایل‌سیستمی (استاتیک public) اجرا می‌شود؛
-  // بنابراین /uploads/certificates/** در «dev» (سرو استاتیکِ runtime) و
-  // «production» (فایل‌های build-time) هر دو به روتی با گره‌ی مالکیت/
-  // امضا می‌رسند — نه سرو مستقیم عمومی.
+  // بنابراین /uploads/certificates/** و /uploads/assignments/** در «dev»
+  // (سرو استاتیکِ runtime) و «production» (فایل‌های build-time) هر دو به
+  // روتی با گره‌ی مالکیت/نشست می‌رسند — نه سرو مستقیم عمومی.
   async rewrites() {
     return {
       beforeFiles: [
         {
           source: "/uploads/certificates/:path*",
           destination: "/api/uploads/certificates/:path*",
+        },
+        {
+          source: "/uploads/assignments/:path*",
+          destination: "/api/uploads/assignments/:path*",
         },
       ],
     };

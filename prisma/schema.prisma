@@ -90,6 +90,7 @@ model Course {
   cashTuition        Int      @default(10000000) // شهریه نقدی این دوره (تومان)
   installmentTuition Int      @default(12000000) // مبلغ کل اقساطی این دوره (تومان)؛ صفر = بدون گزینه اقساطی
   capacity    Int      @default(0) // ظرفیت دوره (نفر)؛ صفر = بدون محدودیت — آنلاین معمولاً ۲۰؛ حضوری = مجموع ظرفیت گروه‌ها
+  systemCapacity Int   @default(0) // تعداد سیستم‌های موجود آموزشگاه برای این دوره (نفر)؛ صفر = بدون محدودیت — پر شدن آن یعنی ثبت‌نام فقط با «لپ‌تاپ خودم را می‌آورم» ممکن است
   schedule    String   @default("") // زمان‌بندی (مخصوص دوره‌های حضوری)
   students    Int      @default(0)
   icon        String   @default("Sparkles") // نام آیکون از رجیستری
@@ -309,6 +310,10 @@ model Enrollment {
   groupId        String?
   groupTitle     String? // تصویر لحظه‌ای نام گروه
 
+  // — «در کلاس از لپتاپ خودم استفاده می‌کنم» — چک‌باکس فرم ثبت‌نام؛
+  // وقتی ظرفیت سیستم‌های آموزشگاه دوره پر شده باشد، تیک زدن آن الزامی می‌شود
+  bringsLaptop   Boolean   @default(false)
+
   // — پیوند به حساب کاربری تاییدشده —
   user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   userId         String?
@@ -410,6 +415,8 @@ model User {
   certificates Certificate[]
   classMemberships ClassMembership[]
   streamParticipants StreamParticipant[]
+  // — ارسال‌های تکلیف دانش‌آموز (بخش «تکالیف» کلاس‌ها) —
+  assignmentSubmissions AssignmentSubmission[]
 
   // — دارایی‌های استاد (فقط برای role="teacher" معنی دارد) —
   taughtCourses Course[]
@@ -459,6 +466,8 @@ model ClassRoom {
   updatedAt   DateTime @updatedAt
 
   members ClassMembership[]
+  // تکالیف کلاس (بخش «تکالیف» در دیالوگ هر کلاس)
+  assignments Assignment[]
   // آزمون‌های تعریف‌شده فقط برای این کلاس (accessType = "class")
   exams  Exam[]
   // دعوت‌های کلاس‌های آنلاین (استریم) این کلاس
@@ -485,6 +494,58 @@ model ClassMembership {
 
   @@unique([userId, classId])
   @@index([classId])
+}
+
+// ————————————————— تکالیف کلاس‌ها —————————————————
+
+// تکلیف کلاس — مدیر از دیالوگ «تکالیف» هر کلاس می‌سازد: عنوان، توضیحات،
+// مهلت تحویل (اختیاری) و پیوست (تصویر/PDF/ویدئو اختیاری). فایل پیوست خصوصی
+// است و فقط به اعضای همان کلاس و مدیر سرو می‌شود (مسیر /uploads/assignments
+// با rewrite به روتی با گره‌ی نشست — الگوی گواهینامه‌ها).
+model Assignment {
+  id          String    @id @default(cuid())
+  classRoom   ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classId     String
+  title       String
+  description String    @default("")
+  // مهلت تحویل (اختیاری) — null یعنی بدون مهلت
+  dueDate     DateTime?
+  // پیوست‌های تکلیف (تصویر/PDF/ویدئو — چندتایی) — لیست کامل در filesJson:
+  // [{"url":"…","name":"…"}]؛ fileUrl/fileName همیشه اولین موردند (سازگاری)
+  fileUrl     String    @default("")
+  fileName    String    @default("") // نام اصلی فایل برای نمایش
+  filesJson   String    @default("") // فهرست کامل پیوست‌ها — JSON آرایه
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  submissions AssignmentSubmission[]
+
+  @@index([classId])
+}
+
+// ارسال تکلیف توسط دانش‌آموز — هر (تکلیف، کاربر) فقط یک ارسال دارد؛
+// ارسال دوباره جایگزین می‌شود و وضعیت به «مشاهده نشده» برمی‌گردد.
+// status: unseen (مشاهده نشده) | approved (تایید شد) | rejected (رد شد)
+model AssignmentSubmission {
+  id           String     @id @default(cuid())
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  assignmentId String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  note         String     @default("") // یادداشت دانش‌آموز هنگام ارسال
+  // فایل‌های ارسالی (تصویر/PDF/ویدئو — چندتایی) — لیست کامل در filesJson:
+  // [{"url":"…","name":"…"}]؛ fileUrl/fileName همیشه اولین موردند (سازگاری)
+  fileUrl      String
+  fileName     String     @default("")
+  filesJson    String     @default("") // فهرست کامل فایل‌های ارسال — JSON آرایه
+  status       String     @default("unseen")
+  reviewedAt   DateTime? // زمان آخرین تغییر وضعیت توسط مدیر
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([assignmentId, userId])
+  @@index([assignmentId])
+  @@index([userId])
 }
 
 // ————————————————— گواهینامه‌ها —————————————————

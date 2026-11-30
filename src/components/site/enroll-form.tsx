@@ -19,6 +19,8 @@ import {
   XCircle,
   CheckCircle2,
   UsersRound,
+  Laptop,
+  TriangleAlert,
   MessageSquareText,
   KeyRound,
   LogOut,
@@ -255,6 +257,10 @@ export function EnrollForm({
   const [discountInfo, setDiscountInfo] = React.useState<DiscountValidation | null>(null);
   const [discountError, setDiscountError] = React.useState<string | null>(null);
 
+  // — «در کلاس از لپتاپ خودم استفاده می‌کنم» — چک‌باکس اختیاری فرم؛
+  // وقتی ظرفیت سیستم‌های آموزشگاهِ دوره پر شده باشد، تیک زدنش الزامی می‌شود
+  const [bringsLaptop, setBringsLaptop] = React.useState(false);
+
   // — ظرفیت دوره‌ها و گروه‌ها (وضعیت تکمیل از سرور — اعداد باقیمانده به کاربر نمایش داده نمی‌شوند) —
   const [availability, setAvailability] =
     React.useState<PublicAvailabilityMap | null>(null);
@@ -356,6 +362,8 @@ export function EnrollForm({
     !!selected && selected.type !== "online" && hasGroups;
   const selectedGroup = groups.find((g) => g.id === groupId) ?? null;
   const groupFull = !!selectedGroup?.full;
+  // ظرفیت سیستم‌های آموزشگاهِ دوره — پر شدن آن یعنی ثبت‌نام فقط با لپ‌تاپ شخصی
+  const systemsFull = !!selectedAvail?.systemsFull;
   // تعداد اقساط: قالب اختصاصی دوره (در صورت تعریف) یا پیش‌فرض سراسری
   const templateCount = selected?.installmentTemplate?.length ?? 0;
   const instCount = Math.max(
@@ -632,6 +640,13 @@ export function EnrollForm({
       );
       return;
     }
+    // — ظرفیت سیستم‌های آموزشگاه پر شده: تیک «لپتاپ می‌آورم» الزامی است —
+    if (systemsFull && !bringsLaptop) {
+      toast.error(
+        "ظرفیت سیستم‌های آموزشگاه پر شده. فقط در صورتی که لپتاپ می‌آورید می‌توانید ثبت‌نام کنید."
+      );
+      return;
+    }
     setStage(4);
   }
 
@@ -736,6 +751,13 @@ export function EnrollForm({
       toast.error("ظرفیت دوره/گروه انتخابی تکمیل شده است؛ لطفاً انتخاب خود را تغییر دهید.");
       return;
     }
+    if (systemsFull && !bringsLaptop) {
+      setStage(3);
+      toast.error(
+        "ظرفیت سیستم‌های آموزشگاه پر شده؛ برای ادامه باید «در کلاس از لپتاپ خودم استفاده می‌کنم» را تیک بزنید."
+      );
+      return;
+    }
     if (showGroups && !selectedGroup) {
       setStage(3);
       toast.error("لطفاً گروه زمانی مورد نظر خود را انتخاب کنید.");
@@ -752,6 +774,7 @@ export function EnrollForm({
           ...(showGroups && selectedGroup
             ? { groupId: selectedGroup.id }
             : {}),
+          bringsLaptop,
           ...(payEnabled ? { paymentMethod: payMethod } : {}),
           ...(payEnabled && discountInfo?.code
             ? { discountCode: discountInfo.code }
@@ -765,7 +788,20 @@ export function EnrollForm({
         throw new Error(data.error || "ابتدا ثبت‌نام خود را کامل کنید.");
       }
 
-      // — ظرفیت همین لحظه پر شد (رقابت ثبت‌نام) —
+      // — ظرفیت سیستم‌های آموزشگاه همین حالا پر شد —
+      // کاربر بدون تیک لپ‌تاپ رفته بود و آخرین جایگاه سیستم همین حالا اشغال شد؛
+      // به مرحله‌ی انتخاب دوره برمی‌گردد و چک‌باکس لپ‌تاپ برایش الزامی می‌شود.
+      if (res.status === 409 && data.systemsFull) {
+        setStage(3);
+        void refreshAvailability();
+        toast.error(
+          data.error ||
+            "ظرفیت سیستم‌های آموزشگاه پر شده. فقط در صورتی که لپتاپ می‌آورید می‌توانید ثبت‌نام کنید."
+        );
+        return; // در finally قفل ارسال باز می‌شود
+      }
+
+      // — ظرفیت دوره/گروه همین لحظه پر شد (رقابت ثبت‌نام) —
       // انتخابِ کاربر از مرحله‌ی سه گذشته بود ولی آخرین جای خالی همین حالا
       // گرفته شد؛ به‌جای پیام موفقیت، پیام «متاسفم...» می‌بیند و به
       // مرحله‌ی انتخاب دوره برمی‌گردد تا گروه/دوره‌ی دیگری انتخاب کند.
@@ -834,6 +870,7 @@ export function EnrollForm({
     setDone(false);
     setCourse("");
     setGroupId("");
+    setBringsLaptop(false);
     setTermsAccepted(false);
     useEnrollStore.getState().setSelectedCourse("");
     setStage(3);
@@ -1398,7 +1435,11 @@ export function EnrollForm({
                               value={c.title}
                               checked={active}
                               disabled={itemFull}
-                              onChange={() => setCourse(c.title)}
+                              onChange={() => {
+                                setCourse(c.title);
+                                setGroupId("");
+                                setBringsLaptop(false);
+                              }}
                               className="sr-only"
                             />
                             <span
@@ -1589,11 +1630,97 @@ export function EnrollForm({
                     </div>
                   ) : null}
 
+                  {/* — جداکننده‌ی لیست دوره از چک‌باکس لپتاپ — */}
+                  {course && !courseFull ? (
+                    <div
+                      className="mt-6 mb-2 h-px w-full bg-foreground/[0.08] dark:bg-white/[0.08]"
+                      aria-hidden
+                    />
+                  ) : null}
+
+                  {/* — چک‌باکس «در کلاس از لپتاپ خودم استفاده می‌کنم» — اختیاری؛
+                      با پر شدن ظرفیت سیستم‌های آموزشگاه، تیک زدنش الزامی می‌شود — */}
+                  {course && !courseFull ? (
+                    <div
+                      className={cn(
+                        "space-y-2.5 rounded-2xl border p-4 transition-colors duration-300",
+                        systemsFull
+                          ? "border-amber-500/40 bg-amber-500/[0.06] dark:border-amber-400/30 dark:bg-amber-400/[0.06]"
+                          : "border-foreground/[0.08] bg-foreground/[0.02] dark:border-white/[0.08] dark:bg-white/[0.02]"
+                      )}
+                    >
+                      <label className="flex cursor-pointer select-none items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={bringsLaptop}
+                          onChange={(e) => setBringsLaptop(e.target.checked)}
+                          className="sr-only"
+                        />
+                        <span
+                          className={cn(
+                            "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border-2 transition-all duration-300",
+                            bringsLaptop
+                              ? "border-emerald-500 bg-gradient-to-br from-emerald-400 to-teal-500 shadow-sm shadow-emerald-500/30 dark:border-emerald-400"
+                              : systemsFull
+                                ? "border-amber-500/70 dark:border-amber-400/70"
+                                : "border-foreground/30 dark:border-white/30"
+                          )}
+                        >
+                          {bringsLaptop ? (
+                            <Check className="size-3 text-white" strokeWidth={3.5} />
+                          ) : null}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-foreground">
+                              در کلاس از لپتاپ خودم استفاده می‌کنم
+                            </span>
+                            {systemsFull ? (
+                              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.55rem] font-black text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                                الزامی
+                              </span>
+                            ) : (
+                              <span className="rounded-full border border-foreground/10 bg-foreground/[0.04] px-2 py-0.5 text-[0.55rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+                                اختیاری
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-1 block text-[0.7rem] font-semibold leading-5 text-muted-foreground">
+                            اگه میخوای از لپ‌تاپ خودت استفاده کنی، همینجا کلیک کن تا تیک فعال بشه.
+                          </span>
+                        </span>
+                        <Laptop
+                          className={cn(
+                            "size-5 shrink-0 self-center",
+                            bringsLaptop
+                              ? "text-emerald-600 dark:text-emerald-300"
+                              : "text-muted-foreground/50"
+                          )}
+                        />
+                      </label>
+                      {systemsFull ? (
+                        <p
+                          className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[0.7rem] font-bold leading-5 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300"
+                          role="alert"
+                        >
+                          <TriangleAlert className="size-4 shrink-0" />
+                          ظرفیت سیستم‌های آموزشگاه پر شده. فقط در صورتی که لپتاپ می‌آورید می‌توانید ثبت‌نام کنید.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   {/* — ادامه به مرحله‌ی تایید قوانین — */}
                   <Button
                     type="button"
                     onClick={handleGoToTerms}
-                    disabled={!course || courseFull || groupFull || groupMissing}
+                    disabled={
+                      !course ||
+                      courseFull ||
+                      groupFull ||
+                      groupMissing ||
+                      (systemsFull && !bringsLaptop)
+                    }
                     className="h-13 w-full rounded-2xl bg-gradient-to-l from-teal-400 to-emerald-500 py-3.5 text-base font-black text-teal-950 shadow-xl shadow-teal-500/30 transition-all hover:scale-[1.01] hover:shadow-teal-400/40 disabled:opacity-60"
                   >
                     {courseFull || groupFull ? (
@@ -1605,6 +1732,11 @@ export function EnrollForm({
                       <>
                         <CalendarClock className="size-5" />
                         ابتدا گروه زمانی را انتخاب کنید
+                      </>
+                    ) : systemsFull && !bringsLaptop ? (
+                      <>
+                        <Laptop className="size-5" />
+                        برای ادامه تیک «لپتاپ می‌آورم» را بزنید
                       </>
                     ) : !course ? (
                       <>

@@ -136,6 +136,8 @@ export type ClassMemberRow = ClassMembership & {
     phone: string;
     nationalId: string | null;
   };
+  /** تعداد تکالیف ارسال‌شده‌ی این عضو در همین کلاس */
+  submissionCount: number;
 };
 
 /** آزمون + عنوان دوره/کلاس و شمارنده‌ها (پاسخ GET /api/admin/exams) */

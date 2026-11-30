@@ -64,6 +64,7 @@ rsync -a --delete \
   --exclude '/agent-ctx' \
   --exclude '/public/Download' \
   --exclude '/download' \
+  --exclude '/public/uploads/assignments' \
   --exclude '/public/uploads/certificates' \
   --exclude '/deploy/turn/private' \
   --exclude '/screenshots' \
@@ -189,6 +190,11 @@ for CRITICAL in \
   "src/lib/chat.ts" \
   "src/app/api/chat/bootstrap/route.ts" \
   "src/app/api/chat/messages/route.ts" \
+  "src/lib/assignments.ts" \
+  "src/app/api/uploads/assignments/[...path]/route.ts" \
+  "src/app/api/panel/assignments/route.ts" \
+  "src/app/api/panel/assignments/[assignmentId]/submit/route.ts" \
+  "src/components/panel/panel-assignments.tsx" \
   "src/instrumentation.ts" \
   "src/lib/ensure-schema.ts" \
   "scripts/migrate.ts" \
@@ -218,6 +224,7 @@ for CRITICAL in \
   "prisma/migrations/20261206000000_security_hardening/migration.sql" \
   "prisma/migrations/20261207000000_site_text_responsive/migration.sql" \
   "prisma/migrations/20261208000000_chat_welcome_autohide/migration.sql" \
+  "prisma/migrations/20261213000000_class_assignments/migration.sql" \
   "prisma/migrations/migration_lock.toml" \
   "prisma/baseline.sql" \
   "mini-services/chat-service/index.ts" \

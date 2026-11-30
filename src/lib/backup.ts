@@ -84,6 +84,8 @@ export type BackupTableKey =
   | "teacherPayout"
   | "classRoom"
   | "classMembership"
+  | "assignment"
+  | "assignmentSubmission"
   | "liveStream"
   | "streamInvitation"
   | "streamParticipant"
@@ -149,6 +151,8 @@ const CREATE_ORDER: TableSpec[] = [
   { key: "classRoom", label: "کلاس‌های حضوری" },
   // عضویت کلاس — فرزندِ کاربر و کلاس
   { key: "classMembership", label: "اعضای کلاس‌ها" },
+  { key: "assignment", label: "تکالیف کلاس‌ها" },
+  { key: "assignmentSubmission", label: "ارسال‌های تکالیف" },
   // آزمون — والد: Course (بالاتر) و ClassRoom (این‌جا بالاتر) → بعد از هر دو
   { key: "exam", label: "آزمون‌ها" },
   { key: "examQuestion", label: "سؤال‌های آزمون" },
@@ -348,6 +352,9 @@ const RELATIONS: RelationEdge[] = [
   { parent: "user", child: "classRoom", field: "teacherId", action: "setnull", nullable: true },
   { parent: "user", child: "classMembership", field: "userId", action: "cascade", nullable: false },
   { parent: "classRoom", child: "classMembership", field: "classId", action: "cascade", nullable: false },
+  { parent: "classRoom", child: "assignment", field: "classId", action: "cascade", nullable: false },
+  { parent: "assignment", child: "assignmentSubmission", field: "assignmentId", action: "cascade", nullable: false },
+  { parent: "user", child: "assignmentSubmission", field: "userId", action: "cascade", nullable: false },
   // — کلاس آنلاین (استریم) —
   { parent: "user", child: "liveStream", field: "hostId", action: "setnull", nullable: true },
   { parent: "liveStream", child: "streamInvitation", field: "streamId", action: "cascade", nullable: false },

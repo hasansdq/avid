@@ -25,6 +25,13 @@ node_modules
 .DS_Store
 *.pem
 
+# دیتابیس توسعه (SQLite) — فایل‌های WAL قفل‌شده‌اند؛ باید از گیت خارج باشند و
+# Tailwind v4 هم هنگام اسکن کلاس‌ها از آن‌ها بگذرد (وگرنه Turbopack روی ویندوز panic می‌کند)
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
 # debug
 npm-debug.log*
 yarn-debug.log*
@@ -73,3 +80,6 @@ db/backups
 
 # TURN shared secret and generated private config
 /deploy/turn/private/
+
+# Private assignment attachments
+public/uploads/assignments/

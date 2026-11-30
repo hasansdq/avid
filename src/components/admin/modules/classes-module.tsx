@@ -2,10 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  CheckCircle2,
+  ClipboardList,
   Copy,
   Check,
+  Eye,
   Loader2,
   Link2,
+  Minus,
+  Paperclip,
   Pencil,
   Plus,
   RefreshCw,
@@ -15,6 +20,7 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -33,6 +39,7 @@ import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
+import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
 import { btnGradient } from "@/components/admin/shared/styles";
 import type { ClassMemberRow, ClassRoomWithCount } from "@/components/admin/types";
 import { faDate, faDigits } from "@/lib/fa";
@@ -79,6 +86,67 @@ interface ClassForm {
   title: string;
   description: string;
 }
+
+/* ————————————— تکالیف کلاس ————————————— */
+
+/** تکلیف + شمارنده‌ی ارسال‌ها (پاسخ GET /api/admin/classes/[id]/assignments) */
+interface AssignmentRow {
+  id: string;
+  title: string;
+  description: string;
+  dueDate: string | null;
+  fileUrl: string;
+  fileName: string;
+  files: { url: string; name: string }[];
+  createdAt: string;
+  _count: { submissions: number };
+}
+
+/** ارسال تکلیف (پاسخ GET /api/admin/classes/[id]/assignment-submissions) */
+interface SubmissionRow {
+  id: string;
+  assignmentId: string;
+  assignmentTitle: string;
+  user: { id: string; firstName: string; lastName: string; phone: string };
+  note: string;
+  fileUrl: string;
+  fileName: string;
+  files: { url: string; name: string }[];
+  status: "unseen" | "approved" | "rejected";
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+/** فایل مرحله‌ایِ فرم تکلیف — file دارد یعنی آپلود جدید، وگرنه لینک/فایل قبلی */
+interface StagedFile {
+  url: string;
+  name: string;
+  file?: File;
+}
+
+type SubmissionStatusValue = SubmissionRow["status"];
+
+/** برچسب و رنگ نشان وضعیت ارسال تکلیف */
+const SUBMISSION_STATUS_META: Record<
+  SubmissionStatusValue,
+  { label: string; badge: string }
+> = {
+  unseen: {
+    label: "مشاهده نشده",
+    badge:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300",
+  },
+  approved: {
+    label: "تایید شد",
+    badge:
+      "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-300",
+  },
+  rejected: {
+    label: "رد شد",
+    badge:
+      "border-red-500/30 bg-red-500/10 text-red-700 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-300",
+  },
+};
 
 /** الفبای تولید خودکار شناسه‌ی لینک — همگام با src/lib/classes.ts (سمت سرور) */
 const SLUG_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -196,6 +264,26 @@ export function ClassesModule() {
   const [bulkSaving, setBulkSaving] = useState(false);
   /** جلوگیری از پاسخِ دیرهنگامِ جست‌وجوی قبلی ( AbortController per query) */
   const searchSeq = useRef(0);
+
+  /* — تکالیف کلاس — دیالوگ «تکالیف» هر کلاس — */
+  const [assignmentsClass, setAssignmentsClass] = useState<ClassRoomWithCount | null>(null);
+  const [assignments, setAssignments] = useState<AssignmentRow[] | null>(null);
+  const [submissions, setSubmissions] = useState<SubmissionRow[] | null>(null);
+  const [assignmentsLoading, setAssignmentsLoading] = useState(false);
+  // فرم ایجاد/ویرایش تکلیف — id = null → ایجاد
+  const [assignmentForm, setAssignmentForm] = useState<{
+    id: string | null;
+    title: string;
+    description: string;
+    dueDate: string;
+  } | null>(null);
+  const [assignmentFiles, setAssignmentFiles] = useState<StagedFile[]>([]);
+  const [assignmentLink, setAssignmentLink] = useState("");
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [statusUpdating, setStatusUpdating] = useState<string | null>(null);
+  // تکلیفِ بازشده برای دیدن ارسال‌هایش (آیکون چشم کنار ویرایش)
+  const [expandedAssignmentId, setExpandedAssignmentId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -450,6 +538,227 @@ export function ClassesModule() {
     }
   }
 
+  /* ————————————— تکالیف کلاس ————————————— */
+
+  /** باز کردن دیالوگ تکالیف — تکالیف و ارسال‌های اخیر با هم دریافت می‌شوند */
+  async function openAssignments(c: ClassRoomWithCount) {
+    setAssignmentsClass(c);
+    setAssignments(null);
+    setSubmissions(null);
+    setAssignmentForm(null);
+    setAssignmentFiles([]);
+    setAssignmentLink("");
+    setExpandedAssignmentId(null);
+    setAssignmentsLoading(true);
+    try {
+      const [a, s] = await Promise.all([
+        apiFetch<{ classTitle: string; assignments: AssignmentRow[] }>(
+          `/api/admin/classes/${c.id}/assignments`
+        ),
+        apiFetch<{ classTitle: string; submissions: SubmissionRow[] }>(
+          `/api/admin/classes/${c.id}/assignment-submissions`
+        ),
+      ]);
+      setAssignments(a.assignments);
+      setSubmissions(s.submissions);
+    } catch (error) {
+      toastApiError(error);
+      setAssignmentsClass(null);
+    } finally {
+      setAssignmentsLoading(false);
+    }
+  }
+
+  /** نوسازی تکالیف و ارسال‌ها داخل دیالوگ باز */
+  async function refreshAssignments() {
+    if (!assignmentsClass) return;
+    try {
+      const [a, s] = await Promise.all([
+        apiFetch<{ classTitle: string; assignments: AssignmentRow[] }>(
+          `/api/admin/classes/${assignmentsClass.id}/assignments`
+        ),
+        apiFetch<{ classTitle: string; submissions: SubmissionRow[] }>(
+          `/api/admin/classes/${assignmentsClass.id}/assignment-submissions`
+        ),
+      ]);
+      setAssignments(a.assignments);
+      setSubmissions(s.submissions);
+    } catch (error) {
+      toastApiError(error);
+    }
+  }
+
+  /** شروع ایجاد تکلیف جدید */
+  function startCreateAssignment() {
+    setAssignmentForm({ id: null, title: "", description: "", dueDate: "" });
+    setAssignmentFiles([]);
+    setAssignmentLink("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  /** شروع ویرایش تکلیف موجود — پیوست‌های فعلی به‌صورت فهرست قابل ویرایش */
+  function startEditAssignment(a: AssignmentRow) {
+    setAssignmentForm({
+      id: a.id,
+      title: a.title,
+      description: a.description,
+      dueDate: a.dueDate ? a.dueDate.slice(0, 10) : "",
+    });
+    setAssignmentFiles(
+      (a.files ?? []).map((f) => ({ url: f.url, name: f.name }))
+    );
+    setAssignmentLink("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    // فرم بالای دیالوگ است — برای ویرایش به بالا اسکرول می‌کنیم
+    document
+      .querySelector("[data-assignment-form]")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  /** افزودن فایل‌های انتخابی (چندتایی) به فهرست پیوست‌های فرم */
+  function addAssignmentUploads(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    // FileList «زنده» است و با خالی‌کردن input خالی می‌شود — همین‌جا ثابتش می‌کنیم
+    const picked = Array.from(fileList);
+    setAssignmentFiles((prev) => {
+      const next = [...prev];
+      for (const f of picked) {
+        if (next.length >= 10) {
+          toast.error("حداکثر ۱۰ فایل برای هر تکلیف مجاز است.");
+          break;
+        }
+        next.push({ url: "", name: f.name, file: f });
+      }
+      return next;
+    });
+  }
+
+  /** افزودن لینک فایل به فهرست پیوست‌های فرم */
+  function addAssignmentLink() {
+    const url = assignmentLink.trim();
+    if (!url) {
+      toast.error("لینک فایل را وارد کنید.");
+      return;
+    }
+    if (!/^https?:\/\/\S+$/i.test(url) && !url.startsWith("/uploads/")) {
+      toast.error("لینک نامعتبر است — با http یا https شروع شود.");
+      return;
+    }
+    setAssignmentFiles((prev) => {
+      if (prev.length >= 10) {
+        toast.error("حداکثر ۱۰ فایل برای هر تکلیف مجاز است.");
+        return prev;
+      }
+      const last = url.split(/[?#]/)[0].split("/").filter(Boolean).pop() ?? "";
+      let name = "لینک";
+      try {
+        name = decodeURIComponent(last).slice(0, 100) || "لینک";
+      } catch {
+        name = "لینک";
+      }
+      return [...prev, { url, name }];
+    });
+    setAssignmentLink("");
+  }
+
+  /** ذخیره تکلیف (ایجاد یا ویرایش) — multipart با پیوست‌های چندتایی */
+  async function handleAssignmentSave() {
+    if (!assignmentsClass || !assignmentForm || assignmentSaving) return;
+    const title = assignmentForm.title.trim();
+    if (title.length < 2 || title.length > 120) {
+      toast.error("عنوان تکلیف باید بین ۲ تا ۱۲۰ نویسه باشد.");
+      return;
+    }
+
+    const data = new FormData();
+    data.set("title", title);
+    data.set("description", assignmentForm.description.trim());
+    if (assignmentForm.dueDate) data.set("dueDate", assignmentForm.dueDate);
+    // — فایل‌های بدون آپلود (قبلی/لینک) به‌صورت JSON — آپلودها جدا —
+    data.set(
+      "files",
+      JSON.stringify(
+        assignmentFiles
+          .filter((f) => !f.file)
+          .map((f) => ({ url: f.url, name: f.name }))
+      )
+    );
+    for (const f of assignmentFiles) {
+      if (f.file) data.append("file", f.file);
+    }
+
+    setAssignmentSaving(true);
+    try {
+      const res = await fetch(
+        assignmentForm.id
+          ? `/api/admin/classes/${assignmentsClass.id}/assignments/${assignmentForm.id}`
+          : `/api/admin/classes/${assignmentsClass.id}/assignments`,
+        {
+          method: assignmentForm.id ? "PUT" : "POST",
+          body: data,
+        }
+      );
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "خطا در ذخیره تکلیف.");
+      toast.success(assignmentForm.id ? "تکلیف ویرایش شد" : "تکلیف ایجاد شد");
+      setAssignmentForm(null);
+      setAssignmentFiles([]);
+      setAssignmentLink("");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      await refreshAssignments();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "خطا در ذخیره تکلیف."
+      );
+    } finally {
+      setAssignmentSaving(false);
+    }
+  }
+
+  /** حذف تکلیف — ارسال‌های دانش‌آموزان هم با آن حذف می‌شود */
+  async function handleAssignmentDelete(a: AssignmentRow) {
+    if (!assignmentsClass) return;
+    try {
+      await apiFetch(
+        `/api/admin/classes/${assignmentsClass.id}/assignments/${a.id}`,
+        { method: "DELETE" }
+      );
+      toast.success(`تکلیف «${a.title}» حذف شد`);
+      await refreshAssignments();
+    } catch (error) {
+      toastApiError(error);
+      throw error;
+    }
+  }
+
+  /** تغییر وضعیت ارسال تکلیف (مشاهده نشده / تایید شد / رد شد) */
+  async function handleSubmissionStatus(s: SubmissionRow, status: SubmissionStatusValue) {
+    if (!assignmentsClass || statusUpdating) return;
+    setStatusUpdating(s.id);
+    // به‌روزرسانی خوش‌بینانه — لیست بلافاصله رنگ می‌گیرد
+    const prev = submissions;
+    setSubmissions(
+      (list) =>
+        list?.map((x) =>
+          x.id === s.id
+            ? { ...x, status, reviewedAt: status === "unseen" ? null : new Date().toISOString() }
+            : x
+        ) ?? list
+    );
+    try {
+      await apiFetch(
+        `/api/admin/classes/${assignmentsClass.id}/assignment-submissions/${s.id}`,
+        { method: "PUT", body: JSON.stringify({ status }) }
+      );
+      toast.success(`وضعیت ارسال «${s.user.firstName} ${s.user.lastName}» ذخیره شد`);
+    } catch (error) {
+      setSubmissions(prev); // بازگردانی در صورت خطا
+      toastApiError(error);
+    } finally {
+      setStatusUpdating(null);
+    }
+  }
+
   /* ————————————— حذف کلاس ————————————— */
 
   async function handleDelete(c: ClassRoomWithCount) {
@@ -557,6 +866,16 @@ export function ClassesModule() {
                         {faDigits(c._count.members)}
                       </span>
                     ) : null}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => void openAssignments(c)}
+                    aria-label={`تکالیف کلاس ${c.title}`}
+                    title="تکالیف کلاس — ایجاد تکلیف و بررسی ارسال‌ها"
+                    className="relative"
+                  >
+                    <ClipboardList className="size-4" />
                   </Button>
                   <Button
                     variant="ghost"
@@ -1010,6 +1329,14 @@ export function ClassesModule() {
                         عضویت: {faDate(m.createdAt)}
                       </p>
                     </div>
+                    {/* تعداد تکالیف ارسال‌شده‌ی این عضو در همین کلاس */}
+                    <span
+                      className="flex shrink-0 items-center gap-1 rounded-full border border-cyan-600/25 bg-cyan-500/10 px-2.5 py-1 text-[0.65rem] font-black text-cyan-700 dark:border-cyan-400/25 dark:bg-cyan-400/10 dark:text-cyan-300"
+                      title="تعداد تکالیف ارسال‌شده در این کلاس"
+                    >
+                      <ClipboardList className="size-3" />
+                      {faDigits(m.submissionCount)} تکلیف
+                    </span>
                     <ConfirmDelete
                       title={`حذف «${m.user.firstName} ${m.user.lastName}» از کلاس`}
                       description="این کاربر از اعضای کلاس حذف می‌شود و با کلیک دوباره روی لینک دعوت می‌تواند عضو شود. مطمئن هستید؟"
@@ -1036,6 +1363,479 @@ export function ClassesModule() {
             <Button
               variant="outline"
               onClick={() => setMembersClass(null)}
+              className="rounded-xl"
+            >
+              بستن
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* ————— دیالوگ تکالیف کلاس: ایجاد + لیست تکالیف + ارسال‌های اخیر ————— */}
+      <Dialog
+        open={!!assignmentsClass}
+        onOpenChange={(open) => !open && setAssignmentsClass(null)}
+      >
+        <DialogContent dir="rtl" className="max-h-[88vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
+          <DialogHeader className="text-right sm:text-right">
+            <DialogTitle className="text-base">
+              تکالیف کلاس «{assignmentsClass?.title}»
+            </DialogTitle>
+            <DialogDescription>
+              تکلیف بسازید (عنوان، توضیحات، مهلت تحویل و پیوست اختیاری)، ارسال‌های دانش‌آموزان را ببینید و وضعیت‌شان را مشخص کنید.
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* ————— فرم ایجاد/ویرایش تکلیف ————— */}
+          <div
+            data-assignment-form
+            className="rounded-xl border border-border bg-foreground/[0.02] p-3.5 dark:bg-white/[0.02]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-xs font-black text-foreground">
+                <ClipboardList className="size-4 text-cyan-600 dark:text-cyan-300" />
+                {assignmentForm?.id ? "ویرایش تکلیف" : "ایجاد تکلیف"}
+              </p>
+              {!assignmentForm ? (
+                <Button
+                  size="sm"
+                  onClick={startCreateAssignment}
+                  className="h-8 rounded-lg bg-gradient-to-l from-cyan-500 to-teal-600 px-3 text-[0.65rem] font-black text-white hover:opacity-90"
+                >
+                  <Plus className="size-3.5" />
+                  تکلیف جدید
+                </Button>
+              ) : null}
+            </div>
+
+            {assignmentForm ? (
+              <div className="mt-3 grid gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="a-title">عنوان تکلیف *</Label>
+                  <Input
+                    id="a-title"
+                    value={assignmentForm.title}
+                    onChange={(e) =>
+                      setAssignmentForm((prev) =>
+                        prev ? { ...prev, title: e.target.value } : prev
+                      )
+                    }
+                    placeholder="مثلاً: حل تمرین‌های فصل ۳"
+                    maxLength={120}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="a-desc">توضیحات</Label>
+                  <Textarea
+                    id="a-desc"
+                    value={assignmentForm.description}
+                    onChange={(e) =>
+                      setAssignmentForm((prev) =>
+                        prev ? { ...prev, description: e.target.value } : prev
+                      )
+                    }
+                    placeholder="شرح تکلیف، سوالات یا راهنمای تحویل..."
+                    className="min-h-20"
+                    maxLength={2000}
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="a-due">مهلت تحویل (اختیاری)</Label>
+                    <JalaliDateField
+                      id="a-due"
+                      value={assignmentForm.dueDate}
+                      onChange={(v) =>
+                        setAssignmentForm((prev) =>
+                          prev ? { ...prev, dueDate: v } : prev
+                        )
+                      }
+                      clearable
+                      ariaLabel="انتخاب مهلت تحویل تکلیف"
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="a-file">
+                      پیوست‌ها (تصویر/PDF/ویدئو — چندتایی، اختیاری)
+                    </Label>
+                    <input
+                      ref={fileInputRef}
+                      id="a-file"
+                      type="file"
+                      multiple
+                      className="hidden"
+                      accept=".png,.jpg,.jpeg,.webp,.gif,.avif,.svg,.pdf,.mp4,.webm,.ogv,.ogg,.mov,.m4v,.mkv"
+                      onChange={(e) => {
+                        addAssignmentUploads(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
+                    {/* فهرست فایل‌های پیوست — هر فایل با آیکون − قابل حذف است */}
+                    {assignmentFiles.length > 0 ? (
+                      <ul className="space-y-1.5">
+                        {assignmentFiles.map((f, i) => (
+                          <li
+                            key={`${f.name}-${i}`}
+                            className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5"
+                          >
+                            {f.file ? (
+                              <Paperclip className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-300" />
+                            ) : (
+                              <Link2 className="size-3.5 shrink-0 text-violet-600 dark:text-violet-300" />
+                            )}
+                            {f.url ? (
+                              <a
+                                href={f.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-w-0 flex-1 truncate text-xs font-bold text-foreground underline-offset-4 hover:underline"
+                                title={f.name}
+                              >
+                                {f.name}
+                              </a>
+                            ) : (
+                              <span
+                                className="min-w-0 flex-1 truncate text-xs font-bold text-foreground"
+                                title={f.name}
+                              >
+                                {f.name}
+                              </span>
+                            )}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() =>
+                                setAssignmentFiles((prev) =>
+                                  prev.filter((_, j) => j !== i)
+                                )
+                              }
+                              aria-label={`حذف ${f.name} از پیوست‌ها`}
+                              title="حذف از پیوست‌ها"
+                              className="size-6 shrink-0 rounded-full border border-foreground/10 text-destructive hover:bg-destructive/10 dark:border-white/10"
+                            >
+                              <Minus className="size-3.5" />
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                        هنوز پیوستی نیست — با + فایل اضافه کنید یا لینک فایل را وارد کنید.
+                      </p>
+                    )}
+                    {/* + افزودن: آپلود فایل یا لینک */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-8 rounded-lg px-3 text-[0.68rem] font-black"
+                      >
+                        <Plus className="size-3.5" />
+                        فایل جدید
+                      </Button>
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                        <Input
+                          value={assignmentLink}
+                          onChange={(e) => setAssignmentLink(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              addAssignmentLink();
+                            }
+                          }}
+                          placeholder="لینک فایل (http…)"
+                          dir="ltr"
+                          className="h-8 min-w-0 rounded-lg text-[0.68rem]"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={addAssignmentLink}
+                          className="h-8 shrink-0 rounded-lg px-3 text-[0.68rem] font-black"
+                        >
+                          <Plus className="size-3.5" />
+                          لینک
+                        </Button>
+                      </div>
+                    </div>
+                    <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                      تصویر/PDF حداکثر ۲۰MB — ویدئو حداکثر ۲۵۶MB — تا ۱۰ فایل
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    onClick={() => void handleAssignmentSave()}
+                    disabled={assignmentSaving}
+                    className="h-9 rounded-xl bg-gradient-to-l from-cyan-500 to-teal-600 px-5 text-xs font-black text-white hover:opacity-90"
+                  >
+                    {assignmentSaving ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Check className="size-4" />
+                    )}
+                    {assignmentForm.id ? "ذخیره تغییرات" : "ایجاد تکلیف"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setAssignmentForm(null)}
+                    disabled={assignmentSaving}
+                    className="rounded-xl"
+                  >
+                    انصراف
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {assignmentsLoading ? (
+            <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-foreground/15 py-10 text-sm font-bold text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              در حال دریافت تکالیف...
+            </div>
+          ) : (
+            <>
+              {/* ————— لیست تکالیف کلاس ————— */}
+              <div className="space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-black text-foreground">
+                  <ClipboardList className="size-3.5 text-cyan-600 dark:text-cyan-300" />
+                  تکالیف کلاس
+                  <span className="rounded-full border border-foreground/10 bg-foreground/[0.04] px-2 py-0.5 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+                    {faDigits(assignments?.length ?? 0)}
+                  </span>
+                </p>
+                {!assignments || assignments.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-foreground/15 px-3.5 py-6 text-center text-xs font-bold text-muted-foreground">
+                    هنوز تکلیفی ساخته نشده — با دکمه «تکلیف جدید» اولین تکلیف را بسازید.
+                  </p>
+                ) : (
+                  <ul className="max-h-[30rem] space-y-2 overflow-y-auto pe-1">
+                    {assignments.map((a) => (
+                      <li
+                        key={a.id}
+                        className="rounded-xl border border-border bg-foreground/[0.02] p-3 dark:bg-white/[0.02]"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold text-foreground">
+                              {a.title}
+                            </p>
+                            {a.description ? (
+                              <p className="mt-0.5 line-clamp-2 text-[0.7rem] leading-5 text-muted-foreground">
+                                {a.description}
+                              </p>
+                            ) : null}
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.65rem] font-semibold text-muted-foreground">
+                              {a.dueDate ? (
+                                <span className="flex items-center gap-1">
+                                  مهلت: {faDate(a.dueDate)}
+                                </span>
+                              ) : null}
+                              {(a.files ?? []).length > 0 ? (
+                                a.files.map((f) => (
+                                  <a
+                                    key={f.url}
+                                    href={f.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex max-w-[10rem] items-center gap-1 truncate text-cyan-700 underline-offset-4 hover:underline dark:text-cyan-300"
+                                    title={f.name}
+                                  >
+                                    <Paperclip className="size-3 shrink-0" />
+                                    <span className="truncate">{f.name}</span>
+                                  </a>
+                                ))
+                              ) : null}
+                              <span>
+                                ایجاد: {faDate(a.createdAt)}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <span
+                              className="flex items-center gap-1 rounded-full border border-foreground/10 bg-foreground/[0.04] px-2 py-0.5 text-[0.6rem] font-black tabular-nums text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]"
+                              title="تعداد ارسال‌های دانش‌آموزان"
+                            >
+                              {faDigits(a._count.submissions)} ارسال
+                            </span>
+                            {/* ارسال‌های این تکلیف — باز/بسته با چشم */}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() =>
+                                setExpandedAssignmentId((prev) =>
+                                  prev === a.id ? null : a.id
+                                )
+                              }
+                              aria-label={`ارسال‌های تکلیف ${a.title}`}
+                              aria-expanded={expandedAssignmentId === a.id}
+                              title="ارسال‌های دانش‌آموزان برای این تکلیف"
+                              className={cn(
+                                "size-8",
+                                expandedAssignmentId === a.id &&
+                                  "bg-violet-500/15 text-violet-700 dark:text-violet-300"
+                              )}
+                            >
+                              <Eye className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => startEditAssignment(a)}
+                              aria-label={`ویرایش تکلیف ${a.title}`}
+                              title="ویرایش"
+                              className="size-8"
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <ConfirmDelete
+                              title={`حذف تکلیف «${a.title}»`}
+                              description="این تکلیف و همه‌ی ارسال‌های دانش‌آموزان برای آن حذف می‌شود. مطمئن هستید؟"
+                              onConfirm={() => handleAssignmentDelete(a)}
+                            >
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                aria-label={`حذف تکلیف ${a.title}`}
+                                title="حذف"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </ConfirmDelete>
+                          </div>
+                        </div>
+
+                        {/* ————— ارسال‌های این تکلیف (بازشونده با چشم) ————— */}
+                        {expandedAssignmentId === a.id ? (
+                          <div className="mt-2.5 space-y-2 border-t border-foreground/[0.07] pt-2.5">
+                            <p className="text-[0.65rem] font-black text-muted-foreground">
+                              ارسال‌های دانش‌آموزان (به ترتیب تاریخ)
+                            </p>
+                            {!submissions ||
+                            submissions.filter((s) => s.assignmentId === a.id)
+                              .length === 0 ? (
+                              <p className="rounded-lg border border-dashed border-foreground/15 px-3 py-4 text-center text-[0.7rem] font-bold text-muted-foreground">
+                                هنوز ارسالی برای این تکلیف ثبت نشده است.
+                              </p>
+                            ) : (
+                              <ul className="space-y-2">
+                                {submissions
+                                  .filter((s) => s.assignmentId === a.id)
+                                  .map((s) => (
+                                      <li
+                                        key={s.id}
+                                        className="rounded-xl border border-border bg-foreground/[0.02] p-3 dark:bg-white/[0.02]"
+                                      >
+                                        <div className="flex items-start gap-2.5">
+                                          <span
+                                            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-emerald-600 text-sm font-black text-teal-950"
+                                            aria-hidden
+                                          >
+                                            {s.user.firstName.charAt(0)}
+                                          </span>
+                                          <div className="min-w-0 flex-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <p className="truncate text-sm font-bold text-foreground">
+                                                {s.user.firstName} {s.user.lastName}
+                                              </p>
+                                              <span
+                                                className={cn(
+                                                  "rounded-full border px-2 py-0.5 text-[0.6rem] font-black",
+                                                  SUBMISSION_STATUS_META[s.status].badge
+                                                )}
+                                              >
+                                                {SUBMISSION_STATUS_META[s.status].label}
+                                              </span>
+                                            </div>
+                                            <p className="truncate text-[0.65rem] text-muted-foreground">
+                                              <span dir="ltr">{faDigits(s.user.phone)}</span>
+                                              <span className="mx-1.5" aria-hidden>·</span>
+                                              ارسال: {faDate(s.createdAt)}
+                                            </p>
+                                            {s.note ? (
+                                              <p className="mt-1 rounded-lg bg-foreground/[0.04] px-2 py-1 text-[0.65rem] leading-5 text-muted-foreground dark:bg-white/[0.04]">
+                                                {s.note}
+                                              </p>
+                                            ) : null}
+                                          </div>
+                                          {(s.files ?? []).length > 0 ? (
+                                            (s.files ?? []).map((f) => (
+                                              <a
+                                                key={f.url}
+                                                href={f.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border text-cyan-700 transition-colors hover:bg-cyan-500/10 dark:text-cyan-300"
+                                                aria-label={`مشاهده ${f.name}`}
+                                                title={f.name}
+                                              >
+                                                <Paperclip className="size-3.5" />
+                                              </a>
+                                            ))
+                                          ) : null}
+                                        </div>
+                                        {/* تغییر وضعیت — سه حالت: مشاهده نشده / تایید شد / رد شد */}
+                                        <div className="mt-2 flex items-center gap-1.5 ps-11">
+                                          <Button
+                                            size="sm"
+                                            variant={s.status === "approved" ? "default" : "outline"}
+                                            disabled={statusUpdating === s.id || s.status === "approved"}
+                                            onClick={() => void handleSubmissionStatus(s, "approved")}
+                                            className="h-7 rounded-lg px-2.5 text-[0.65rem] font-black text-emerald-700 dark:text-emerald-300"
+                                          >
+                                            <CheckCircle2 className="size-3.5" />
+                                            تایید
+                                          </Button>
+                                          <Button
+                                            size="sm"
+                                            variant={s.status === "rejected" ? "destructive" : "outline"}
+                                            disabled={statusUpdating === s.id || s.status === "rejected"}
+                                            onClick={() => void handleSubmissionStatus(s, "rejected")}
+                                            className="h-7 rounded-lg px-2.5 text-[0.65rem] font-black"
+                                          >
+                                            <XCircle className="size-3.5" />
+                                            رد
+                                          </Button>
+                                          {s.status !== "unseen" ? (
+                                            <Button
+                                              size="sm"
+                                              variant="ghost"
+                                              disabled={statusUpdating === s.id}
+                                              onClick={() => void handleSubmissionStatus(s, "unseen")}
+                                              className="h-7 rounded-lg px-2.5 text-[0.65rem] font-black text-muted-foreground"
+                                            >
+                                              <Eye className="size-3.5" />
+                                              بازنشانی (مشاهده نشده)
+                                            </Button>
+                                          ) : null}
+                                          {statusUpdating === s.id ? (
+                                            <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
+                                          ) : null}
+                                        </div>
+                                      </li>
+                                    ))}
+                              </ul>
+                            )}
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+            </>
+          )}
+
+          <DialogFooter className="flex-row-reverse gap-2 sm:justify-start">
+            <Button
+              variant="outline"
+              onClick={() => setAssignmentsClass(null)}
               className="rounded-xl"
             >
               بستن

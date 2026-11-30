@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/user-auth";
-import { isGroupFull } from "@/lib/course-availability";
+import { isGroupFull, isSystemsFull } from "@/lib/course-availability";
 import { ensureInstallmentPlan } from "@/lib/installments";
 import { checkDiscountCode, findDiscountCode } from "@/lib/payment";
 
@@ -12,6 +12,7 @@ import { checkDiscountCode, findDiscountCode } from "@/lib/payment";
  * body: {
  *   course: string,
  *   groupId?: string,
+ *   bringsLaptop?: boolean,
  *   paymentMethod?: "cash" | "installment",
  *   discountCode?: string, // کد تخفیف (اختیاری)
  * }
@@ -20,6 +21,7 @@ import { checkDiscountCode, findDiscountCode } from "@/lib/payment";
  *   نشست کاربر باید وجود داشته باشد؛ نام و شماره از حساب خوانده می‌شود.
  * • ظرفیت دوره/گروه در سرور اعمال می‌شود: دوره‌ی حضوریِ گروه‌دار در
  *   سطح گروه محدود است؛ بقیه‌ی دوره‌ها با ظرفیت خود دوره.
+ * • ظرفیت سیستم‌های آموزشگاه برای ثبت‌نام بدون لپ‌تاپ بررسی می‌شود.
  * • کد تخفیف در سرور دوباره اعتبارسنجی می‌شود؛ در صورت معتبر بودن
  *   مبلغ تخفیف روی ثبت‌نام ذخیره و شمارنده‌ی استفاده‌ی کد افزایش می‌یابد.
  */
@@ -53,6 +55,7 @@ export async function POST(req: NextRequest) {
     const course =
       typeof body?.course === "string" ? body.course.trim() : "";
     const groupId = typeof body?.groupId === "string" ? body.groupId : "";
+    const bringsLaptop = body?.bringsLaptop === true;
     const paymentMethod =
       body?.paymentMethod === "installment" ? "installment" : "cash";
     const discountCodeRaw =
@@ -122,6 +125,21 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      if (courseRecord.systemCapacity > 0 && !bringsLaptop) {
+        const systemUsers = await tx.enrollment.count({
+          where: { course, status: { not: "archived" }, bringsLaptop: false },
+        });
+        if (isSystemsFull(courseRecord, systemUsers)) {
+          return NextResponse.json(
+            {
+              error: "ظرفیت سیستم‌های آموزشگاه پر شده. فقط در صورتی که لپ‌تاپ می‌آورید می‌توانید ثبت‌نام کنید.",
+              systemsFull: true,
+            },
+            { status: 409 }
+          );
+        }
+      }
+
       // — کد تخفیف (اختیاری): اعتبارسنجی سروری بر اساس شهریه‌ی همین دوره —
       let discountAmount = 0;
       let appliedDiscountCode: string | null = null;
@@ -169,6 +187,7 @@ export async function POST(req: NextRequest) {
           lastName: user.lastName,
           phone: user.phone,
           course,
+          bringsLaptop,
           paymentMethod,
           ...(appliedDiscountCode
             ? {

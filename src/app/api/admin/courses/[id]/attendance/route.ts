@@ -82,6 +82,8 @@ export async function GET(req: NextRequest, { params }: Params) {
           name: enrollmentName(e),
           phone: e.phone,
           status: e.status,
+          // «در کلاس از لپتاپ خودم استفاده می‌کنم» — برای آیکون لپ‌تاپ سبز/قرمز
+          bringsLaptop: e.bringsLaptop,
           // معدل کارآموز در این دوره (۰ تا ۲۰) — null یعنی هنوز ثبت نشده
           grade: e.grade ?? null,
           // پیوند به حساب کاربری
