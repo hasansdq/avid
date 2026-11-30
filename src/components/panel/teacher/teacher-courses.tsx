@@ -80,6 +80,8 @@ export interface TeacherCourseRow {
   category: string;
   type: string;
   level: string;
+  /** گروه سنی مخاطبان دوره (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی = بدون نمایش در فرم سایت */
+  ageGroup?: string;
   instructor: string;
   hours: number;
   sessions: number;
@@ -204,6 +206,8 @@ interface CourseFormDraft {
   category: string;
   type: CourseType;
   level: string;
+  /** گروه سنی مخاطبان دوره (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی = بدون نمایش در فرم سایت */
+  ageGroup: string;
   instructor: string;
   hours: string;
   sessions: string;
@@ -308,6 +312,7 @@ export function TeacherCoursesSection() {
       category: "",
       type: "online",
       level: COURSE_LEVELS[0],
+      ageGroup: "",
       instructor: "",
       hours: "0",
       sessions: "0",
@@ -336,6 +341,7 @@ export function TeacherCoursesSection() {
       category: course.category,
       type: isCourseType(course.type) ? course.type : "online",
       level: course.level,
+      ageGroup: course.ageGroup ?? "",
       instructor: course.instructor,
       hours: String(course.hours),
       sessions: String(course.sessions),
@@ -555,6 +561,7 @@ export function TeacherCoursesSection() {
       category: form.category.trim() || "عمومی",
       type: form.type,
       level: form.level,
+      ageGroup: form.ageGroup.trim(),
       instructor: form.instructor.trim(),
       ...numbers,
       schedule: form.schedule.trim(),
@@ -789,6 +796,19 @@ export function TeacherCoursesSection() {
                   value={form.instructor}
                   onChange={(e) => set("instructor", e.target.value)}
                   placeholder="نام مدرس دوره"
+                />
+              </Field>
+              <Field
+                label="گروه سنی (اختیاری)"
+                htmlFor="tc-ageGroup"
+                hint="مخاطبان هدف دوره — با فونت درشت در مرحله‌ی انتخاب دوره‌ی فرم پیش‌ثبت‌نام نمایش داده می‌شود"
+              >
+                <Input
+                  id="tc-ageGroup"
+                  value={form.ageGroup}
+                  onChange={(e) => set("ageGroup", e.target.value)}
+                  placeholder="مثلاً: ۱۳ تا ۱۸ سال"
+                  maxLength={60}
                 />
               </Field>
               <Field label="زمان‌بندی" htmlFor="tc-schedule">

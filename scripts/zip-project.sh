@@ -225,6 +225,13 @@ for CRITICAL in \
   "prisma/migrations/20261207000000_site_text_responsive/migration.sql" \
   "prisma/migrations/20261208000000_chat_welcome_autohide/migration.sql" \
   "prisma/migrations/20261213000000_class_assignments/migration.sql" \
+  "prisma/migrations/20261209000000_site_settings_favicon/migration.sql" \
+  "prisma/migrations/20261210000000_course_finished_status/migration.sql" \
+  "prisma/migrations/20261211000000_discount_course_specific/migration.sql" \
+  "prisma/migrations/20261212000000_course_system_capacity/migration.sql" \
+  "prisma/migrations/20261214000000_assignment_multi_files/migration.sql" \
+  "prisma/migrations/20261216000000_register_page_lock/migration.sql" \
+  "prisma/migrations/20261215000000_course_age_group/migration.sql" \
   "prisma/migrations/migration_lock.toml" \
   "prisma/baseline.sql" \
   "mini-services/chat-service/index.ts" \

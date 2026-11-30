@@ -43,6 +43,12 @@ model SiteSettings {
   // کنار متن‌های کلیدی صفحه‌ی اول آیکون مداد می‌بیند و می‌تواند متن، رنگ،
   // فونت، اندازه و نمایش/مخفی‌بودن هر متن را در پاپ‌آپ ویرایش کند.
   pencilEditorEnabled   Boolean  @default(true)
+  // — قفل صفحه‌ی ثبت‌نام در دوره‌ها (/register) — وقتی فعال باشد، به جای
+  // فرم پیش‌ثبت‌نام، پیامِ مدیر (مثلاً «فعلا دوره جدیدی برای ثبت نام وجود
+  // ندارد») نمایش داده می‌شود؛ از ماژول «صفحه ثبت نام در دوره‌ها» مدیریت می‌شود.
+  registerLocked        Boolean  @default(false)
+  // پیام نمایش‌داده‌شده هنگام قفل بودن صفحه‌ی ثبت‌نام
+  registerLockMessage   String   @default("فعلا دوره جدیدی برای ثبت نام وجود ندارد")
   updatedAt             DateTime @updatedAt
 }
 
@@ -83,6 +89,7 @@ model Course {
   category    String   @default("عمومی")
   type        String   @default("online") // online | inperson | hybrid (آنلاین | حضوری | حضوری و آنلاین)
   level       String   @default("مقدماتی") // مقدماتی | متوسط | پیشرفته
+  ageGroup    String   @default("") // گروه سنی مخاطبان دوره (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی = بدون نمایش
   hours       Int      @default(0)
   sessions    Int      @default(0)
   instructor  String   @default("")

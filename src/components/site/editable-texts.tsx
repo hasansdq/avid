@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FontStylesheets } from "@/components/font-loader";
 import {
   findSiteTextSlot,
+  siteTextMaxLen,
   SITE_TEXT_DEVICE_LABELS,
   SITE_TEXT_DEVICES,
   SITE_TEXT_MAX_LEN,
@@ -562,6 +563,9 @@ function SiteTextEditorDialog({
 
   const busy = saving || resetting;
 
+  // سقف طول متن به تفکیک جایگاه — قوانین ثبت‌نام بلندتر از بقیه است
+  const maxLen = slot ? siteTextMaxLen(slot.key) : SITE_TEXT_MAX_LEN;
+
   return (
     <Dialog open={open} onOpenChange={(o) => (busy ? undefined : onDismiss())}>
       <DialogContent dir="rtl" className="rounded-2xl">
@@ -587,14 +591,14 @@ function SiteTextEditorDialog({
               <Label htmlFor="st-text">متن</Label>
               <span className="text-[0.7rem] tabular-nums text-muted-foreground">
                 {text.length.toLocaleString("fa-IR")}/
-                {SITE_TEXT_MAX_LEN.toLocaleString("fa-IR")}
+                {maxLen.toLocaleString("fa-IR")}
               </span>
             </div>
             <Textarea
               id="st-text"
               dir="rtl"
               value={text}
-              maxLength={SITE_TEXT_MAX_LEN}
+              maxLength={maxLen}
               onChange={(e) => setText(e.target.value)}
               className="min-h-24 leading-7"
             />

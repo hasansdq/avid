@@ -5,6 +5,7 @@ import Image from "next/image";
 import {
   GraduationCap,
   ArrowRight,
+  Lock,
   Sparkles,
   Phone,
   Mail,
@@ -21,6 +22,10 @@ import { faDigits } from "@/lib/fa";
  *
  * فقط فرم پیش‌ثبت‌نام را در مرکز صفحه نمایش می‌دهد؛
  * همراه با هدر مینیمال (لوگو + تم + بازگشت به سایت).
+ *
+ * اگر مدیر صفحه را از پنل («صفحه ثبت نام در دوره‌ها») قفل کرده باشد،
+ * به‌جای فرم، پیام قفل (مثلاً «فعلا دوره جدیدی برای ثبت نام وجود ندارد»)
+ * در یک کارت برجسته نمایش داده می‌شود.
  */
 export function RegisterPage({
   courses,
@@ -30,6 +35,12 @@ export function RegisterPage({
   settings: SiteSettings;
 }) {
   const [logoFailed, setLogoFailed] = React.useState(false);
+
+  // قفل مدیر — پیام قفل یا پیش‌فرض
+  const locked = settings.registerLocked === true;
+  const lockMessage =
+    settings.registerLockMessage?.trim() ||
+    "فعلا دوره جدیدی برای ثبت نام وجود ندارد";
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-clip bg-background">
@@ -86,33 +97,63 @@ export function RegisterPage({
         </nav>
       </header>
 
-      {/* فرم تمام‌صفحه */}
+      {/* فرم تمام‌صفحه — یا پیام قفل مدیر */}
       <main className="flex flex-1 items-center justify-center px-4 pt-10 pb-36 md:py-14">
         <div className="w-full max-w-xl">
-          <div className="mb-8 text-center">
-            <span className="glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300">
-              <GraduationCap className="size-3.5" />
-              <EditableText k="registerPage.badge">
-                پیش‌ثبت‌نام در دوره‌ها
-              </EditableText>
-            </span>
-            <h1 className="mt-4 text-3xl font-black leading-[1.3] tracking-tight text-foreground md:text-4xl">
-              <EditableText k="registerPage.title" renderText={renderGradientText}>
-                <>
-                  ثبت‌نام کنید و به آوید <span className="text-gradient">بپیوندید</span>
-                </>
-              </EditableText>
-            </h1>
-            <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-muted-foreground">
-              <EditableText k="registerPage.description">
-                فرم زیر را پر کنید؛ پس از تایید شماره موبایل، دوره‌ی مورد نظر خود را
-                انتخاب می‌کنید — انتخاب دوره برای تکمیل ثبت‌نام الزامی است. اگر فعلاً
-                دوره‌ای نمی‌خواهید، از دکمه‌ی «ورود / ثبت‌نام» در هدر سایت حساب بسازید.
-              </EditableText>
-            </p>
-          </div>
+          {locked ? (
+            /* ————————————————— حالت قفل ————————————————— */
+            <div
+              role="status"
+              className="gradient-border rounded-[1.75rem] bg-card/85 p-8 text-center shadow-2xl shadow-black/10 backdrop-blur-xl md:p-10 dark:bg-[#08110e]/80 dark:shadow-black/30"
+            >
+              <span className="mx-auto flex size-16 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/30">
+                <Lock className="size-8" strokeWidth={2.2} />
+              </span>
+              <p className="mt-6 text-2xl font-black leading-[1.5] tracking-tight text-foreground md:text-[1.7rem]">
+                {lockMessage}
+              </p>
+              <p className="mx-auto mt-4 max-w-md text-sm leading-7 text-muted-foreground">
+                برای اطلاع از شروع ثبت‌نام دوره‌های جدید، می‌توانید از طریق
+                شماره تماس یا ایمیل با ما در ارتباط باشید.
+              </p>
+              <Button
+                asChild
+                className="mt-7 h-12 rounded-2xl border-0 bg-gradient-to-l from-teal-400 to-emerald-600 px-6 text-sm font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:shadow-xl hover:shadow-teal-500/35 hover:brightness-110"
+              >
+                <a href="/">
+                  <ArrowRight className="size-4" />
+                  بازگشت به صفحه اصلی
+                </a>
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="mb-8 text-center">
+                <span className="glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300">
+                  <GraduationCap className="size-3.5" />
+                  <EditableText k="registerPage.badge">
+                    پیش‌ثبت‌نام در دوره‌ها
+                  </EditableText>
+                </span>
+                <h1 className="mt-4 text-3xl font-black leading-[1.3] tracking-tight text-foreground md:text-4xl">
+                  <EditableText k="registerPage.title" renderText={renderGradientText}>
+                    <>
+                      ثبت‌نام کنید و به آوید <span className="text-gradient">بپیوندید</span>
+                    </>
+                  </EditableText>
+                </h1>
+                <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-muted-foreground">
+                  <EditableText k="registerPage.description">
+                    فرم زیر را پر کنید؛ پس از تایید شماره موبایل، دوره‌ی مورد نظر خود را
+                    انتخاب می‌کنید — انتخاب دوره برای تکمیل ثبت‌نام الزامی است. اگر فعلاً
+                    دوره‌ای نمی‌خواهید، از دکمه‌ی «ورود / ثبت‌نام» در هدر سایت حساب بسازید.
+                  </EditableText>
+                </p>
+              </div>
 
-          <EnrollForm courses={courses} preselectFromUrl />
+              <EnrollForm courses={courses} preselectFromUrl />
+            </>
+          )}
 
           {/* اطلاعات تماس زیر فرم */}
           <div className="mt-8 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground sm:flex-row sm:gap-6">

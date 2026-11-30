@@ -5,6 +5,7 @@ import {
   BookUser,
   ClipboardCheck,
   ClipboardList,
+  ClipboardPen,
   CreditCard,
   DatabaseBackup,
   FileQuestion,
@@ -43,6 +44,7 @@ import { TestimonialsModule } from "./testimonials-module";
 import { EnrollmentsModule } from "./enrollments-module";
 import { PaymentModule } from "./payment-module";
 import { PaymentsModule } from "./payments-module";
+import { RegisterPageModule } from "./register-page-module";
 import { UsersModule } from "./users-module";
 import { ClassesModule } from "./classes-module";
 import { SmsModule } from "./sms-module";
@@ -130,6 +132,14 @@ export const MODULES: AdminModule[] = [
     description: "مدیریت لینک‌ها و دکمه‌های هدر و فوتر + فونت هرکدام",
     icon: PanelTop,
     component: HeaderFooterModule,
+  },
+  {
+    key: "registerPage",
+    label: "صفحه ثبت نام در دوره‌ها",
+    description:
+      "مدیریت صفحه‌ی اختصاصی پیش‌ثبت‌نام (/register) — متن‌های سربرگ، قوانین ثبت‌نام و قفل صفحه",
+    icon: ClipboardPen,
+    component: RegisterPageModule,
   },
   {
     key: "testimonials",
@@ -267,6 +277,6 @@ export const NAV_CATEGORIES: NavCategory[] = [
     key: "pages",
     label: "مدیریت صفحات",
     icon: LayoutPanelTop,
-    items: ["homepageSections", "headerFooter", "testimonials"],
+    items: ["homepageSections", "headerFooter", "registerPage", "testimonials"],
   },
 ];

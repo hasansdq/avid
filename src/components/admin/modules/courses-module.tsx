@@ -88,6 +88,8 @@ interface CourseForm {
   category: string;
   type: CourseType;
   level: string;
+  /** گروه سنی مخاطبان دوره (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی = بدون نمایش در فرم سایت */
+  ageGroup: string;
   instructor: string;
   hours: string;
   sessions: string;
@@ -320,6 +322,7 @@ export function CoursesModule() {
       category: "",
       type: "online",
       level: COURSE_LEVELS[0],
+      ageGroup: "",
       instructor: "",
       hours: "0",
       sessions: "0",
@@ -350,6 +353,7 @@ export function CoursesModule() {
       category: course.category,
       type: isCourseType(course.type) ? course.type : "online",
       level: course.level,
+      ageGroup: course.ageGroup ?? "",
       instructor: course.instructor,
       hours: String(course.hours),
       sessions: String(course.sessions),
@@ -702,6 +706,7 @@ export function CoursesModule() {
       category: form.category.trim() || "عمومی",
       type: form.type,
       level: form.level,
+      ageGroup: form.ageGroup.trim(),
       instructor: form.instructor.trim(),
       ...numbers,
       schedule: form.schedule.trim(),
@@ -1418,6 +1423,19 @@ export function CoursesModule() {
                   value={form.instructor}
                   onChange={(e) => set("instructor", e.target.value)}
                   placeholder="نام مدرس دوره"
+                />
+              </Field>
+              <Field
+                label="گروه سنی (اختیاری)"
+                htmlFor="course-ageGroup"
+                hint="مخاطبان هدف دوره — با فونت درشت در مرحله‌ی انتخاب دوره‌ی فرم پیش‌ثبت‌نام نمایش داده می‌شود"
+              >
+                <Input
+                  id="course-ageGroup"
+                  value={form.ageGroup}
+                  onChange={(e) => set("ageGroup", e.target.value)}
+                  placeholder="مثلاً: ۱۳ تا ۱۸ سال"
+                  maxLength={60}
                 />
               </Field>
 

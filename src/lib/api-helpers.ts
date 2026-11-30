@@ -74,6 +74,8 @@ export interface CourseInput {
   category: string;
   type: string;
   level: string;
+  /** گروه سنی مخاطبان دوره (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی = بدون نمایش در فرم سایت */
+  ageGroup: string;
   hours: number;
   sessions: number;
   instructor: string;
@@ -226,6 +228,8 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
     category: str(body.category, "عمومی") || "عمومی",
     type,
     level: str(body.level, "مقدماتی") || "مقدماتی",
+    // گروه سنی — متن آزاد کوتاه (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی یعنی بدون نمایش
+    ageGroup: str(body.ageGroup).slice(0, 60),
     hours: int(body.hours, 0),
     sessions: int(body.sessions, 0),
     instructor: str(body.instructor),

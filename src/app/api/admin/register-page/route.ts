@@ -1,0 +1,176 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
+import { bad } from "@/lib/api-helpers";
+import { DEFAULT_SETTINGS } from "@/lib/default-settings";
+import {
+  findSiteTextSlot,
+  siteTextMaxLen,
+} from "@/lib/site-texts";
+
+/**
+ * مدیریت صفحه‌ی ثبت‌نام در دوره‌ها (/register) — ماژول
+ * «صفحه ثبت نام در دوره‌ها» در زیرمجموعه‌ی «مدیریت صفحات» پنل مدیر.
+ *
+ * GET: وضعیت فعلی — قفل + پیام قفل + متن‌های صفحه (جاری و پیش‌فرض).
+ * PUT: ذخیره‌ی قفل/پیام قفل + متن‌های صفحه (upsert ردیف‌های SiteText).
+ *
+ * متن‌ها در همان رکوردهای SiteText ویرایشگر مدادی ذخیره می‌شوند تا
+ * ویرایش با مدادِ روی سایت و ویرایش از پنل مدیر کاملاً هم‌معنا باشند:
+ *  • registerPage.badge / title / description — سربرگ صفحه‌ی /register
+ *  • enrollTerms.title / body — مرحله‌ی «تایید قوانین» فرم پیش‌ثبت‌نام
+ *    (در /register و صفحه‌ی اول مشترک است)
+ * متن خالی = بازگشت به پیش‌فرض قطعه (text = null).
+ */
+
+/** کلیدهای متنِ قابل مدیریت این ماژول — به ترتیب نمایش در پنل */
+const MANAGED_TEXT_KEYS = [
+  "registerPage.badge",
+  "registerPage.title",
+  "registerPage.description",
+  "enrollTerms.title",
+  "enrollTerms.body",
+] as const;
+
+/** سقف طول پیام قفل صفحه‌ی ثبت‌نام */
+const LOCK_MESSAGE_MAX_LEN = 300;
+
+async function loadState() {
+  const [settingsRow, textRows] = await Promise.all([
+    db.siteSettings.findUnique({ where: { id: "main" } }),
+    db.siteText.findMany({
+      where: { key: { in: [...MANAGED_TEXT_KEYS] } },
+    }),
+  ]);
+
+  const locked = settingsRow?.registerLocked ?? DEFAULT_SETTINGS.registerLocked;
+  const lockMessage =
+    settingsRow?.registerLockMessage?.trim() ||
+    DEFAULT_SETTINGS.registerLockMessage;
+
+  const rowsBykey = new Map(textRows.map((r) => [r.key, r]));
+
+  const texts = MANAGED_TEXT_KEYS.map((key) => {
+    const slot = findSiteTextSlot(key)!;
+    return {
+      key,
+      label: slot.label,
+      /** متن سفارشی مدیر؛ null = پیش‌فرض قطعه */
+      text: rowsBykey.get(key)?.text ?? null,
+      /** متن پیش‌فرض — برای placeholder و دکمه‌ی بازگردانی */
+      default: slot.defaultText,
+      /** متن بلندِ چندخطی (قوانین) — textarea بلندتر در پنل */
+      longText: slot.longText === true,
+    };
+  });
+
+  return { locked, lockMessage, texts };
+}
+
+export async function GET(req: NextRequest) {
+  const { denial } = await requireAdmin(req);
+  if (denial) return denial;
+
+  try {
+    return NextResponse.json(await loadState());
+  } catch (error) {
+    console.error("register-page GET error:", error);
+    return NextResponse.json(
+      { error: "خطا در دریافت تنظیمات صفحه‌ی ثبت‌نام." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  const { denial } = await requireAdmin(req);
+  if (denial) return denial;
+
+  try {
+    const body = (await req.json().catch(() => null)) as
+      | {
+          locked?: unknown;
+          lockMessage?: unknown;
+          texts?: unknown;
+        }
+      | null;
+    if (!body) return bad("بدنه درخواست نامعتبر است.");
+
+    // — قفل و پیام قفل — در SiteSettings ذخیره می‌شوند
+    const locked =
+      typeof body.locked === "boolean" ? body.locked : undefined;
+
+    let lockMessage: string | undefined;
+    if (typeof body.lockMessage === "string") {
+      const t = body.lockMessage.trim();
+      if (t.length > LOCK_MESSAGE_MAX_LEN) {
+        return bad(
+          `پیام قفل حداکثر ${LOCK_MESSAGE_MAX_LEN.toLocaleString("fa-IR")} نویسه می‌تواند باشد.`
+        );
+      }
+      // خالی = پیش‌فرض («فعلا دوره جدیدی برای ثبت نام وجود ندارد»)
+      lockMessage = t || DEFAULT_SETTINGS.registerLockMessage;
+    }
+
+    // — متن‌ها — فقط کلیدهای مجاز؛ متن خالی = بازگشت به پیش‌فرض (null)
+    const textsInput =
+      body.texts && typeof body.texts === "object"
+        ? (body.texts as Record<string, unknown>)
+        : null;
+
+    const patches: { key: string; text: string | null }[] = [];
+    if (textsInput) {
+      for (const key of Object.keys(textsInput)) {
+        if (!(MANAGED_TEXT_KEYS as readonly string[]).includes(key)) {
+          return bad(`کلید متن «${key}» در این ماژول قابل مدیریت نیست.`);
+        }
+        const raw = textsInput[key];
+        if (typeof raw !== "string") {
+          return bad(`متن «${key}» باید رشته باشد.`);
+        }
+        const t = raw.trim();
+        const maxLen = siteTextMaxLen(key);
+        if (t.length > maxLen) {
+          return bad(
+            `متن «${findSiteTextSlot(key)?.label ?? key}» حداکثر ${maxLen.toLocaleString("fa-IR")} نویسه می‌تواند باشد.`
+          );
+        }
+        patches.push({ key, text: t || null });
+      }
+    }
+
+    // — ذخیره —
+    const settingsData: {
+      registerLocked?: boolean;
+      registerLockMessage?: string;
+    } = {};
+    if (locked !== undefined) settingsData.registerLocked = locked;
+    if (lockMessage !== undefined)
+      settingsData.registerLockMessage = lockMessage;
+    await db.$transaction(async (tx) => {
+      if (Object.keys(settingsData).length > 0) {
+        await tx.siteSettings.upsert({
+          where: { id: "main" },
+          create: settingsData,
+          update: settingsData,
+        });
+      }
+
+      for (const { key, text } of patches) {
+        await tx.siteText.upsert({
+          where: { key },
+          update: { text },
+          create: { key, text },
+        });
+      }
+    });
+
+    return NextResponse.json(await loadState());
+  } catch (error) {
+    console.error("register-page PUT error:", error);
+    return NextResponse.json(
+      { error: "خطا در ذخیره تنظیمات صفحه‌ی ثبت‌نام. لطفاً دوباره تلاش کنید." },
+      { status: 500 }
+    );
+  }
+}

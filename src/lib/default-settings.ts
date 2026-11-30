@@ -32,5 +32,8 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   headerFont: "vazirmatn",
   footerFont: "vazirmatn",
   pencilEditorEnabled: true,
+  // قفل صفحه‌ی ثبت‌نام در دوره‌ها (/register) — مطابق پیش‌فرض‌های اسکیما
+  registerLocked: false,
+  registerLockMessage: "فعلا دوره جدیدی برای ثبت نام وجود ندارد",
   updatedAt: new Date(),
 };

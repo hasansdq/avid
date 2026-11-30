@@ -185,6 +185,7 @@ export type ModuleKey =
   | "chat"
   | "fonts"
   | "headerFooter"
+  | "registerPage"
   | "gallery"
   | "backup"
   | "account";

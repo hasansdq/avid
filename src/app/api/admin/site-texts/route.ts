@@ -9,7 +9,7 @@ import {
   normalizeSiteTextColor,
   normalizeSiteTextFontSize,
   parseSiteCounterNumber,
-  SITE_TEXT_MAX_LEN,
+  siteTextMaxLen,
   SITE_TEXT_FONT_MAX,
   SITE_TEXT_FONT_MIN,
 } from "@/lib/site-texts";
@@ -65,11 +65,13 @@ export async function POST(req: NextRequest) {
   }
 
   // — متن — خالی = بازگشت به پیش‌فرض قطعه (null)؛ ارسال‌نشده = حفظ مقدار قبلی
+  // سقف طول به تفکیک جایگاه — قوانین ثبت‌نام (enrollTerms.body) بلندتر است
   let text: string | null;
   if (typeof body.text === "string") {
     const t = body.text.trim();
-    if (t.length > SITE_TEXT_MAX_LEN) {
-      return bad(`متن حداکثر ${SITE_TEXT_MAX_LEN} نویسه می‌تواند باشد.`);
+    const maxLen = siteTextMaxLen(key);
+    if (t.length > maxLen) {
+      return bad(`متن حداکثر ${maxLen.toLocaleString("fa-IR")} نویسه می‌تواند باشد.`);
     }
     text = t || null;
   } else {

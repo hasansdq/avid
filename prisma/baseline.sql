@@ -25,6 +25,8 @@ CREATE TABLE "SiteSettings" (
     "headerFont" TEXT NOT NULL DEFAULT 'vazirmatn',
     "footerFont" TEXT NOT NULL DEFAULT 'vazirmatn',
     "pencilEditorEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "registerLocked" BOOLEAN NOT NULL DEFAULT false,
+    "registerLockMessage" TEXT NOT NULL DEFAULT 'فعلا دوره جدیدی برای ثبت نام وجود ندارد',
     "updatedAt" DATETIME NOT NULL
 );
 
@@ -52,6 +54,7 @@ CREATE TABLE "Course" (
     "category" TEXT NOT NULL DEFAULT 'عمومی',
     "type" TEXT NOT NULL DEFAULT 'online',
     "level" TEXT NOT NULL DEFAULT 'مقدماتی',
+    "ageGroup" TEXT NOT NULL DEFAULT '',
     "hours" INTEGER NOT NULL DEFAULT 0,
     "sessions" INTEGER NOT NULL DEFAULT 0,
     "instructor" TEXT NOT NULL DEFAULT '',

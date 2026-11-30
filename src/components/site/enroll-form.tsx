@@ -1476,6 +1476,14 @@ export function EnrollForm({
                                 ) : null}
                               </span>
 
+                              {/* گروه سنی دوره — نمایش درشت و برجسته */}
+                              {c.ageGroup ? (
+                                <span className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-xl bg-teal-500/15 px-3 py-1.5 text-[0.95rem] font-black leading-7 text-teal-700 dark:bg-teal-400/15 dark:text-teal-200">
+                                  <UsersRound className="size-4 shrink-0" />
+                                  گروه سنی: {c.ageGroup}
+                                </span>
+                              ) : null}
+
                               {/* مشخصات: شهریه · حضوری/آنلاین · زمان برگزاری کلاس */}
                               <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.7rem] leading-5 font-semibold">
                                 <span className="flex items-center gap-1.5 font-bold text-teal-700 dark:text-teal-300">
