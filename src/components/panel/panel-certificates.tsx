@@ -186,14 +186,14 @@ function CertificateCard({
           <button
             type="button"
             onClick={onOpen}
-            aria-label={`مشاهده گواهینامه ${cert.courseTitle}`}
+            aria-label={`مشاهده گواهینامه ${cert.courseTitle || cert.code}`}
             className="relative block h-40 w-32 overflow-hidden rounded-xl border border-foreground/[0.1] bg-foreground/[0.03] dark:border-white/10"
           >
             {/* گواهینامه خصوصی است — لینک امضاشده (?sig=) — بهینه‌ساز next/image
                 کوئری‌استرینگ را رد می‌کند؛ <img> مستقیم (بدون بهینه‌ساز) سرو می‌شود */}
             <img
               src={cert.fileUrl}
-              alt={`گواهینامه دوره ${cert.courseTitle}`}
+              alt={`گواهینامه ${cert.courseTitle || cert.code}`}
               className="absolute inset-0 h-full w-full object-contain"
             />
           </button>
@@ -201,7 +201,7 @@ function CertificateCard({
           <button
             type="button"
             onClick={onOpen}
-            aria-label={`مشاهده گواهینامه ${cert.courseTitle}`}
+            aria-label={`مشاهده گواهینامه ${cert.courseTitle || cert.code}`}
             className="flex h-40 w-32 flex-col items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-rose-500 to-red-600 shadow-lg shadow-rose-500/25"
           >
             <FileText className="size-9 text-white" strokeWidth={1.8} />
@@ -223,7 +223,11 @@ function CertificateCard({
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 shadow-lg shadow-amber-500/25">
               <Award className="size-5 text-amber-950" strokeWidth={2.2} />
             </span>
-            <span className="truncate">گواهینامه‌ی دوره‌ی «{cert.courseTitle}»</span>
+            <span className="truncate">
+              {cert.courseTitle
+                ? `گواهینامه‌ی دوره‌ی «${cert.courseTitle}»`
+                : "گواهینامه"}
+            </span>
           </h3>
           <span
             dir="ltr"
@@ -301,7 +305,7 @@ function CertificateDialog({
         className="max-h-[90vh] gap-0 overflow-y-auto rounded-2xl p-0 sm:max-w-3xl"
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>گواهینامه {cert?.courseTitle}</DialogTitle>
+          <DialogTitle>گواهینامه {cert?.courseTitle || cert?.code}</DialogTitle>
           <DialogDescription>
             برگه‌ی گواهینامه‌ی پایان دوره — قابل مشاهده و دانلود
           </DialogDescription>
@@ -315,7 +319,9 @@ function CertificateDialog({
                 <div className="flex items-center justify-between gap-2 pb-2">
                   <p className="flex items-center gap-1.5 text-xs font-black text-foreground">
                     <FileText className="size-4 text-rose-600 dark:text-rose-300" />
-                    گواهینامه‌ی دوره‌ی «{cert.courseTitle}»
+                    {cert.courseTitle
+                      ? `گواهینامه‌ی دوره‌ی «${cert.courseTitle}»`
+                      : "گواهینامه"}
                   </p>
                   <span
                     dir="ltr"
@@ -326,7 +332,7 @@ function CertificateDialog({
                 </div>
                 <iframe
                   src={cert.fileUrl}
-                  title={`فایل گواهینامه ${cert.courseTitle}`}
+                  title={`فایل گواهینامه ${cert.courseTitle || cert.code}`}
                   className="h-[60vh] w-full rounded-xl border border-foreground/[0.1] bg-white dark:border-white/10"
                 />
               </div>
@@ -339,7 +345,9 @@ function CertificateDialog({
                 <div className="flex items-center justify-between gap-2 pb-2">
                   <p className="flex items-center gap-1.5 text-xs font-black text-foreground">
                     <Award className="size-4 text-amber-500 dark:text-amber-300" />
-                    گواهینامه‌ی دوره‌ی «{cert.courseTitle}»
+                    {cert.courseTitle
+                      ? `گواهینامه‌ی دوره‌ی «${cert.courseTitle}»`
+                      : "گواهینامه"}
                   </p>
                   <span
                     dir="ltr"
@@ -362,7 +370,7 @@ function CertificateDialog({
                     {/* لینک امضاشده — <img> مستقیم (بهینه‌ساز کوئری را رد می‌کند) */}
                     <img
                       src={cert.fileUrl}
-                      alt={`گواهینامه دوره ${cert.courseTitle}`}
+                      alt={`گواهینامه ${cert.courseTitle || cert.code}`}
                       onError={() => setImageFailed(true)}
                       className="absolute inset-0 h-full w-full object-contain"
                     />
@@ -566,7 +574,9 @@ export function CertificateSheet({
             {userName}
           </p>
           <p className="mx-auto mt-2 max-w-md text-[0.7rem] leading-6 font-semibold text-slate-600 sm:text-sm">
-            دوره‌ی آموزشی «{cert.courseTitle}» را در این آکادمی
+            {cert.courseTitle
+              ? `دوره‌ی آموزشی «${cert.courseTitle}» را در این آکادمی`
+              : "برنامه‌ی آموزشی خود را در این آکادمی"}
             {cert.grade !== null && cert.grade !== undefined && cert.grade >= 50
               ? " با موفقیت "
               : " "}

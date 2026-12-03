@@ -45,7 +45,7 @@ import { faDigits, faTime } from "@/lib/fa";
 /*    ۱) کاربران آنلاین (لحظه‌ای + سری ساعتی امروز + فهرست)              */
 /*    ۲) بازدید از سایت (۳۰ روز: بازدید + بازدیدکننده‌ی یکتا)            */
 /*    ۳) ثبت‌نام و ورود (۳۰ روز: دو سری)                                 */
-/*    ۴) پرداخت‌ها (۳۰ روز: درآمد روزانه از اقساط تسویه‌شده)              */
+/*    ۴) پرداخت‌ها (۳۰ روز: درآمد روزانه از پرداخت‌های واقعی و تاییدشده)  */
 /* ------------------------------------------------------------------ */
 
 interface StatsChartsData {
@@ -76,6 +76,7 @@ interface StatsChartsData {
     todayRevenue: number;
     totalRevenue: number;
     paidInstallments: number;
+    paidCashPayments: number;
   };
 }
 
@@ -705,7 +706,7 @@ export function StatsModule() {
               icon={Banknote}
               label="درآمد امروز"
               value={faAmount(totals?.todayRevenue ?? 0)}
-              hint="تومان — تسویه‌های امروز"
+              hint="تومان — فقط پرداخت‌های تاییدشده‌ی امروز"
               tone="emerald"
             />
             <SummaryCard
@@ -726,7 +727,9 @@ export function StatsModule() {
               icon={Wallet}
               label="مجموع درآمد از ابتدا"
               value={faAmount(totals?.totalRevenue ?? 0)}
-              hint={`تومان — ${faDigits(totals?.paidInstallments ?? 0)} قسط پرداخت‌شده`}
+              hint={`تومان — ${faDigits(totals?.paidInstallments ?? 0)} قسط + ${faDigits(
+                totals?.paidCashPayments ?? 0
+              )} نقدیِ تاییدشده`}
               tone="amber"
             />
           </div>
@@ -737,9 +740,10 @@ export function StatsModule() {
               درآمد روزانه از پرداخت‌ها — ۳۰ روز اخیر
             </h2>
             <p className="text-xs leading-6 text-muted-foreground">
-              درآمد هر روز = مجموع مبلغ اقساطی که همان روز تسویه شده‌اند؛
-              تسویه‌ی دستی مدیر و پرداخت آنلاین از درگاه هر دو شامل می‌شوند.
-              روزها مطابق تقویم ایران است.
+              درآمد هر روز = مجموع پرداخت‌های «واقعی و تاییدشده»‌ی همان روز؛
+              شامل اقساط تسویه‌شده (دستی یا درگاه) و پرداخت‌های نقدی یک‌جای
+              تاییدشده. پیش‌ثبت‌نام‌های «در انتظار پرداخت» جزو درآمد و پرداخت
+              حساب نمی‌شوند. روزها مطابق تقویم ایران است.
             </p>
             <ChartContainer
               config={revenueChartConfig}

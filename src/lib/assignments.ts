@@ -9,7 +9,7 @@
 
 import { join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
-import { newMediaName } from "@/lib/media";
+import { newMediaName, readBoundedUploadForm } from "@/lib/media";
 import { contentMatchesExt } from "@/lib/file-signature";
 import { sanitizeSvg, sanitizedSvgIsUsable } from "@/lib/svg-sanitize";
 
@@ -48,32 +48,8 @@ export const ASSIGNMENT_PDF_MAX_BYTES = 20 * MB;
 export const ASSIGNMENT_VIDEO_MAX_BYTES = 256 * MB;
 
 // سقف مجموع بدنه، هم‌اندازهٔ LimitRequestBody در پروکسی Apache.
-export async function readAssignmentForm(req: Request): Promise<FormData | Response> {
-  const limit = 256 * MB;
-  const contentType = req.headers.get("content-type") ?? "";
-  const tooLarge = () => Response.json(
-    { error: "حجم مجموع فایل‌های تکلیف بیش از حد مجاز است." },
-    { status: 413 }
-  );
-  if (Number(req.headers.get("content-length")) > limit) return tooLarge();
-  if (!req.body || !/^multipart\/form-data\s*;/i.test(contentType)) {
-    return Response.json({ error: "فرم آپلود نامعتبر است." }, { status: 400 });
-  }
-
-  let bytes = 0;
-  const bounded = req.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      bytes += chunk.byteLength;
-      if (bytes > limit) throw new RangeError("Assignment request is too large");
-      controller.enqueue(chunk);
-    },
-  }));
-  try {
-    return await new Response(bounded, { headers: { "Content-Type": contentType } }).formData();
-  } catch {
-    if (bytes > limit) return tooLarge();
-    return Response.json({ error: "فرم آپلود نامعتبر است." }, { status: 400 });
-  }
+export function readAssignmentForm(req: Request) {
+  return readBoundedUploadForm(req, 256 * MB, "حجم مجموع فایل‌های تکلیف بیش از حد مجاز است.");
 }
 
 /** وضعیت‌های ارسال تکلیف */

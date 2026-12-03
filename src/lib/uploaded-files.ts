@@ -174,6 +174,7 @@ function sectionFromFolder(relPath: string): string {
   const top = relPath.split("/")[0] ?? "";
   if (top === "videos" || top === "certificates" || top === "fonts") return top;
   if (top === "sample-questions") return "sampleQuestions";
+  if (top === "stream-chat") return "streamChat";
   return "other";
 }
 

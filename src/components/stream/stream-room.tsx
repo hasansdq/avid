@@ -7,7 +7,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Check,
+  Download,
+  FileArchive,
+  FileAudio,
+  FileText,
+  FileVideo,
+  Hand,
+  Image as ImageIcon,
   Loader2,
+  Lock,
+  LockOpen,
   LogOut,
   Maximize,
   MessageSquare,
@@ -15,6 +24,7 @@ import {
   MicOff,
   Minimize,
   MonitorUp,
+  Paperclip,
   PhoneOff,
   Radio,
   RotateCcw,
@@ -38,6 +48,7 @@ import {
   type UseStreamRoom,
 } from "@/components/stream/use-stream-room";
 import type {
+  ChatFile,
   QualityMode,
   StreamSession,
 } from "@/components/stream/types";
@@ -151,6 +162,95 @@ function useIsMobile(): boolean {
 
 /* ————————————————— چت ————————————————— */
 
+/** حجم فایل به فارسی — بایت/کیلوبایت/مگابایت */
+function faFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "—";
+  if (bytes < 1024) return `${faDigits(bytes)} بایت`;
+  if (bytes < 1024 * 1024) return `${faDigits(Math.round(bytes / 1024))} کیلوبایت`;
+  return `${faDigits((bytes / (1024 * 1024)).toFixed(1))} مگابایت`;
+}
+
+/** آیکون و برچسب نوع فایل پیوست */
+function chatFileIcon(file: ChatFile): {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+} {
+  const isImage =
+    file.mime.startsWith("image/") || /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(file.url);
+  const isVideo =
+    file.mime.startsWith("video/") || /\.(mp4|webm|ogv|ogg|mov|m4v|mkv)$/i.test(file.url);
+  const isAudio =
+    file.mime.startsWith("audio/") || /\.(mp3|wav|m4a|aac|flac|opus)$/i.test(file.url);
+  const isArchive = /\.(zip|rar|7z|gz|tar)$/i.test(file.url);
+  if (isImage) return { icon: ImageIcon, label: "تصویر" };
+  if (isVideo) return { icon: FileVideo, label: "ویدئو" };
+  if (isAudio) return { icon: FileAudio, label: "صوت" };
+  if (isArchive) return { icon: FileArchive, label: "بایگانی" };
+  return { icon: FileText, label: "سند" };
+}
+
+/** کارت فایل پیوست داخل حباب پیام — تصویر: پیش‌نمایش، بقیه: کارت دانلود */
+function ChatFileCard({ file, onHost }: { file: ChatFile; onHost: boolean }) {
+  const { icon: Icon, label } = chatFileIcon(file);
+  const isImage = label === "تصویر";
+  if (isImage) {
+    return (
+      <a
+        href={file.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1 block overflow-hidden rounded-lg border border-white/25 bg-black/20"
+        title={`دیدن ${file.name}`}
+      >
+        <img
+          src={file.url}
+          alt={file.name}
+          loading="lazy"
+          className="max-h-44 w-full object-cover"
+        />
+        <span className="flex items-center gap-1.5 px-2 py-1 text-[0.6rem] font-black text-white/95">
+          <Icon className="size-3 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{file.name}</span>
+          <span className="shrink-0 opacity-75">{faFileSize(file.size)}</span>
+        </span>
+      </a>
+    );
+  }
+  return (
+    <a
+      href={file.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      download
+      className={cn(
+        "mt-1 flex items-center gap-2 rounded-lg border px-2.5 py-2 transition-colors",
+        onHost
+          ? "border-teal-950/20 bg-teal-950/10 text-teal-950 hover:bg-teal-950/20"
+          : "border-border bg-background/70 text-foreground hover:bg-foreground/[0.05] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+      )}
+      title={`دانلود ${file.name}`}
+    >
+      <span
+        className={cn(
+          "flex size-8 shrink-0 items-center justify-center rounded-lg",
+          onHost ? "bg-teal-950/15" : "bg-foreground/[0.06] dark:bg-white/[0.08]"
+        )}
+      >
+        <Icon className="size-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[0.7rem] font-black leading-5">
+          {file.name}
+        </span>
+        <span className="block text-[0.55rem] font-bold leading-4 opacity-70">
+          {label} · {faFileSize(file.size)}
+        </span>
+      </span>
+      <Download className="size-4 shrink-0 opacity-70" />
+    </a>
+  );
+}
+
 function ChatPanel({
   room,
   myName,
@@ -159,18 +259,50 @@ function ChatPanel({
   myName: string;
 }) {
   const [text, setText] = React.useState("");
+  const [uploading, setUploading] = React.useState(false);
   const bottomRef = React.useRef<HTMLDivElement>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
   const messages = room.chat;
+  const isHost = room.me?.role === "host";
+  /** گفتگو قفل است و من دانشجو هستم — نوشتن ممنوع، خواندن آزاد */
+  const lockedForMe = room.chatLocked && !isHost;
 
   React.useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  function handleSend() {
+  async function handleSend() {
     const clean = text.trim();
-    if (!clean) return;
-    room.sendChat(clean);
+    if (!clean || room.connStatus !== "connected") return;
+    const error = await room.sendChat(clean);
+    if (error) {
+      toast.error(error);
+      return;
+    }
     setText("");
+  }
+
+  /** میزبان: انتخاب فایل → بارگذاری → پیام فایل در گفتگو (ثبت در گالری مدیر) */
+  async function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // انتخاب دوباره‌ی همان فایل هم کار کند
+    if (!file || uploading) return;
+    setUploading(true);
+    try {
+      const uploaded = await room.uploadChatFile(file);
+      if (typeof uploaded === "string") {
+        toast.error(uploaded);
+        return;
+      }
+      const error = await room.sendChat("", uploaded);
+      if (error) {
+        toast.error(error);
+        return;
+      }
+      toast.success(`فایل «${file.name}» در گفتگو ارسال شد.`);
+    } finally {
+      setUploading(false);
+    }
   }
 
   return (
@@ -184,60 +316,126 @@ function ChatPanel({
           ) : null}
           {messages.map((m, i) => {
             const mine = m.name === myName && m.role === (room.me?.role ?? "student");
+            const host = m.role === "host";
             return (
               <div
                 key={`${m.ts}-${i}`}
                 className={cn(
                   "flex flex-col rounded-xl border px-3 py-2",
-                  m.role === "host"
-                    ? "border-teal-500/30 bg-teal-500/[0.06]"
+                  host
+                    ? "border-transparent bg-gradient-to-l from-teal-400 to-emerald-600 shadow-md shadow-teal-500/20"
                     : mine
                       ? "border-emerald-500/30 bg-emerald-500/[0.06]"
                       : "border-border bg-foreground/[0.03]"
                 )}
               >
-                <span className="flex items-center gap-1.5 text-[0.65rem] font-black text-muted-foreground">
-                  {m.role === "host" ? (
-                    <Radio className="size-3 text-teal-600 dark:text-teal-300" />
+                <span
+                  className={cn(
+                    "flex items-center gap-1.5 text-[0.65rem] font-black",
+                    host ? "text-teal-950/80" : "text-muted-foreground"
+                  )}
+                >
+                  {host ? (
+                    <Radio className="size-3 text-teal-950/70" />
                   ) : null}
                   {m.name}
+                  {host ? (
+                    <span className="rounded-full bg-teal-950/15 px-1.5 py-0.5 text-[0.55rem] font-black leading-none text-teal-950">
+                      مدیر جلسه
+                    </span>
+                  ) : null}
+                  {host && m.admin ? (
+                    <span className="rounded-full bg-teal-950/25 px-1.5 py-0.5 text-[0.55rem] font-black leading-none text-teal-950">
+                      admin
+                    </span>
+                  ) : null}
                   <span className="ms-auto font-semibold tabular-nums opacity-70">
                     {faTime(new Date(m.ts))}
                   </span>
                 </span>
-                <p className="mt-1 whitespace-pre-wrap break-words text-xs font-medium leading-6 text-foreground">
-                  {m.text}
-                </p>
+                {m.file ? <ChatFileCard file={m.file} onHost={host} /> : null}
+                {m.text ? (
+                  <p
+                    className={cn(
+                      "whitespace-pre-wrap break-words text-xs leading-6",
+                      m.file ? "mt-1" : "mt-1",
+                      host
+                        ? "font-bold text-teal-950"
+                        : "font-medium text-foreground"
+                    )}
+                  >
+                    {m.text}
+                  </p>
+                ) : null}
               </div>
             );
           })}
           <div ref={bottomRef} />
         </div>
       </ScrollArea>
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSend();
-        }}
-      >
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          maxLength={500}
-          placeholder="پیام خود را بنویسید..."
-          className="h-10 rounded-xl text-xs"
-        />
-        <Button
-          type="submit"
-          size="icon"
-          aria-label="ارسال پیام"
-          className="size-10 shrink-0 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-600 text-teal-950 shadow-lg shadow-teal-500/25"
-          disabled={!text.trim() || room.connStatus !== "connected"}
+
+      {lockedForMe ? (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[0.65rem] font-black text-amber-700 dark:text-amber-300"
         >
-          <Send className="size-4 -scale-x-100" />
-        </Button>
-      </form>
+          <Lock className="size-3.5 shrink-0" />
+          گفتگو توسط استاد قفل شده است — پیام‌ها را می‌توانید بخوانید.
+        </div>
+      ) : (
+        <form
+          className="flex items-center gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSend();
+          }}
+        >
+          {isHost ? (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                hidden
+                onChange={(e) => void handleFilePicked(e)}
+                accept=".png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.mp3,.wav,.m4a,.aac,.flac,.opus,.mp4,.webm,.ogv,.ogg,.mov,.m4v,.mkv,.zip,.rar,.7z"
+              />
+              <Button
+                type="button"
+                size="icon"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading || room.connStatus !== "connected"}
+                aria-label="ارسال فایل در گفتگو"
+                title="ارسال فایل در گفتگو (تصویر، سند، صوت، ویدئو…)"
+                className="size-10 shrink-0 rounded-xl"
+              >
+                {uploading ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Paperclip className="size-4" />
+                )}
+              </Button>
+            </>
+          ) : null}
+          <Input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={500}
+            placeholder={
+              isHost ? "پیام خود را بنویسید یا فایل بفرستید..." : "پیام خود را بنویسید..."
+            }
+            className="h-10 rounded-xl text-xs"
+          />
+          <Button
+            type="submit"
+            size="icon"
+            aria-label="ارسال پیام"
+            className="size-10 shrink-0 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-600 text-teal-950 shadow-lg shadow-teal-500/25"
+            disabled={!text.trim() || room.connStatus !== "connected"}
+          >
+            <Send className="size-4 -scale-x-100" />
+          </Button>
+        </form>
+      )}
     </div>
   );
 }
@@ -256,7 +454,7 @@ function PeoplePanel({ room }: { room: UseStreamRoom }) {
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.07] p-2.5">
           <p className="mb-2 flex items-center gap-1.5 text-[0.65rem] font-black text-amber-700 dark:text-amber-300">
             <UserCheck className="size-3.5" />
-            درخواست تصویر و گفتگو ({faDigits(room.mediaRequests.length)})
+            درخواست‌های اتصال ({faDigits(room.mediaRequests.length)})
           </p>
           <div className="flex flex-col gap-1.5">
             {room.mediaRequests.map((r) => (
@@ -264,8 +462,21 @@ function PeoplePanel({ room }: { room: UseStreamRoom }) {
                 key={r.userId}
                 className="flex items-center gap-2 rounded-lg border border-amber-500/20 bg-background/60 p-2"
               >
-                <span className="min-w-0 flex-1 truncate text-xs font-bold">
-                  {r.name}
+                <span
+                  className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  title={r.kind === "audio" ? "درخواست اتصال صدا" : "درخواست تصویر و گفتگو"}
+                >
+                  {r.kind === "audio" ? (
+                    <Mic className="size-3.5" />
+                  ) : (
+                    <Video className="size-3.5" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-bold">{r.name}</span>
+                  <span className="block text-[0.6rem] font-bold text-amber-700 dark:text-amber-300">
+                    {r.kind === "audio" ? "درخواست اتصال صدا" : "درخواست تصویر و گفتگو"}
+                  </span>
                 </span>
                 <Button
                   size="sm"
@@ -301,6 +512,11 @@ function PeoplePanel({ room }: { room: UseStreamRoom }) {
             <span className="ms-1.5 text-[0.6rem] font-bold text-teal-600 dark:text-teal-300">
               استاد
             </span>
+            {host.admin ? (
+              <span className="ms-1 rounded-full bg-teal-500/15 px-1.5 py-0.5 text-[0.55rem] font-black text-teal-700 dark:text-teal-300">
+                admin
+              </span>
+            ) : null}
           </span>
         </div>
       ) : null}
@@ -425,6 +641,10 @@ function getOrientation(): LockableOrientation | null {
  * محتوای مشترک پنل گفتگو/حاضران — تب‌ها + دکمه‌ی بستن (ضربدر).
  * در حالت عادی موبایل به‌صورت صفحه‌ی شناور پایین، در دسکتاپ ستون کناری
  * و در نمایش افقی موبایل کارت شناور داخل قاب چرخیده دیده می‌شود.
+ *
+ * هدر تب «گفتگو»: دکمه‌ی قفل/بازکردن گفتگو برای میزبان (مدیر جلسه) —
+ * با قفل، دانشجوها فقط پیام‌ها را می‌خوانند؛ میزبان همیشه می‌تواند
+ * پیام بفرستد. دانشجو در حالت قفل نشان قفل را می‌بیند.
  */
 function PanelBody({
   room,
@@ -439,6 +659,7 @@ function PanelBody({
   onTab: (tab: "chat" | "people") => void;
   onClose: () => void;
 }) {
+  const isHost = room.me?.role === "host";
   return (
     <>
       <div className="flex items-center gap-1 border-b border-border p-2">
@@ -455,6 +676,9 @@ function PanelBody({
         >
           <MessageSquare className="size-4" />
           گفتگو
+          {room.chatLocked ? (
+            <Lock className="size-3 text-amber-600 dark:text-amber-300" />
+          ) : null}
         </button>
         <button
           type="button"
@@ -470,6 +694,41 @@ function PanelBody({
           <Users className="size-4" />
           حاضران
         </button>
+        {tab === "chat" && isHost ? (
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => {
+              room.toggleChatLock();
+              toast.success(
+                room.chatLocked
+                  ? "گفتگو برای دانشجوها باز شد."
+                  : "گفتگو برای دانشجوها قفل شد — فقط شما می‌توانید پیام بفرستید."
+              );
+            }}
+            aria-label={
+              room.chatLocked ? "باز کردن گفتگو برای دانشجوها" : "قفل کردن گفتگو برای دانشجوها"
+            }
+            title={
+              room.chatLocked
+                ? "باز کردن گفتگو — دانشجوها دوباره می‌توانند چت کنند"
+                : "قفل کردن گفتگو — دانشجوها دیگر نمی‌توانند چت کنند"
+            }
+            aria-pressed={room.chatLocked}
+            className={cn(
+              "size-9 shrink-0 rounded-xl transition-colors",
+              room.chatLocked
+                ? "bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 dark:text-amber-300"
+                : "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.06]"
+            )}
+          >
+            {room.chatLocked ? (
+              <Lock className="size-4" />
+            ) : (
+              <LockOpen className="size-4" />
+            )}
+          </Button>
+        ) : null}
         <Button
           size="icon"
           variant="ghost"
@@ -640,12 +899,27 @@ function StudentLandscapeControls({ room }: { room: UseStreamRoom }) {
       <QualityPicker room={room} />
       {room.roomStatus !== "ended" ? (
         !room.granted && !room.publishing ? (
-          <LandscapeToolButton
-            icon={Video}
-            tone="primary"
-            title="درخواست تصویر و گفتگو"
-            onClick={room.requestMedia}
-          />
+          room.requestPending ? (
+            <span className="flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-2 text-[0.6rem] font-black text-amber-300">
+              <Loader2 className="size-3.5 animate-spin" />
+              درخواست ارسال شد — در انتظار پاسخ استاد
+            </span>
+          ) : (
+            <>
+              <LandscapeToolButton
+                icon={Hand}
+                tone="amber"
+                title="درخواست اجازه‌ی اتصال صدا"
+                onClick={() => room.requestMedia("audio")}
+              />
+              <LandscapeToolButton
+                icon={Video}
+                tone="primary"
+                title="درخواست تصویر و گفتگو"
+                onClick={() => room.requestMedia("av")}
+              />
+            </>
+          )
         ) : room.publishing ? (
           <LandscapeToolButton
             icon={Square}
@@ -657,7 +931,9 @@ function StudentLandscapeControls({ room }: { room: UseStreamRoom }) {
         ) : (
           <span className="flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[0.6rem] font-black text-emerald-300">
             <UserCheck className="size-3.5" />
-            اجازه‌ی شما تایید شد
+            {room.requestedKind === "audio"
+              ? "اجازه‌ی صدا تایید شد"
+              : "اجازه‌ی شما تایید شد"}
           </span>
         )
       ) : null}
@@ -1163,7 +1439,9 @@ function VideoStage({
           {!isHost && room.granted && !room.publishing ? (
             <span className="flex items-center gap-1.5 whitespace-nowrap px-2 text-[0.65rem] font-black text-emerald-300">
               <Check className="size-3.5" />
-              اجازه‌ی شما تایید شد — تصویر و گفتگوی شما پخش می‌شود
+              {room.requestedKind === "audio"
+                ? "اجازه‌ی صدا تایید شد — صدای شما پخش می‌شود"
+                : "اجازه‌ی شما تایید شد — تصویر و گفتگوی شما پخش می‌شود"}
             </span>
           ) : null}
         </div>
@@ -1256,17 +1534,56 @@ export function StreamRoom({ session }: { session: StreamSession }) {
   const [landscapeOn, setLandscapeOn] = React.useState(true);
   const [autoStartTried, setAutoStartTried] = React.useState(false);
 
-  // دانشجو: با دریافت اجازه، دوربین/میکروفون خودش وصل می‌شود
+  // دانشجو: با دریافت اجازه، دوربین/میکروفون خودش وصل می‌شود — با همان
+  // حالتی که درخواست داده: «فقط صدا» (دست) یا «تصویر و گفتگو» (دوربین)
   React.useEffect(() => {
     if (isHost || !room.granted || room.publishing || autoStartTried) return;
     setAutoStartTried(true);
+    const kind = room.requestedKind === "audio" ? "audio" : "av";
     void room
-      .startBroadcast("av")
-      .then(() => toast.success("اجازه‌ی استاد دریافت شد — تصویر و صدای شما پخش می‌شود."))
+      .startBroadcast(kind)
+      .then(() =>
+        toast.success(
+          kind === "audio"
+            ? "اجازه‌ی استاد دریافت شد — صدای شما پخش می‌شود."
+            : "اجازه‌ی استاد دریافت شد — تصویر و صدای شما پخش می‌شود."
+        )
+      )
       .catch(() => {
-        toast.error("اتصال دوربین/میکروفون ناموفق بود؛ دسترسی مرورگر را بررسی کنید.");
+        toast.error("اتصال میکروفون/دوربین ناموفق بود؛ دسترسی مرورگر را بررسی کنید.");
       });
-  }, [isHost, room, room.granted, room.publishing, autoStartTried]);
+  }, [isHost, room, room.granted, room.publishing, room.requestedKind, autoStartTried]);
+
+  // دانشجو: پیام «زنده»‌ی استاد (مدیر جلسه) ⇒ پنل گفتگو خودکار باز می‌شود
+  // تا پیام دیده شود (حتی اگر دانشجو پنل را بسته باشد). فقط پیام‌های
+  // بلادرنگ میزبانی که «پس از ورود دانشجو» فرستاده شده‌اند پنل را باز
+  // می‌کنند — پیام دانشجویان دیگر و تاریخچه‌ی ورود هیچ‌وقت پنل را باز نمی‌کند.
+  const lastLiveHostTsRef = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (isHost || room.liveHostMsgTs === null) return;
+    if (room.liveHostMsgTs !== lastLiveHostTsRef.current) {
+      lastLiveHostTsRef.current = room.liveHostMsgTs;
+      setSidePanel("chat");
+    }
+  }, [room.liveHostMsgTs, isHost]);
+
+  // استاد: درخواست تازه‌ی اتصال دانشجو (صدا/تصویر) — اعلان فوری
+  const lastRequestCountRef = React.useRef(0);
+  React.useEffect(() => {
+    const n = room.mediaRequests.length;
+    if (isHost && n > lastRequestCountRef.current) {
+      const latest = room.mediaRequests[n - 1];
+      if (latest) {
+        toast(`${latest.name}`, {
+          description:
+            latest.kind === "audio"
+              ? "درخواست اجازه‌ی اتصال صدا — از تب «حاضران» پاسخ دهید"
+              : "درخواست تصویر و گفتگو — از تب «حاضران» پاسخ دهید",
+        });
+      }
+    }
+    lastRequestCountRef.current = n;
+  }, [room.mediaRequests, isHost]);
 
   /* — اخراج — */
   if (room.kicked) {
@@ -1598,17 +1915,37 @@ export function StreamRoom({ session }: { session: StreamSession }) {
               <QualityPicker room={room} />
               {room.roomStatus !== "ended" ? (
                 !room.granted && !room.publishing ? (
-                  <Button
-                    onClick={room.requestMedia}
-                    aria-label="درخواست تصویر و گفتگو"
-                    title="درخواست تصویر و گفتگو"
-                    className="size-11 shrink-0 rounded-xl p-0 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-black"
-                  >
-                    <Video className="size-5 sm:size-4" />
-                    <span className="hidden sm:inline">
-                      درخواست تصویر و گفتگو
+                  room.requestPending ? (
+                    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[0.65rem] font-black text-amber-700 dark:text-amber-300">
+                      <Loader2 className="size-3.5 animate-spin" />
+                      درخواست ارسال شد — در انتظار پاسخ استاد
                     </span>
-                  </Button>
+                  ) : (
+                    <>
+                      <Button
+                        onClick={() => room.requestMedia("audio")}
+                        aria-label="درخواست اجازه‌ی اتصال صدا"
+                        title="درخواست اجازه‌ی اتصال صدا"
+                        className="size-11 shrink-0 rounded-xl bg-gradient-to-l from-amber-400 to-amber-600 p-0 text-amber-950 shadow-lg shadow-amber-500/25 hover:from-amber-400 hover:to-amber-600 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-black"
+                      >
+                        <Hand className="size-5 sm:size-4" />
+                        <span className="hidden sm:inline">
+                          درخواست اجازه‌ی صدا
+                        </span>
+                      </Button>
+                      <Button
+                        onClick={() => room.requestMedia("av")}
+                        aria-label="درخواست تصویر و گفتگو"
+                        title="درخواست تصویر و گفتگو"
+                        className="size-11 shrink-0 rounded-xl p-0 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-black"
+                      >
+                        <Video className="size-5 sm:size-4" />
+                        <span className="hidden sm:inline">
+                          درخواست تصویر و گفتگو
+                        </span>
+                      </Button>
+                    </>
+                  )
                 ) : room.publishing ? (
                   <Button
                     variant="outline"
@@ -1625,7 +1962,9 @@ export function StreamRoom({ session }: { session: StreamSession }) {
                 ) : (
                   <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[0.65rem] font-black text-emerald-700 dark:text-emerald-300">
                     <UserCheck className="size-3.5" />
-                    اجازه‌ی شما تایید شد
+                    {room.requestedKind === "audio"
+                      ? "اجازه‌ی صدا تایید شد"
+                      : "اجازه‌ی شما تایید شد"}
                   </span>
                 )
               ) : null}

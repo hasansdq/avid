@@ -354,7 +354,9 @@ export function CertificatePdfSheet({
               color: C.slate,
             }}
           >
-            دوره‌ی آموزشی «{cert.courseTitle}» را در آکادمی {settings.siteName}
+            {cert.courseTitle
+              ? `دوره‌ی آموزشی «${cert.courseTitle}» را در آکادمی ${settings.siteName}`
+              : `برنامه‌ی آموزشی خود را در آکادمی ${settings.siteName}`}
             {cert.grade !== null &&
             cert.grade !== undefined &&
             cert.grade >= 50

@@ -115,7 +115,7 @@ export const MODULES: AdminModule[] = [
   {
     key: "certificates",
     label: "صدور گواهینامه",
-    description: "صدور گواهینامه‌ی دوره برای کاربران — آپلود فایل PDF یا تصویر و تخصیص به کاربر و دوره",
+    description: "صدور گواهینامه برای کاربران — بارگذاری فایل (PDF یا تصویر) یا ثبت لینک مستقیم آن و تخصیص به کاربر و (اختیاری) دوره",
     icon: Award,
     component: CertificatesModule,
   },
@@ -256,16 +256,23 @@ export interface NavCategory {
 
 export const NAV_CATEGORIES: NavCategory[] = [
   {
+    // مدیریت دوره‌ها — چرخه‌ی کامل دوره: خود دوره‌ها + پیش‌ثبت‌نام‌های همان دوره‌ها
+    key: "course-management",
+    label: "مدیریت دوره‌ها",
+    icon: GraduationCap,
+    items: ["courses", "enrollments"],
+  },
+  {
     key: "post-types",
     label: "پست تایپ‌ها",
     icon: FolderOpen,
-    items: ["courses", "videos", "exams", "samples", "certificates"],
+    items: ["videos", "exams", "samples", "certificates"],
   },
   {
     key: "users-signup",
-    label: "کاربران و ثبت‌نام",
+    label: "مدیریت کاربران",
     icon: BookUser,
-    items: ["users", "payments", "classes", "enrollments"],
+    items: ["users", "payments", "classes"],
   },
   {
     key: "connections",

@@ -12,9 +12,9 @@ import { normalizeZarinpalBadgeUrl } from "@/lib/trust-seals";
  * ساختار فایل بکاپ (JSON):
  *  {
  *    format: "avid-backup",
- *    version: 3,
+ *    version: 4,
  *    exportedAt: "<ISO>",
- *    section: "courses" | "videos" | ... | "full"   (اختیاری — نسخه‌ی ۳)
+ *    section: "courses" | "videos" | ... | "full"   (اختیاری — نسخه‌ی ۳ به بعد)
  *    tables: { users: [...], courses: [...], ... }
  *  }
  *
@@ -29,13 +29,21 @@ import { normalizeZarinpalBadgeUrl } from "@/lib/trust-seals";
  *    کلاس‌های آنلاین (استریم) با دعوت‌ها و حضور شرکت‌کنندگان،
  *    واریزی‌های درآمد استادها (TeacherPayout — همراه شماره شبا روی رکورد
  *    کاربر استاد)، و تنظیمات نمایش صفحه‌ی اول (HomepageSection) و
- *    انیمیشن‌های هیرو (HeroAnimation).
+ *    انیمیشن‌های هیرو (HeroAnimation) — و از نسخه‌ی ۴، آمار روزانه‌ی
+ *    سایت (StatsDaily — بازدید/بازدیدکننده‌ی یکتا/ثبت‌نام/ورود؛ مبنای
+ *    نمودارهای ماژول «آمارها و نمودارها») و ردیف‌های شمارش یکتایی
+ *    بازدیدکننده‌ها (VisitVisitorDay) هم در بکاپ «کل سایت» می‌آیند تا
+ *    بازیابی کامل، تاریخچه‌ی نمودارها را از بین نبرد.
  *  • «بخش‌ها» (نسخه‌ی ۳): بکاپ/بازیابی می‌تواند فقط یک بخش باشد —
  *    دوره‌ها، ویدئوها، کاربران، نمونه‌سؤال‌ها، گواهی‌نامه‌ها، صفحات و
  *    ظاهر سایت، یا کل سایت. فایل‌های قدیمیِ بدون نشانگر بخش همچنان
  *    معتبرند (بخش = هرچه در فایل هست).
  *  • خارج از بکاپ (عمداً): حساب‌ها و نشست‌های مدیر (AdminUser/AdminSession)،
- *    نشست‌های کاربران (UserSession) و کدهای یک‌بارمصرف (OtpCode).
+ *    نشست‌های کاربران (UserSession) و کدهای یک‌بارمصرف (OtpCode) — و نیز
+ *    داده‌های گذرای عملیاتی: پنجره‌های محدودیت نرخ (RateLimitEntry)،
+ *    ثبت‌نام‌های نیمه‌کاره‌ی توکن‌دار (PendingRegistration — با تکمیل یا
+ *    انقضا حذف می‌شوند) و ضربان‌های حضور آنلاین (PresencePulse — ردیف‌های
+ *    قدیمی‌تر از ۴۸ ساعت هرس می‌شوند).
  *    نتیجه: مدیرِ در حال بازیابی از پنل خارج نمی‌شود و رمز عبور مدیر
  *    به فایل بکاپ راه پیدا نمی‌کند.
  *  • فایل‌های آپلودی (تصویر/ویدئو/فونت) در ZIP بکاپ کامل قرار می‌گیرند —
@@ -58,7 +66,7 @@ import { normalizeZarinpalBadgeUrl } from "@/lib/trust-seals";
  */
 
 export const BACKUP_FORMAT = "avid-backup";
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 /** کلیدهای prisma-ی جدول‌های بکاپ */
 export type BackupTableKey =
@@ -102,7 +110,9 @@ export type BackupTableKey =
   | "chatWelcomeLog"
   | "uploadedFile"
   | "homepageSection"
-  | "heroAnimation";
+  | "heroAnimation"
+  | "statsDaily"
+  | "visitVisitorDay";
 
 interface TableSpec {
   key: BackupTableKey;
@@ -180,14 +190,22 @@ const CREATE_ORDER: TableSpec[] = [
   // نمایش/مخفی‌سازی سکشن‌های صفحه‌ی اول و انیمیشن‌های هیرو — بدون والد
   { key: "homepageSection", label: "نمایش سکشن‌های صفحه‌ی اول" },
   { key: "heroAnimation", label: "انیمیشن‌های هیرو" },
+  // آمار روزانه‌ی سایت (بازدید/بازدیدکننده‌ی یکتا/ثبت‌نام/ورود) و ردیف‌های
+  // شمارش یکتایی بازدیدکننده‌ها — مبنای نمودارهای ماژول «آمارها و نمودارها».
+  // بدون والد و بدون فرزند؛ فقط در بکاپ «کل سایت» می‌آیند (بین چند بخش
+  // مشترک نیستند ولی بخش محتوایی مشخصی هم نیستند). بدون این دو جدول،
+  // بازیابی کامل، تاریخچه‌ی آمار نمودارها را از دست می‌داد.
+  { key: "statsDaily", label: "آمار روزانه‌ی سایت" },
+  { key: "visitVisitorDay", label: "بازدیدکننده‌های یکتای روزانه" },
 ];
 
-/** کلید اصلی هر جدول — id؛ SiteText/HomepageSection/HeroAnimation با key و ChatWelcomeLog با ip */
+/** کلید اصلی هر جدول — id؛ SiteText/HomepageSection/HeroAnimation با key، ChatWelcomeLog با ip، StatsDaily با day */
 const PRIMARY_KEYS: Record<BackupTableKey, string> = {
   siteText: "key",
   homepageSection: "key",
   heroAnimation: "key",
   chatWelcomeLog: "ip",
+  statsDaily: "day",
 } as Record<BackupTableKey, string>;
 function primaryKeyOf(key: BackupTableKey): string {
   return PRIMARY_KEYS[key] ?? "id";
@@ -331,6 +349,12 @@ const RELATIONS: RelationEdge[] = [
   { parent: "enrollment", child: "attendanceRecord", field: "enrollmentId", action: "cascade", nullable: false },
   { parent: "course", child: "exam", field: "courseId", action: "cascade", nullable: true },
   { parent: "classRoom", child: "exam", field: "classId", action: "setnull", nullable: true },
+  // سازنده‌ی استاد آزمون — Exam.creatorId → User (SetNull): بدون این یال،
+  // بازیابی آزمون‌هایی با سازنده‌ی ناموجود (مثلاً بکاپ دوره‌ها از سایت
+  // دیگر) به‌جای پیام راهنما با خطای خام کلید خارجی شکست می‌خورد و
+  // جایگزینی کاربران هم «قطع پیوند سازنده‌ی آزمون‌ها» را بی‌هشدار رد
+  // می‌کرد.
+  { parent: "user", child: "exam", field: "creatorId", action: "setnull", nullable: true },
   { parent: "exam", child: "examQuestion", field: "examId", action: "cascade", nullable: false },
   { parent: "exam", child: "examAttempt", field: "examId", action: "cascade", nullable: false },
   { parent: "user", child: "examAttempt", field: "userId", action: "cascade", nullable: false },
@@ -966,7 +990,9 @@ export async function importBackup(
   // cssText فونت‌ها معادلِ امنِ خودشان ساخته می‌شوند.
   sanitizeRestoredRows(effective);
 
-  // ۱) کلیدهای خارجیِ فایل — خطای قطعی، بدون امکان دور زدن (۴۰۰)
+  // ۱) سیاست کلیدهای خارجی فایل — یتیم‌های درون‌فایلی حذف و گزارش
+  //    می‌شوند؛ ارجاع به والدِ بیرون از فایلِ ناموجود، خطای قطعی است
+  //    (بدون امکان دور زدن — ۴۰۰)
   const risks = computeCascadeRisks(restoreSet);
   await checkForeignKeys(effective, restoreSet, risks.deleted);
 

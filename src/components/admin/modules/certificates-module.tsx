@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   ImageIcon,
+  Link2,
   Loader2,
   Pencil,
   Plus,
@@ -55,10 +56,12 @@ import { cn } from "@/lib/utils";
 interface CertRow {
   id: string;
   code: string;
+  /** دوره‌ی مرتبط — null یعنی گواهینامه‌ی مستقل (بدون دوره) */
+  courseId: string | null;
   courseTitle: string;
   grade: number | null;
   note: string;
-  /** فایل آپلودشده (PDF یا تصویر) — خالی یعنی بدون فایل */
+  /** فایل آپلودشده یا لینک خارجی (PDF یا تصویر) — خالی یعنی بدون فایل */
   fileUrl: string;
   issuedAt: string;
   user: { firstName: string; lastName: string; phone: string };
@@ -84,6 +87,9 @@ interface CourseOption {
 }
 
 /* ————————————————— ابزارهای کمکی ————————————————— */
+
+/** قالب کد رهگیری دستی — باید با اعتبارسنجی سرور (api-helpers) یکی باشد */
+const MANUAL_CODE_RE = /^[A-Za-z0-9-]{3,40}$/;
 
 /** نوع فایل گواهینامه از روی آدرس — pdf | image | none */
 function fileKindOf(url: string | null | undefined): "pdf" | "image" | "none" {
@@ -136,7 +142,7 @@ export function CertificatesModule() {
     <div className="space-y-6">
       <ModuleHeader
         title="صدور گواهینامه"
-        description="صدور گواهینامه‌ی دوره برای کاربران — آپلود فایل گواهینامه (PDF یا تصویر) و تخصیص آن به کاربر و دوره‌ای که در آن شرکت کرده است؛ گواهینامه در پنل کاربر قابل مشاهده و دانلود است."
+        description="صدور گواهینامه برای کاربران — بارگذاری فایل گواهینامه (PDF یا تصویر) یا ثبت لینک مستقیم آن و تخصیص به کاربر و (اختیاری) دوره‌ای که در آن شرکت کرده است؛ گواهینامه در پنل کاربر قابل مشاهده و دانلود است."
       >
         <Button
           type="button"
@@ -294,7 +300,7 @@ export function CertificatesModule() {
                           </Button>
                           <ConfirmDelete
                             title="حذف گواهینامه"
-                            description={`گواهینامه‌ی «${c.courseTitle}» برای ${fullName(c.user)} حذف شود؟ فایل آپلودشده هم پاک می‌شود و کاربر دیگر آن را در پنل خود نمی‌بیند.`}
+                            description={`گواهینامه‌ی ${c.courseTitle ? `دوره‌ی «${c.courseTitle}»` : "بدون دوره"} برای ${fullName(c.user)} حذف شود؟ فایل آپلودشده هم پاک می‌شود و کاربر دیگر آن را در پنل خود نمی‌بیند.`}
                             onConfirm={async () => {
                               await apiFetch(
                                 `/api/admin/certificates/${c.id}`,
@@ -499,9 +505,10 @@ function UserPicker({
 /* ————————————————— فیلد آپلود فایل گواهینامه ————————————————— */
 
 /**
- * CertificateFileField — آپلود فایل گواهینامه (PDF یا تصویر ≤۱۰MB).
- * فایل به /api/admin/upload (kind=certificate) می‌رود و آدرس نسبی
- * برگشتی نگه داشته می‌شود؛ تصویر پیش‌نمایش زنده دارد.
+ * CertificateFileField — انتخاب فایل گواهینامه (PDF یا تصویر ≤۱۰MB).
+ * دو راه: بارگذاری فایل از طریق /api/admin/upload (kind=certificate)
+ * یا واردکردن لینک مستقیم فایل (https://… یا مسیر نسبی /…).
+ * آدرس برگشتی نگه داشته می‌شود؛ تصویر پیش‌نمایش زنده دارد.
  */
 function CertificateFileField({
   value,
@@ -517,9 +524,44 @@ function CertificateFileField({
   const [uploading, setUploading] = useState(false);
   const [fileName, setFileName] = useState("");
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkError, setLinkError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const kind = fileKindOf(value);
+
+  /** نام نمایشی فایل از روی آخرین بخش آدرس لینک */
+  function displayNameOf(url: string): string {
+    const seg = url.split("?")[0].split("/").filter(Boolean).pop() ?? "";
+    try {
+      return decodeURIComponent(seg);
+    } catch {
+      return seg;
+    }
+  }
+
+  /** ثبت لینک مستقیم فایل گواهینامه به‌جای بارگذاری */
+  function applyLink() {
+    const v = linkUrl.trim();
+    if (!v) {
+      setLinkError("لینک فایل گواهینامه را وارد کنید.");
+      return;
+    }
+    if (v.length > 1000 || /\s/.test(v)) {
+      setLinkError("لینک واردشده معتبر نیست؛ لینک نباید فاصله داشته باشد.");
+      return;
+    }
+    if (!(/^https?:\/\//i.test(v) || (v.startsWith("/") && !v.startsWith("//")))) {
+      setLinkError("لینک باید با https://، http:// یا مسیر نسبی (‏/…) شروع شود.");
+      return;
+    }
+    setLinkError(null);
+    onChange(v);
+    setFileName(displayNameOf(v) || "فایل گواهینامه (لینک)");
+    setPreviewFailed(false);
+    setLinkUrl("");
+    toast.success("لینک فایل گواهینامه ثبت شد");
+  }
 
   async function handleUpload(file: File | undefined) {
     if (!file || uploading) return;
@@ -664,10 +706,60 @@ function CertificateFileField({
               <span className="text-[0.65rem] text-muted-foreground">
                 PDF یا تصویر (PNG، JPG، WebP) — حداکثر ۱۰ مگابایت
               </span>
+              <span className="text-[0.65rem] font-bold text-muted-foreground">
+                یا از کادر «لینک فایل» زیر، آدرس مستقیم فایل را وارد کنید
+              </span>
             </>
           )}
         </button>
       )}
+
+      {/* — ثبت لینک مستقیم فایل به‌جای بارگذاری — */}
+      <div className="space-y-1.5">
+        <Label
+          htmlFor="cert-file-link"
+          className="text-[0.7rem] font-bold text-muted-foreground"
+        >
+          لینک فایل گواهینامه
+        </Label>
+        <div className="flex gap-2">
+          <Input
+            id="cert-file-link"
+            dir="ltr"
+            value={linkUrl}
+            onChange={(e) => {
+              setLinkUrl(e.target.value);
+              if (linkError) setLinkError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyLink();
+              }
+            }}
+            placeholder="https://example.com/certificate.pdf"
+            autoComplete="off"
+            className="h-10 rounded-xl text-xs"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={applyLink}
+            className="h-10 shrink-0 rounded-xl px-3 text-xs font-bold"
+          >
+            <Link2 className="size-3.5" />
+            ثبت لینک
+          </Button>
+        </div>
+        {linkError ? (
+          <p className="text-[0.65rem] font-bold text-destructive">{linkError}</p>
+        ) : (
+          <p className="text-[0.65rem] leading-5 text-muted-foreground">
+            آدرس مستقیم فایل PDF یا تصویر (https://… یا /uploads/…) — با ثبت
+            لینک، نیازی به بارگذاری فایل نیست.
+          </p>
+        )}
+      </div>
 
       <input
         ref={fileInputRef}
@@ -696,8 +788,9 @@ function CertificateFileField({
 /**
  * IssueDialog — صدور گواهینامه‌ی جدید:
  *  ۱. انتخاب کاربر (جست‌وجویی)
- *  ۲. انتخاب دوره از بین دوره‌هایی که کاربر در آن‌ها ثبت‌نام کرده
- *  ۳. آپلود فایل گواهینامه (PDF یا تصویر) — الزامی
+ *  ۲. انتخاب دوره از بین دوره‌هایی که کاربر در آن‌ها ثبت‌نام کرده (اختیاری —
+ *     «بدون دوره» برای گواهینامه‌ی مستقل مثل کارگاه/رویداد)
+ *  ۳. فایل گواهینامه (PDF یا تصویر) — بارگذاری یا لینک مستقیم (الزامی)
  *  ۴. معدل (۰ تا ۱۰۰، اختیاری؛ با معدل ثبت‌شده‌ی دوره (مقیاس ۲۰) × ۵ پیش‌پر می‌شود) و توضیح
  */
 function IssueDialog({
@@ -717,6 +810,8 @@ function IssueDialog({
   const [fileUrl, setFileUrl] = useState("");
   const [grade, setGrade] = useState("");
   const [note, setNote] = useState("");
+  /** کد رهگیری دستی (اختیاری) — خالی = ساخت خودکار AVD-XXXXXXXX */
+  const [code, setCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   /** دوره‌های شرکت‌شده‌ی کاربر انتخاب‌شده */
@@ -731,6 +826,7 @@ function IssueDialog({
     setFileUrl("");
     setGrade("");
     setNote("");
+    setCode("");
     setCourses(null);
   }, [open]);
 
@@ -807,8 +903,14 @@ function IssueDialog({
    * × ۵ تبدیل می‌شود (مثلاً ۱۷٫۵ از ۲۰ ← ۸۷٫۵ از ۱۰۰).
    */
   function pickCourse(value: string) {
-    setCourseId(value);
-    const option = courses?.find((c) => c.courseId === value);
+    // «none» یعنی بدون دوره — گواهینامه‌ی مستقل
+    const cid = value === "none" ? "" : value;
+    setCourseId(cid);
+    if (!cid) {
+      setGrade("");
+      return;
+    }
+    const option = courses?.find((c) => c.courseId === cid);
     setGrade(
       option && option.grade !== null && option.grade !== undefined
         ? String(Math.round(option.grade * 5 * 100) / 100)
@@ -817,7 +919,14 @@ function IssueDialog({
   }
 
   async function submit() {
-    if (!user || !courseId || !fileUrl || submitting) return;
+    if (!user || !fileUrl || submitting) return;
+    const manualCode = code.trim();
+    if (manualCode && !MANUAL_CODE_RE.test(manualCode)) {
+      toast.error(
+        "کد رهگیری باید ۳ تا ۴۰ نویسه از حروف انگلیسی، رقم و خط تیره باشد (مثلاً AVD-3F9A2B1C)."
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const cert = await apiFetch<{ code: string }>(
@@ -826,10 +935,13 @@ function IssueDialog({
           method: "POST",
           body: JSON.stringify({
             userId: user.id,
+            // دوره اختیاری است — خالی یعنی گواهینامه‌ی مستقل
             courseId,
             fileUrl,
             grade: grade.trim() === "" ? null : grade.trim(),
             note: note.trim(),
+            // کد دستی — خالی یعنی ساخت خودکار در سرور
+            code: manualCode,
           }),
         }
       );
@@ -845,7 +957,7 @@ function IssueDialog({
     }
   }
 
-  const canSubmit = Boolean(user && courseId && fileUrl) && !submitting;
+  const canSubmit = Boolean(user && fileUrl) && !submitting;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -861,8 +973,9 @@ function IssueDialog({
             صدور گواهینامه‌ی جدید
           </DialogTitle>
           <DialogDescription className="text-xs leading-6">
-            فایل گواهینامه (PDF یا تصویر) را بارگذاری کنید و به کاربر و
-            دوره‌ای که در آن شرکت کرده تخصیص دهید.
+            فایل گواهینامه را بارگذاری کنید یا لینک مستقیم آن را وارد کنید
+            و به کاربر (و در صورت تمایل، دوره‌ای که در آن شرکت کرده)
+            تخصیص دهید.
           </DialogDescription>
         </DialogHeader>
 
@@ -875,11 +988,9 @@ function IssueDialog({
             <UserPicker value={user} onChange={(u) => { setUser(u); setCourseId(""); }} />
           </div>
 
-          {/* — ۲. دوره — */}
+          {/* — ۲. دوره (اختیاری) — */}
           <div className="space-y-2">
-            <Label htmlFor="cert-course">
-              دوره<span className="text-destructive"> *</span>
-            </Label>
+            <Label htmlFor="cert-course">دوره (اختیاری)</Label>
             {!user ? (
               <p className="flex h-11 items-center justify-center rounded-xl border border-dashed border-border text-xs text-muted-foreground">
                 ابتدا کاربر را انتخاب کنید…
@@ -888,13 +999,16 @@ function IssueDialog({
               <div className="flex h-11 items-center justify-center rounded-xl border border-border bg-foreground/[0.02]">
                 <Loader2 className="size-4 animate-spin text-muted-foreground" />
               </div>
-            ) : courses && courses.length > 0 ? (
-              <Select value={courseId} onValueChange={pickCourse}>
+            ) : (
+              <Select value={courseId || "none"} onValueChange={pickCourse}>
                 <SelectTrigger id="cert-course" className="h-11 w-full rounded-xl">
                   <SelectValue placeholder="دوره‌ای که این کاربر در آن شرکت کرده…" />
                 </SelectTrigger>
                 <SelectContent dir="rtl" className="max-h-64">
-                  {courses.map((c) => (
+                  <SelectItem value="none" className="py-2">
+                    بدون دوره (گواهینامه‌ی مستقل)
+                  </SelectItem>
+                  {(courses ?? []).map((c) => (
                     <SelectItem
                       key={c.courseId}
                       value={c.courseId}
@@ -913,11 +1027,13 @@ function IssueDialog({
                   ))}
                 </SelectContent>
               </Select>
-            ) : (
-              <p className="flex h-11 items-center justify-center rounded-xl border border-dashed border-border text-xs leading-5 text-muted-foreground">
-                این کاربر در هیچ دوره‌ای ثبت‌نام نکرده است.
-              </p>
             )}
+            {user && courses && courses.length === 0 ? (
+              <p className="text-[0.65rem] leading-5 text-muted-foreground">
+                این کاربر در هیچ دوره‌ای ثبت‌نام نکرده است — می‌توانید گواهینامه را
+                بدون دوره صادر کنید.
+              </p>
+            ) : null}
             {selectedCourse ? (
               <p className="text-[0.65rem] leading-5 text-muted-foreground">
                 {selectedCourse.grade !== null &&
@@ -925,13 +1041,39 @@ function IssueDialog({
                   ? `معدل ثبت‌شده‌ی کاربر در این دوره: ${faDigits(selectedCourse.grade)} از ${faDigits(20)} — معادل ${faDigits(Math.round(selectedCourse.grade * 5 * 100) / 100)} از ${faDigits(100)} که در فیلد معدل پیش‌پر شده است.`
                   : "برای این کاربر در این دوره هنوز معدلی ثبت نشده است."}
               </p>
+            ) : user && courseId === "" ? (
+              <p className="text-[0.65rem] leading-5 text-muted-foreground">
+                گواهینامه‌ی بدون دوره (کارگاه، رویداد و…) — عنوان دوره در
+                گواهینامه خالی می‌ماند و در استعلام فقط با کد رهگیری پیگیری می‌شود.
+              </p>
             ) : null}
           </div>
 
           {/* — ۳. فایل گواهینامه — */}
           <CertificateFileField value={fileUrl} onChange={setFileUrl} />
 
-          {/* — ۴. معدل و توضیح — */}
+          {/* — ۴. کد رهگیری (اختیاری) — */}
+          <div className="space-y-2">
+            <Label htmlFor="cert-code">
+              کد رهگیری (اختیاری — خالی = ساخت خودکار)
+            </Label>
+            <Input
+              id="cert-code"
+              dir="ltr"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="مثلاً AVD-1404-SPRING"
+              className="h-11 rounded-xl text-center font-bold tracking-wider"
+              maxLength={40}
+              autoComplete="off"
+            />
+            <p className="text-[0.65rem] leading-5 text-muted-foreground">
+              حروف انگلیسی، رقم و خط تیره (۳ تا ۴۰ نویسه، یکتا). خالی بگذارید
+              تا کد رهگیری به‌صورت خودکار ساخته شود.
+            </p>
+          </div>
+
+          {/* — ۵. معدل و توضیح — */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="cert-grade">معدل (اختیاری، از ۱۰۰)</Label>
@@ -1006,6 +1148,16 @@ function EditDialog({
   const [fileUrl, setFileUrl] = useState("");
   const [grade, setGrade] = useState("");
   const [note, setNote] = useState("");
+  /** کد رهگیری — قابل ویرایش دستی */
+  const [code, setCode] = useState("");
+  /** دوره‌ی گواهینامه — رشته‌ی خالی یعنی «بدون دوره» */
+  const [courseId, setCourseId] = useState("");
+  /** دوره‌ی اصلی هنگام باز شدن — برای تشخیص تغییر دوره */
+  const [originalCourseId, setOriginalCourseId] = useState("");
+  /** فهرست همه‌ی دوره‌ها برای انتخابگر ویرایش */
+  const [courses, setCourses] = useState<{ id: string; title: string }[] | null>(
+    null
+  );
   const [submitting, setSubmitting] = useState(false);
 
   /** فایل اصلی هنگام باز شدن — برای تشخیص جایگزینی فایل */
@@ -1021,10 +1173,32 @@ function EditDialog({
         : ""
     );
     setNote(cert.note ?? "");
+    setCode(cert.code);
+    setCourseId(cert.courseId ?? "");
+    setOriginalCourseId(cert.courseId ?? "");
+    setCourses(null);
+    // فهرست دوره‌ها برای انتخابگر (دوره‌ی گواهینامه قابل تغییر است)
+    void (async () => {
+      try {
+        const res = await apiFetch<{ id: string; title: string }[]>(
+          "/api/admin/courses"
+        );
+        setCourses(Array.isArray(res) ? res : []);
+      } catch {
+        setCourses([]);
+      }
+    })();
   }, [cert]);
 
   async function submit() {
     if (!cert || submitting) return;
+    const manualCode = code.trim();
+    if (!MANUAL_CODE_RE.test(manualCode)) {
+      toast.error(
+        "کد رهگیری باید ۳ تا ۴۰ نویسه از حروف انگلیسی، رقم و خط تیره باشد (مثلاً AVD-3F9A2B1C)."
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       await apiFetch(`/api/admin/certificates/${cert.id}`, {
@@ -1032,10 +1206,18 @@ function EditDialog({
         body: JSON.stringify({
           grade: grade.trim() === "" ? null : grade.trim(),
           note: note.trim(),
+          // کد رهگیری فقط هنگام تغییر ارسال می‌شود
+          ...(manualCode !== cert.code ? { code: manualCode } : {}),
+          // دوره فقط هنگام تغییر ارسال می‌شود — خالی یعنی «بدون دوره»
+          ...(courseId !== originalCourseId ? { courseId } : {}),
           ...(fileUrl !== originalFile ? { fileUrl } : {}),
         }),
       });
-      toast.success("گواهینامه به‌روزرسانی شد.");
+      toast.success(
+        manualCode !== cert.code
+          ? `گواهینامه به‌روزرسانی شد؛ کد رهگیری جدید: ${manualCode}`
+          : "گواهینامه به‌روزرسانی شد."
+      );
       await onSaved();
       onClose();
     } catch (error) {
@@ -1059,7 +1241,8 @@ function EditDialog({
             ویرایش گواهینامه
           </DialogTitle>
           <DialogDescription className="text-xs leading-6">
-            کاربر و دوره ثابت است؛ فایل گواهینامه، معدل و توضیح قابل تغییرند.
+            دوره، کد رهگیری، فایل گواهینامه (بارگذاری یا لینک)، معدل و توضیح
+            قابل تغییرند؛ کاربر ثابت است.
           </DialogDescription>
         </DialogHeader>
 
@@ -1080,23 +1263,6 @@ function EditDialog({
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-muted-foreground">دوره:</span>
-                <span className="font-black text-foreground">
-                  {cert.courseTitle}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-muted-foreground">
-                  کد رهگیری:
-                </span>
-                <span
-                  dir="ltr"
-                  className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[0.65rem] font-black tracking-wide text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300"
-                >
-                  {cert.code}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-muted-foreground">
                   تاریخ صدور:
                 </span>
@@ -1107,6 +1273,61 @@ function EditDialog({
             </div>
 
             <div className="space-y-4">
+              {/* — دوره (اختیاری، قابل تغییر) — */}
+              <div className="space-y-2">
+                <Label htmlFor="edit-cert-course">دوره (اختیاری)</Label>
+                {courses === null ? (
+                  <div className="flex h-11 items-center justify-center rounded-xl border border-border bg-foreground/[0.02]">
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                  </div>
+                ) : (
+                  <Select
+                    value={courseId || "none"}
+                    onValueChange={(v) => setCourseId(v === "none" ? "" : v)}
+                  >
+                    <SelectTrigger
+                      id="edit-cert-course"
+                      className="h-11 w-full rounded-xl"
+                    >
+                      <SelectValue placeholder="بدون دوره" />
+                    </SelectTrigger>
+                    <SelectContent dir="rtl" className="max-h-64">
+                      <SelectItem value="none" className="py-2">
+                        بدون دوره (گواهینامه‌ی مستقل)
+                      </SelectItem>
+                      {courses.map((c) => (
+                        <SelectItem key={c.id} value={c.id} className="py-2">
+                          <span className="max-w-72 truncate">{c.title}</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <p className="text-[0.65rem] leading-5 text-muted-foreground">
+                  دوره‌ی مرتبط با گواهینامه — با انتخاب «بدون دوره»، گواهینامه
+                  مستقل می‌شود؛ تخصیص دوره‌ی جدید فقط برای دوره‌هایی که کاربر در
+                  آن‌ها ثبت‌نام کرده مجاز است.
+                </p>
+              </div>
+
+              {/* — کد رهگیری (قابل ویرایش دستی) — */}
+              <div className="space-y-2">
+                <Label htmlFor="edit-cert-code">کد رهگیری</Label>
+                <Input
+                  id="edit-cert-code"
+                  dir="ltr"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="h-11 rounded-xl text-center font-bold tracking-wider"
+                  maxLength={40}
+                  autoComplete="off"
+                />
+                <p className="text-[0.65rem] leading-5 text-muted-foreground">
+                  حروف انگلیسی، رقم و خط تیره (۳ تا ۴۰ نویسه) — باید یکتا باشد؛
+                  کاربر با همین کد گواهینامه‌اش را پیگیری می‌کند.
+                </p>
+              </div>
+
               {/* — فایل — */}
               <CertificateFileField
                 value={fileUrl}

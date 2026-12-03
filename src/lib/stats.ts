@@ -212,7 +212,8 @@ export interface StatsChartsData {
     totalUsers: number;
     todayRevenue: number; // درآمد امروز (تومان)
     totalRevenue: number; // مجموع درآمد از ابتدا (تومان)
-    paidInstallments: number; // شمار کل اقساط پرداخت‌شده
+    paidInstallments: number; // شمار کل اقساط پرداخت‌شده (تسویه‌شده)
+    paidCashPayments: number; // شمار پرداخت‌های نقدیِ تاییدشده (بدون اقساط)
   };
 }
 
@@ -227,18 +228,40 @@ export async function buildStatsCharts(): Promise<StatsChartsData> {
   });
   const byDay = new Map(rows.map((r) => [r.day, r]));
 
-  // — درآمد روزانه: اقساط پرداخت‌شده (تسویه‌ی دستی مدیر + پرداخت آنلاین
-  // درگاه) به تفکیک روزِ تهرانِ تاریخ پرداخت —
+  // — درآمد روزانه — فقط «پرداخت واقعی و تاییدشده» شمرده می‌شود:
+  //    ۱) اقساط پرداخت‌شده (تسویه‌ی دستی مدیر + پرداخت آنلاین درگاه)
+  //    ۲) پرداخت‌های نقدیِ یک‌جای تاییدشده (پرداخت آنلاین کامل یا ثبت دستی مدیر)
+  //    پیش‌ثبت‌نام‌های «در انتظار پرداخت» (pending) به هیچ عنوان جزو
+  //    درآمد/پرداخت حساب نمی‌شوند. به تفکیک روزِ تهرانِ تاریخ پرداخت —
   const revenueWindowStart = dayStartInUtc(days[0]);
-  const paidInstallments = await db.installment.findMany({
-    where: { status: "paid", paidAt: { gte: revenueWindowStart } },
-    select: { paidAt: true, amount: true },
-  });
+  const [paidInstallments, paidCashEnrollments] = await Promise.all([
+    db.installment.findMany({
+      where: { status: "paid", paidAt: { gte: revenueWindowStart } },
+      select: { paidAt: true, amount: true },
+    }),
+    // پرداخت نقدی تاییدشده = ثبت‌نام غیراقساطی با paymentStatus=paid
+    // (پرداخت آنلاین کامل یا تایید دستی مدیر) — اقساطی‌ها از طریق ردیف‌های
+    // Installment شمرده می‌شوند تا هیچ مبلغی دوبار حساب نشود.
+    db.enrollment.findMany({
+      where: {
+        paymentStatus: "paid",
+        paymentMethod: { not: "installment" },
+        paymentAmount: { not: null },
+        paidAt: { gte: revenueWindowStart },
+      },
+      select: { paidAt: true, paymentAmount: true },
+    }),
+  ]);
   const revenueByDay = new Map<string, number>();
   for (const inst of paidInstallments) {
     if (!inst.paidAt) continue;
     const key = dayKey(inst.paidAt);
     revenueByDay.set(key, (revenueByDay.get(key) ?? 0) + inst.amount);
+  }
+  for (const cash of paidCashEnrollments) {
+    if (!cash.paidAt) continue;
+    const key = dayKey(cash.paidAt);
+    revenueByDay.set(key, (revenueByDay.get(key) ?? 0) + (cash.paymentAmount ?? 0));
   }
 
   const daySeries = days.map((d) => {
@@ -300,12 +323,24 @@ export async function buildStatsCharts(): Promise<StatsChartsData> {
   const totalUsers = await db.user.count();
   const today = byDay.get(day);
 
-  // — جمع‌های پرداخت (کل اقساط پرداخت‌شده از ابتدا) —
-  const paidAgg = await db.installment.aggregate({
-    where: { status: "paid" },
-    _count: { _all: true },
-    _sum: { amount: true },
-  });
+  // — جمع‌های پرداخت (از ابتدا؛ فقط پرداخت‌های تاییدشده — pending حساب نمی‌شود) —
+  const [paidAgg, cashAgg] = await Promise.all([
+    db.installment.aggregate({
+      where: { status: "paid" },
+      _count: { _all: true },
+      _sum: { amount: true },
+    }),
+    db.enrollment.aggregate({
+      where: {
+        paymentStatus: "paid",
+        paymentMethod: { not: "installment" },
+        paymentAmount: { not: null },
+      },
+      _count: { _all: true },
+      _sum: { paymentAmount: true },
+    }),
+  ]);
+  const totalRevenue = (paidAgg._sum.amount ?? 0) + (cashAgg._sum.paymentAmount ?? 0);
 
   // هرس گاه‌به‌گاه (احتمالی، بدون انتظار)
   if (Math.random() < 0.1) void prunePresencePulses();
@@ -323,8 +358,9 @@ export async function buildStatsCharts(): Promise<StatsChartsData> {
       totalVisits: agg._sum.visits ?? 0,
       totalUsers,
       todayRevenue: revenueByDay.get(day) ?? 0,
-      totalRevenue: paidAgg._sum.amount ?? 0,
+      totalRevenue,
       paidInstallments: paidAgg._count._all ?? 0,
+      paidCashPayments: cashAgg._count._all ?? 0,
     },
   };
 }

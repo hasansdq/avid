@@ -31,3 +31,5 @@ deploy/turn/private
 
 # Private assignment attachments
 public/uploads/assignments/
+
+public/uploads/stream-chat/

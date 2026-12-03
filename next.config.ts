@@ -92,6 +92,10 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         {
+          source: "/uploads/stream-chat/:path*",
+          destination: "/api/uploads/stream-chat/:path*",
+        },
+        {
           source: "/uploads/certificates/:path*",
           destination: "/api/uploads/certificates/:path*",
         },

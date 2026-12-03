@@ -252,6 +252,35 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
   };
 }
 
+/* ---------------- گواهینامه ---------------- */
+
+/**
+ * قالب کد رهگیری دستی گواهینامه — حروف انگلیسی، رقم و خط تیره، ۳ تا ۴۰ نویسه
+ * (کدهای خودکار سایت مثل AVD-3F9A2B1C هم با همین قالب سازگارند).
+ */
+export const CERT_MANUAL_CODE_RE = /^[A-Za-z0-9-]{3,40}$/;
+
+/**
+ * اعتبارسنجی آدرس فایل گواهینامه — علاوه بر فایل آپلودشده، لینک مستقیم
+ * فایل هم مجاز است:
+ *   · مسیر نسبی ریشه‌دار (‏/uploads/certificates/… و مشابه)؛
+ *   · لینک کامل http/https خارجی.
+ * رشته‌های خالی، جاوااسکریپت: و مسیرهای غیرنسبی رد می‌شوند.
+ */
+export function isValidCertFileUrl(url: string): boolean {
+  const v = url.trim();
+  if (!v || v.length > 1000 || /[\s\\]/.test(v)) return false;
+  if (/^https?:\/\//i.test(v)) {
+    try {
+      const target = new URL(v);
+      return !!target.hostname && !target.username && !target.password;
+    } catch {
+      return false;
+    }
+  }
+  return v.startsWith("/") && !v.startsWith("//");
+}
+
 /* ---------------- کدهای تخفیف ---------------- */
 
 const DISCOUNT_MAX_VALUE = 500_000_000; // سقف مبلغ ثابت (تومان)

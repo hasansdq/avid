@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { db } from "@/lib/db";
-import { DEFAULT_SETTINGS } from "@/lib/default-settings";
+import { SiteTextsProvider } from "@/components/site/editable-texts";
+import { getSiteTextsServerContext } from "@/lib/site-texts-server";
 import { CertificateVerifyPage } from "@/components/site/certificate-verify-page";
 import { ChatWidget } from "@/components/chat/chat-widget";
 
@@ -11,13 +11,20 @@ export const metadata: Metadata = {
 };
 
 export default async function Certificate() {
-  const settings = await db.siteSettings.findUnique({
-    where: { id: "main" },
-  });
+  // تنظیمات + زمینه‌ی ویرایشگر مدادی (مداد فقط برای مدیرِ وارد‌شده)
+  const textsCtx = await getSiteTextsServerContext();
 
   return (
     <>
-      <CertificateVerifyPage settings={settings ?? DEFAULT_SETTINGS} />
+      <SiteTextsProvider
+        enabled={textsCtx.settings.pencilEditorEnabled}
+        isAdmin={textsCtx.isAdmin}
+        rows={textsCtx.rows}
+        fonts={textsCtx.fonts}
+        defaults={textsCtx.defaults}
+      >
+        <CertificateVerifyPage settings={textsCtx.settings} />
+      </SiteTextsProvider>
       {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ در همه‌ی صفحات */}
       <ChatWidget />
     </>

@@ -23,6 +23,7 @@ export const GALLERY_SECTIONS: GallerySection[] = [
   { key: "fonts", label: "فونت‌ها", badge: "border-sky-600/25 bg-sky-500/10 text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-300" },
   { key: "settings", label: "تنظیمات سایت", badge: "border-rose-600/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-400/10 dark:text-rose-300" },
   { key: "chat", label: "چت پشتیبانی", badge: "border-fuchsia-600/25 bg-fuchsia-500/10 text-fuchsia-700 dark:border-fuchsia-400/25 dark:bg-fuchsia-400/10 dark:text-fuchsia-300" },
+  { key: "streamChat", label: "چت کلاس آنلاین", badge: "border-lime-600/25 bg-lime-500/10 text-lime-700 dark:border-lime-400/25 dark:bg-lime-400/10 dark:text-lime-300" },
   { key: "other", label: "نامشخص / سایر", badge: "border-foreground/15 bg-foreground/[0.05] text-muted-foreground dark:border-white/15 dark:bg-white/[0.05]" },
 ];
 

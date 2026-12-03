@@ -13,14 +13,12 @@ import {
   GraduationCap,
   IdCard,
   Loader2,
-  LogIn,
   Mail,
   Phone,
   RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
-  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -42,6 +40,10 @@ import {
   type PdfCertificate,
 } from "@/components/site/certificate-pdf-sheet";
 import { downloadCertificatePdf } from "@/lib/certificate-pdf";
+import {
+  EditableText,
+  renderGradientText,
+} from "@/components/site/editable-texts";
 
 /* ————————————————— انواع و ثابت‌ها ————————————————— */
 
@@ -323,15 +325,24 @@ export function CertificateVerifyPage({
           >
             <span className="glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300">
               <ShieldCheck className="size-3.5" />
-              استعلام رسمی گواهی‌نامه‌ها
+              <EditableText k="certificatePage.badge">
+                استعلام رسمی گواهی‌نامه‌ها
+              </EditableText>
             </span>
             <h1 className="mt-4 text-3xl font-black leading-[1.3] tracking-tight text-foreground md:text-4xl">
-              استعلام <span className="text-gradient">گواهی‌نامه</span>
+              <EditableText
+                k="certificatePage.title"
+                renderText={renderGradientText}
+              >
+                استعلام <span className="text-gradient">گواهی‌نامه</span>
+              </EditableText>
             </h1>
             <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-muted-foreground">
-              کد ملی ۱۰ رقمی دارنده‌ی گواهی‌نامه را وارد کنید تا اصالت
-              گواهی‌نامه‌های صادرشده در آکادمی بررسی شود — بدون نیاز به ورود
-              به حساب کاربری.
+              <EditableText k="certificatePage.description">
+                کد ملی ۱۰ رقمی دارنده‌ی گواهی‌نامه را وارد کنید تا اصالت
+                گواهی‌نامه‌های صادرشده در آکادمی بررسی شود — بدون نیاز به ورود
+                به حساب کاربری.
+              </EditableText>
             </p>
           </motion.div>
 
@@ -413,34 +424,6 @@ export function CertificateVerifyPage({
               اطلاعات واردشده صرفاً برای بررسی اصالت گواهی‌نامه استفاده می‌شود.
             </p>
           </motion.form>
-
-          {/* نشان‌های اعتماد — فقط در حالت اولیه */}
-          <AnimatePresence>
-            {phase === "idle" ? (
-              <motion.div
-                key="trust"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.35, delay: 0.15 }}
-                className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3"
-              >
-                {[
-                  { icon: LogIn, label: "بدون نیاز به ورود به حساب" },
-                  { icon: Zap, label: "بررسی آنی اصالت" },
-                  { icon: Download, label: "دانلود فایل گواهی‌نامه" },
-                ].map((t) => (
-                  <div
-                    key={t.label}
-                    className="glass flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-[0.7rem] font-bold text-muted-foreground"
-                  >
-                    <t.icon className="size-4 text-teal-600 dark:text-teal-300" />
-                    {t.label}
-                  </div>
-                ))}
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
 
           {/* ناحیه‌ی نتیجه */}
           <div className="mt-6 space-y-5">
@@ -986,7 +969,9 @@ function CertCard({
             <Award className="size-5 text-amber-950" strokeWidth={2.2} />
           </span>
           <span className="truncate">
-            گواهی‌نامه‌ی دوره‌ی «{cert.courseTitle}»
+            {cert.courseTitle
+              ? `گواهی‌نامه‌ی دوره‌ی «${cert.courseTitle}»`
+              : "گواهی‌نامه"}
           </span>
         </h4>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[0.65rem] font-black text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300">
@@ -1053,7 +1038,7 @@ function CertCard({
             <a
               href={cert.fileUrl}
               download={`گواهینامه-${cert.code}`}
-              aria-label={`دانلود فایل گواهی‌نامه ${cert.courseTitle}`}
+              aria-label={`دانلود فایل گواهی‌نامه ${cert.courseTitle || cert.code}`}
             >
               <Download className="size-4" />
               دانلود فایل گواهی‌نامه

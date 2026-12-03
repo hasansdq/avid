@@ -132,3 +132,30 @@ export function mediaPathFromApiUrl(url: string): string | null {
 export function toWebStream(nodeStream: Readable): ReadableStream<Uint8Array> {
   return Readable.toWeb(nodeStream) as unknown as ReadableStream<Uint8Array>;
 }
+
+export async function readBoundedUploadForm(req: Request, limit: number, limitMessage: string): Promise<FormData | Response> {
+  const contentType = req.headers.get("content-type") ?? "";
+  const tooLarge = () => Response.json(
+    { error: limitMessage },
+    { status: 413 }
+  );
+  if (Number(req.headers.get("content-length")) > limit) return tooLarge();
+  if (!req.body || !/^multipart\/form-data\s*;/i.test(contentType)) {
+    return Response.json({ error: "فرم آپلود نامعتبر است." }, { status: 400 });
+  }
+
+  let bytes = 0;
+  const bounded = req.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > limit) throw new RangeError("Upload request is too large");
+      controller.enqueue(chunk);
+    },
+  }));
+  try {
+    return await new Response(bounded, { headers: { "Content-Type": contentType } }).formData();
+  } catch {
+    if (bytes > limit) return tooLarge();
+    return Response.json({ error: "فرم آپلود نامعتبر است." }, { status: 400 });
+  }
+}

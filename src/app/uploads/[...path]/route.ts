@@ -1,3 +1,4 @@
+import { userInvitedToStream, userKickedFromStream } from "@/lib/streams";
 import { NextRequest, NextResponse } from "next/server";
 import { createReadStream, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -149,11 +150,11 @@ function parseRange(
   return { start, end };
 }
 
-function baseHeaders(f: FilePart, contentType: string): HeadersInit {
+function baseHeaders(f: FilePart, contentType: string, privateFile = false): HeadersInit {
   return {
     "Content-Type": contentType,
     "Accept-Ranges": "bytes",
-    "Cache-Control": "public, max-age=31536000, immutable",
+    "Cache-Control": privateFile ? "private, no-store" : "public, max-age=31536000, immutable",
     ETag: etagFor(f),
     "X-Content-Type-Options": "nosniff",
   };
@@ -192,12 +193,35 @@ async function serveSanitizedSvg(
   });
 }
 
+async function streamFileAllowed(req: NextRequest, segments: string[]): Promise<boolean> {
+  if (segments.length !== 3 || !/^[A-Za-z0-9_-]{1,64}$/.test(segments[1])) return false;
+  if (await getSessionAdmin(req)) return true;
+  const session = await getSessionUser(req);
+  if (!session) return false;
+  const [stream, user] = await Promise.all([
+    db.liveStream.findUnique({ where: { id: segments[1] } }),
+    db.user.findUnique({ where: { id: session.id }, select: { status: true, role: true } }),
+  ]);
+  if (!stream || !user || user.status === "blocked") return false;
+  if (stream.hostId === session.id && user.role === "teacher") return true;
+  if (await userKickedFromStream(stream.id, session.id)) return false;
+  const participant = await db.streamParticipant.findUnique({
+    where: { streamId_userId: { streamId: stream.id, userId: session.id } },
+    select: { id: true },
+  });
+  return !!participant || (await userInvitedToStream(stream.id, session.id)).length > 0;
+}
+
 export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ path: string[] }> }
 ): Promise<Response> {
   const { path: segments } = await ctx.params;
   if (segments[0] === "assignments") {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const streamFile = segments[0] === "stream-chat";
+  if (streamFile && !(await streamFileAllowed(req, segments).catch(() => false))) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
   const file = resolveFile(segments);
@@ -221,12 +245,12 @@ export async function GET(
 
   // مشتری نسخه‌ی کش‌شده دارد؟
   const etag = etagFor(file);
-  if (req.headers.get("if-none-match") === etag) {
+  if (!streamFile && req.headers.get("if-none-match") === etag) {
     return new NextResponse(null, { status: 304, headers: { ETag: etag } });
   }
 
   // SVG → پاکسازیِ زمان سرو + CSP سخت‌گیرانه
-  if (file.abs.toLowerCase().endsWith(".svg")) {
+  if (!streamFile && file.abs.toLowerCase().endsWith(".svg")) {
     return serveSanitizedSvg(req, file);
   }
 
@@ -247,7 +271,7 @@ export async function GET(
     return new NextResponse(stream, {
       status: 206,
       headers: {
-        ...baseHeaders(file, contentType),
+        ...baseHeaders(file, contentType, streamFile),
         "Content-Range": `bytes ${range.start}-${range.end}/${file.size}`,
         "Content-Length": String(range.end - range.start + 1),
       },
@@ -260,7 +284,7 @@ export async function GET(
   return new NextResponse(stream, {
     status: 200,
     headers: {
-      ...baseHeaders(file, contentType),
+      ...baseHeaders(file, contentType, streamFile),
       "Content-Length": String(file.size),
     },
   });
@@ -275,6 +299,10 @@ export async function HEAD(
   if (segments[0] === "assignments") {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
+  const streamFile = segments[0] === "stream-chat";
+  if (streamFile && !(await streamFileAllowed(req, segments).catch(() => false))) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
   const file = resolveFile(segments);
   if (!file) return new NextResponse(null, { status: 404 });
 
@@ -286,7 +314,7 @@ export async function HEAD(
   return new NextResponse(null, {
     status: 200,
     headers: {
-      ...baseHeaders(file, mimeFor(file.abs)),
+      ...baseHeaders(file, mimeFor(file.abs), streamFile),
       "Content-Length": String(file.size),
     },
   });

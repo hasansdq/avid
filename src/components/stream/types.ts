@@ -14,22 +14,45 @@ export interface RoomUser {
   socketId?: string;
   userId: string | null;
   name: string;
+  /** میزبانِ مدیرِ سایت — نشان «admin» کنار نام استاد */
+  admin?: boolean;
   role: StreamRole;
+}
+
+/** فایل پیوست پیام چت (فقط میزبان) — آپلودشده در اپ اصلی و ثبت‌شده در گالری مدیر */
+export interface ChatFile {
+  /** نام اصلی فایل (نمایش به کاربر) */
+  name: string;
+  /** مسیر خصوصی فایل (/uploads/stream-chat/…) */
+  url: string;
+  /** حجم به بایت */
+  size: number;
+  /** MIME اعلام‌شده */
+  mime: string;
 }
 
 /** پیام چت */
 export interface ChatMsg {
   userId: string | null;
   name: string;
+  /** ارسال‌کننده‌ی مدیرِ سایت است — کلاینت کنار نام نشان admin می‌گذارد */
+  admin?: boolean;
   role: string;
   text: string;
+  /** فایل پیوست (فقط پیام میزبان) */
+  file?: ChatFile;
   ts: number;
 }
+
+/** نوع درخواست رسانه‌ی دانشجو — «فقط صدا» یا «تصویر و گفتگو» */
+export type MediaRequestKind = "av" | "audio";
 
 /** درخواست دانشجو برای اجازه‌ی تصویر/صدا (نمایش فقط برای استاد) */
 export interface MediaRequest {
   userId: string;
   name: string;
+  /** چیزی که دانشجو خواسته — av: تصویر+صدا، audio: فقط صدا */
+  kind: MediaRequestKind;
   ts: number;
 }
 

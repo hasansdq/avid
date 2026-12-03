@@ -34,8 +34,10 @@ const HOST_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
 };
 
 import type {
+  ChatFile,
   ChatMsg,
   MediaRequest,
+  MediaRequestKind,
   QualityMode,
   RemotePublisher,
   RoomUser,
@@ -59,6 +61,10 @@ export interface UseStreamRoom {
   chat: ChatMsg[];
   kicked: boolean;
   granted: boolean;
+  /** نوع آخرین درخواست رسانه‌ی خودم — پس از اجازه، پخش با همان حالت شروع می‌شود */
+  requestedKind: MediaRequestKind;
+  /** درخواست رسانه فرستاده شده و پاسخ استاد هنوز نرسیده */
+  requestPending: boolean;
   mediaRequests: MediaRequest[];
   remotePublishers: RemotePublisher[];
   publishing: boolean;
@@ -68,8 +74,19 @@ export interface UseStreamRoom {
   localStream: MediaStream | null;
   quality: QualityMode;
   setQuality: (mode: QualityMode) => void;
-  sendChat: (text: string) => void;
-  requestMedia: () => void;
+  /** گفتگو برای دانشجوها قفل است (توسط میزبان) — میزبان همیشه می‌تواند بنویسد */
+  chatLocked: boolean;
+  /** زمان آخرین پیام «زنده»‌ی میزبان (نه تاریخچه‌ی ورود) — مبنای بازشدن
+   *  خودکار پنل گفتگوی دانشجو */
+  liveHostMsgTs: number | null;
+  /** ارسال پیام چت (با فایل پیوست اختیاری — فقط میزبان)؛
+   *  خطای سرور (مثلاً گفتگوی قفل) به‌صورت متن برمی‌گردد، null یعنی موفق */
+  sendChat: (text: string, file?: ChatFile) => Promise<string | null>;
+  /** قفل/بازکردن گفتگو برای دانشجوها (فقط میزبان) */
+  toggleChatLock: () => void;
+  /** بارگذاری فایل پیوست چت (فقط میزبان) — در صورت خطا متن خطا برمی‌گردد */
+  uploadChatFile: (file: File) => Promise<ChatFile | string>;
+  requestMedia: (kind: MediaRequestKind) => void;
   respondMedia: (userId: string, grant: boolean) => void;
   revokeMedia: (userId: string) => void;
   kickUser: (userId: string) => Promise<void>;
@@ -124,6 +141,8 @@ export function useStreamRoom(
   const [chat, setChat] = useState<ChatMsg[]>([]);
   const [kicked, setKicked] = useState(false);
   const [granted, setGranted] = useState(false);
+  const [requestedKind, setRequestedKind] = useState<MediaRequestKind>("av");
+  const [requestPending, setRequestPending] = useState(false);
   const [mediaRequests, setMediaRequests] = useState<MediaRequest[]>([]);
   const [remotePublishers, setRemotePublishers] = useState<
     RemotePublisher[]
@@ -134,10 +153,20 @@ export function useStreamRoom(
   const [camOff, setCamOff] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [quality, setQualityState] = useState<QualityMode>("full");
+  /** گفتگو برای دانشجوها قفل است؟ (وضعیت اتاق — از join ack و رویداد chat:locked) */
+  const [chatLocked, setChatLocked] = useState(false);
+  /** زمان آخرین پیام زنده‌ی میزبان — فقط از رویداد بلادرنگ chat، نه تاریخچه */
+  const [liveHostMsgTs, setLiveHostMsgTs] = useState<number | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const roleRef = useRef<StreamRole>(role);
   const kickedRef = useRef(false);
+  /** آینه‌ی chatLocked برای toggleChatLock (به‌روزرسانی هم‌زمان با state) */
+  const chatLockedRef = useRef(false);
+
+  useEffect(() => {
+    chatLockedRef.current = chatLocked;
+  }, [chatLocked]);
 
   useEffect(() => {
     roleRef.current = role;
@@ -504,6 +533,7 @@ export function useStreamRoom(
             users: RoomUser[];
             publishers: string[];
             granted: boolean;
+            chatLocked?: boolean;
             chat: ChatMsg[];
           };
         }) => {
@@ -521,6 +551,7 @@ export function useStreamRoom(
           setUsers(res.room?.users ?? []);
           setChat(res.room?.chat ?? []);
           setGranted(!!res.room?.granted);
+          setChatLocked(!!res.room?.chatLocked);
           for (const oldId of knownPublishersRef.current.keys()) {
             if (!res.room?.publishers?.includes(oldId)) {
               knownPublishersRef.current.delete(oldId); dropSubscription(oldId);
@@ -584,10 +615,17 @@ export function useStreamRoom(
     /* — حضور اعضا — */
     socket.on(
       "user-joined",
-      (data: { userId: string | null; name: string; role: StreamRole }) => {
+      (data: { userId: string | null; name: string; admin?: boolean; role: StreamRole }) => {
         setUsers((prev) => {
           if (data.userId) {
-            if (prev.some((u) => u.userId === data.userId)) return prev;
+            if (prev.some((u) => u.userId === data.userId)) {
+              // به‌روزرسانی نام/نشان عضو موجود (مثلاً سوکت دوم همان کاربر)
+              return prev.map((u) =>
+                u.userId === data.userId
+                  ? { ...u, name: data.name, admin: data.admin, role: data.role }
+                  : u
+              );
+            }
           } else if (prev.some((u) => u.role === "host")) {
             return prev;
           }
@@ -597,6 +635,7 @@ export function useStreamRoom(
               socketId: "",
               userId: data.userId,
               name: data.name,
+              admin: data.admin,
               role: data.role,
             },
           ];
@@ -627,6 +666,13 @@ export function useStreamRoom(
     /* — چت — */
     socket.on("chat", (msg: ChatMsg) => {
       setChat((prev) => [...prev.slice(-80), msg]);
+      // پیام زنده‌ی میزبان (نه تاریخچه‌ی join) — مبنای بازشدن خودکار پنل دانشجو
+      if (msg.role === "host") setLiveHostMsgTs(msg.ts);
+    });
+
+    /* — قفل گفتگو — */
+    socket.on("chat:locked", (data: { locked?: boolean }) => {
+      setChatLocked(data?.locked === true);
     });
 
     /* — چرخه‌ی ناشرها — */
@@ -719,15 +765,34 @@ export function useStreamRoom(
     );
 
     /* — اجازه‌ی رسانه‌ی دانشجو — */
-    socket.on("media:request", (data: { userId: string; name: string }) => {
-      setMediaRequests((prev) =>
-        prev.some((r) => r.userId === data.userId)
-          ? prev
-          : [...prev, { userId: data.userId, name: data.name, ts: Date.now() }]
-      );
+    socket.on(
+      "media:request",
+      (data: { userId: string; name: string; kind?: MediaRequestKind }) => {
+        const kind: MediaRequestKind = data.kind === "audio" ? "audio" : "av";
+        setMediaRequests((prev) => {
+          const existing = prev.find((r) => r.userId === data.userId);
+          if (!existing) {
+            return [
+              ...prev,
+              { userId: data.userId, name: data.name, kind, ts: Date.now() },
+            ];
+          }
+          // درخواست دوباره — نوع/زمان تازه (مثلاً اول صدا، بعد تصویر)
+          if (existing.kind === kind) return prev;
+          return prev.map((r) =>
+            r.userId === data.userId ? { ...r, kind, ts: Date.now() } : r
+          );
+        });
+      }
+    );
+    socket.on("media:granted", () => {
+      setGranted(true);
+      setRequestPending(false);
     });
-    socket.on("media:granted", () => setGranted(true));
-    socket.on("media:denied", () => setGranted(false));
+    socket.on("media:denied", () => {
+      setGranted(false);
+      setRequestPending(false);
+    });
     socket.on("media:revoked", () => {
       setGranted(false);
       closeOutgoing();
@@ -927,10 +992,81 @@ export function useStreamRoom(
   /* ———————————— اقدامات ———————————— */
 
   const sendChat = useCallback(
-    (text: string) => {
+    (text: string, file?: ChatFile): Promise<string | null> => {
       const clean = text.trim().slice(0, 500);
-      if (!clean) return;
-      socketRef.current?.emit("chat", { streamId, text: clean });
+      return new Promise((resolve) => {
+        const socket = socketRef.current;
+        if (!clean && !file) return resolve(null);
+        if (!socket?.connected) {
+          resolve("اتصال به کلاس برقرار نیست.");
+          return;
+        }
+        // پاسخ سرور (ack): خطاها مثل «گفتگو قفل است» به کاربر می‌رسد
+        socket
+          .timeout(8000)
+          .emit(
+            "chat",
+            { streamId, text: clean, file },
+            (err: unknown, res: unknown) => {
+              if (err) {
+                resolve(null); // مهلت تمام شد — پیام ممکن است رسیده باشد
+                return;
+              }
+              const r = res as { ok?: boolean; error?: string } | null;
+              if (r && r.ok === false) {
+                resolve(r.error ?? "ارسال پیام ممکن نشد.");
+                return;
+              }
+              resolve(null);
+            }
+          );
+      });
+    },
+    [streamId]
+  );
+
+  /** قفل/بازکردن گفتگو برای دانشجوها — فقط میزبان؛ نتیجه با رویداد chat:locked برمی‌گردد */
+  const toggleChatLock = useCallback(() => {
+    const socket = socketRef.current;
+    if (!socket?.connected) return;
+    socket.emit("chat:lock", {
+      streamId,
+      locked: !chatLockedRef.current,
+    });
+  }, [streamId]);
+
+  /** بارگذاری فایل پیوست چت کلاس — میزبان (مدیر یا استاد مالک جلسه)؛
+   *  فایل در گالری مدیر (بخش «چت کلاس آنلاین») هم ثبت می‌شود */
+  const uploadChatFile = useCallback(
+    (file: File): Promise<ChatFile | string> => {
+      return (async () => {
+        try {
+          const form = new FormData();
+          form.append("file", file);
+          const response = await fetch(
+            `/api/streams/${encodeURIComponent(streamId)}/chat-file`,
+            { method: "POST", body: form }
+          );
+          const data = (await response.json().catch(() => null)) as {
+            url?: string;
+            name?: string;
+            size?: number;
+            mime?: string;
+            error?: string;
+          } | null;
+          if (!response.ok || !data?.url) {
+            return data?.error ?? "بارگذاری فایل ناموفق بود — دوباره تلاش کنید.";
+          }
+          return {
+            name: data.name ?? file.name,
+            url: data.url,
+            size: data.size ?? file.size,
+            mime: data.mime ?? file.type,
+          } satisfies ChatFile;
+        } catch {
+          return "بارگذاری فایل ناموفق بود — اتصال اینترنت را بررسی کنید.";
+        }
+      })();
     },
     [streamId]
   );
@@ -948,9 +1084,14 @@ export function useStreamRoom(
     }
   }, [streamId]);
 
-  const requestMedia = useCallback(() => {
-    socketRef.current?.emit("media:request", { streamId });
-  }, [streamId]);
+  const requestMedia = useCallback(
+    (kind: MediaRequestKind) => {
+      setRequestedKind(kind);
+      setRequestPending(true);
+      socketRef.current?.emit("media:request", { streamId, kind });
+    },
+    [streamId]
+  );
 
   const respondMedia = useCallback(
     (userId: string, grant: boolean) => {
@@ -1041,6 +1182,8 @@ export function useStreamRoom(
       chat,
       kicked,
       granted,
+      requestedKind,
+      requestPending,
       mediaRequests,
       remotePublishers,
       publishing,
@@ -1052,7 +1195,11 @@ export function useStreamRoom(
       localStream,
       quality,
       setQuality,
+      chatLocked,
+      liveHostMsgTs,
       sendChat,
+      toggleChatLock,
+      uploadChatFile,
       requestMedia,
       respondMedia,
       revokeMedia,
@@ -1075,6 +1222,8 @@ export function useStreamRoom(
       chat,
       kicked,
       granted,
+      requestedKind,
+      requestPending,
       mediaRequests,
       remotePublishers,
       publishing,
@@ -1086,7 +1235,11 @@ export function useStreamRoom(
       localStream,
       quality,
       setQuality,
+      chatLocked,
+      liveHostMsgTs,
       sendChat,
+      toggleChatLock,
+      uploadChatFile,
       requestMedia,
       respondMedia,
       revokeMedia,

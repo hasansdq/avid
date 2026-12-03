@@ -38,11 +38,16 @@
  * رویدادهای ورودی (کلاینت → سرور):
  *   join {streamId} (+ack)              — ورود به اتاق استریم
  *   leave {streamId}                     — خروج خودخواسته
- *   chat {streamId, text}               — پیام چت (تا ۵۰۰ نویسه)
+ *   chat {streamId, text, file?} (+ack) — پیام چت (تا ۵۰۰ نویسه)؛
+ *                                          file فقط برای میزبان: فایل پیوست
+ *                                          چت کلاس (آپلودشده در اپ اصلی)
+ *   chat:lock {streamId, locked}        — قفل/بازکردن گفتگو برای دانشجوها
+ *                                          (فقط میزبان؛ دانشجوی چت قفل نمی‌شود)
  *   signal {streamId, to, kind, payload}— رله‌ی سیگنالینگ offer/answer/ice
  *   subscribe-request {streamId, publisherId, quality}
  *   publish {streamId, active}           — دانشجوی اجازه‌گرفته/استاد: شروع/توقف پخش
- *   media:request {streamId}            — درخواست دانشجو برای روشن‌کردن دوربین/میکروفون
+ *   media:request {streamId, kind}       — درخواست دانشجو برای تصویر/صدا؛
+ *                                           kind: "av" (تصویر+صدا) | "audio" (فقط صدا)
  *   media:response {streamId, userId, grant} — پاسخ استاد به درخواست
  *   media:revoke {streamId, userId}     — بازپس‌گیری اجازه‌ی دانشجو توسط استاد
  *   kick {streamId, userId}             — اخراج کاربر (فقط استاد)
@@ -51,11 +56,12 @@
  *
  * رویدادهای خروجی (سرور → کلاینت):
  *   user-joined / user-left {userId, name, kicked}
- *   chat {userId, name, role, text, ts}
+ *   chat {userId, name, admin, role, text, file?, ts}
+ *   chat:locked {locked}                — وضعیت قفل گفتگو تغییر کرد
  *   signal {from, fromName, kind, payload}
  *   subscribe-request {viewerId, viewerName, viewerSocketId, quality}
  *   publisher-changed {publisherId, userId, name, active}
- *   media:request {userId, name}        (فقط استاد)
+ *   media:request {userId, name, kind}   (فقط استاد)
  *   media:granted / media:denied        (فقط خود درخواست‌کننده)
  *   media:revoked                       (فقط دانشجوی اجازه‌گرفته)
  *   stream:live {hostName} / stream:ended / host:offline
@@ -351,6 +357,7 @@ function refreshAuth(socket: Socket): AuthInfo | null {
 const EVENT_RATES: Record<string, { max: number; windowMs: number }> = {
   join: { max: 12, windowMs: 30_000 },
   chat: { max: 12, windowMs: 30_000 },
+  "chat:lock": { max: 30, windowMs: 60_000 },
   signal: { max: 1200, windowMs: 60_000 },
   "subscribe-request": { max: 120, windowMs: 60_000 },
   publish: { max: 30, windowMs: 60_000 },
@@ -401,6 +408,31 @@ function getStream(streamId: string): StreamRow | null {
     streamId
   );
   return (rows?.[0] as StreamRow | undefined) ?? null;
+}
+
+/**
+ * نام نمایشی میزبان — مدیرِ سایت که جلسه‌ی استاد را اداره می‌کند با
+ * «نام استاد» دیده می‌شود (به‌علاوه‌ی نشان admin در کلاینت) تا دانشجوها
+ * بدانند کلاس با کدام استاد است؛ مدیرِ جلسه‌ی خودساخته (بدون استاد) با
+ * نام کاربری خودش.
+ */
+function hostDisplay(
+  auth: AuthInfo,
+  stream: StreamRow
+): { name: string; admin: boolean } {
+  if (auth.kind !== "admin" || !stream.hostId) {
+    return { name: auth.name, admin: false };
+  }
+  const rows = runQuery(
+    "SELECT firstName, lastName FROM User WHERE id = ? LIMIT 1",
+    stream.hostId
+  );
+  const row = rows?.[0] as
+    | { firstName?: string; lastName?: string }
+    | undefined;
+  const teacher = `${row?.firstName ?? ""} ${row?.lastName ?? ""}`.trim();
+  // نام استاد پیدا شد؟ نشان «admin» کنارش می‌آید؛ وگرنه همان نام کاربری مدیر
+  return teacher ? { name: teacher, admin: true } : { name: auth.name, admin: false };
 }
 
 /* ------------------------------------------------------------------ */
@@ -519,14 +551,14 @@ const io = new Server(httpServer, {
       callback: (err: Error | null, ok?: boolean) => void
     ) => {
       if (!origin) return callback(null, true);
-      const normalized =
-        origin === "null" ? origin : normalizeOriginValue(origin);
+      const normalized = origin === "null" ? origin : normalizeOriginValue(origin);
       const ok =
         origin !== "null" &&
         (ALLOWED_ORIGIN_LIST.some(
           (a) => normalizeOriginValue(a) === normalized
         ) ||
           isDevLocalOrigin(origin));
+      callback(null, ok);
       callback(null, ok);
     },
     methods: ["GET", "POST"],
@@ -567,6 +599,8 @@ interface RoomMember {
   socketId: string;
   userId: string | null; // null برای استاد
   name: string;
+  /** میزبانِ مدیرِ سایت — برای نشان «admin» کنار نام استاد در چت/حاضران */
+  admin: boolean;
   role: "host" | "student";
 }
 
@@ -574,9 +608,40 @@ interface RoomMember {
 interface ChatMsg {
   userId: string | null;
   name: string;
+  /** ارسال‌کننده‌ی مدیرِ سایت است — کلاینت کنار نام، نشان admin می‌گذارد */
+  admin?: boolean;
   role: "host" | "student";
   text: string;
+  /** فایل پیوست (فقط میزبان) — آپلودشده در اپ اصلی و ثبت‌شده در گالری */
+  file?: ChatFileMeta;
   ts: number;
+}
+
+/** متادیتای فایل پیوست چت — فقط مسیرهای /uploads/stream-chat پذیرفته می‌شود */
+interface ChatFileMeta {
+  /** نام اصلی فایل (نمایش به کاربر) */
+  name: string;
+  /** مسیر عمومی فایل در اپ اصلی */
+  url: string;
+  /** حجم به بایت */
+  size: number;
+  /** MIME اعلام‌شده */
+  mime: string;
+}
+
+/** اعتبارسنجی متادیتای فایل پیوست — الگوی سخت‌گیرانه‌ی مسیر و سقف‌ها */
+const STREAM_CHAT_FILE_URL_RE = /^\/uploads\/stream-chat\/[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9._-]{1,120}$/;
+
+function parseChatFile(raw: unknown): ChatFileMeta | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const f = raw as Record<string, unknown>;
+  const name = typeof f.name === "string" ? f.name.trim().slice(0, 200) : "";
+  const url = typeof f.url === "string" ? f.url.trim() : "";
+  const size = typeof f.size === "number" && Number.isFinite(f.size) ? Math.round(f.size) : -1;
+  const mime = typeof f.mime === "string" ? f.mime.trim().slice(0, 100) : "";
+  if (!name || !STREAM_CHAT_FILE_URL_RE.test(url)) return null;
+  if (size <= 0 || size > 128 * 1024 * 1024) return null;
+  return { name, url, size, mime };
 }
 
 interface StreamRoom {
@@ -588,6 +653,8 @@ interface StreamRoom {
   publishers: Set<string>; // socketIdهای در حال پخش (استاد/دانشجوی اجازه‌گرفته)
   hostOnline: boolean;
   chat: ChatMsg[];
+  /** گفتگو برای دانشجوها قفل است (فقط میزبان پیام/فایل می‌فرستد) */
+  chatLocked: boolean;
   /** آخرین لحظه‌ی فعالیت (هر رویداد اتاق/حضور) — مبنا بستن خودکار بیکاری */
   lastActivityAt: number;
   /** لحظه‌ی آفلاین‌شدن آخرین سوکت میزبان در جلسه‌ی زنده — مبنا برای پایان
@@ -615,6 +682,7 @@ function ensureRoom(streamId: string, status: string): StreamRoom {
       publishers: new Set(),
       hostOnline: false,
       chat: [],
+      chatLocked: false,
       lastActivityAt: Date.now(),
       hostOfflineSince: null,
       hostOfflineTimer: null,
@@ -637,7 +705,13 @@ function touchRoom(room: StreamRoom): void {
 function roomUsers(room: StreamRoom, exceptSocketId?: string) {
   return Array.from(room.members.values())
     .filter((m) => m.socketId !== exceptSocketId)
-    .map((m) => ({ userId: m.userId, name: m.name, role: m.role, socketId: m.socketId }));
+    .map((m) => ({
+      userId: m.userId,
+      name: m.name,
+      admin: m.admin,
+      role: m.role,
+      socketId: m.socketId,
+    }));
 }
 
 function pushChat(room: StreamRoom, msg: ChatMsg) {
@@ -812,6 +886,9 @@ io.on("connection", (socket: Socket) => {
     // استاد در جلسه‌ای که مالکش نیست هرگز به او منتقل نمی‌شود (نقش روی
     // «اتصال» ذخیره نمی‌شود، روی عضویتِ همین اتاق) —
     const memberRole = roleForStream(auth, stream);
+    // نام نمایشی میزبان: مدیرِ سایت با نام استادِ مالک جلسه دیده می‌شود
+    const memberDisplay =
+      memberRole === "host" ? hostDisplay(auth, stream) : { name: auth.name, admin: false };
 
     if (memberRole === "student" && auth.userId) {
       if (userKicked(streamId, auth.userId)) {
@@ -848,7 +925,8 @@ io.on("connection", (socket: Socket) => {
     room.members.set(socket.id, {
       socketId: socket.id,
       userId: auth.userId,
-      name: auth.name,
+      name: memberDisplay.name,
+      admin: memberDisplay.admin,
       role: memberRole,
     });
     socket.join(`stream:${streamId}`);
@@ -856,7 +934,8 @@ io.on("connection", (socket: Socket) => {
     // رویداد ورود برای بقیه + وضعیت کامل اتاق برای خودش
     socket.to(`stream:${streamId}`).emit("user-joined", {
       userId: auth.userId,
-      name: auth.name,
+      name: memberDisplay.name,
+      admin: memberDisplay.admin,
       role: memberRole,
     });
 
@@ -871,6 +950,7 @@ io.on("connection", (socket: Socket) => {
         users: roomUsers(room),
         publishers: Array.from(room.publishers),
         granted: auth.userId ? room.granted.has(auth.userId) : false,
+        chatLocked: room.chatLocked,
         chat: room.chat.slice(-50),
       },
     });
@@ -878,25 +958,70 @@ io.on("connection", (socket: Socket) => {
 
   /* ———————————— چت ———————————— */
 
-  socket.on("chat", (data: { streamId?: string; text?: string }) => {
-    if (!allowEvent(socket.id, "chat")) return;
+  socket.on(
+    "chat",
+    (
+      data: { streamId?: string; text?: string; file?: unknown },
+      ack?: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      const fail = (error: string) => ack?.({ ok: false, error });
+      if (!allowEvent(socket.id, "chat")) return fail("پیام‌های شما بیش از حد مجاز است.");
+      const auth = refreshAuth(socket);
+      if (!auth || !validId(data?.streamId)) return fail("ارسال پیام ممکن نشد.");
+      const text = typeof data.text === "string" ? data.text.trim().slice(0, 500) : "";
+      // فایل پیوست فقط برای میزبان — متادیتا با الگوی سخت‌گیرانه بررسی می‌شود
+      let file: ChatFileMeta | undefined;
+      if (data.file !== undefined) {
+        const parsed = parseChatFile(data.file);
+        if (!parsed || !parsed.url.startsWith(`/uploads/stream-chat/${data.streamId}/`)) {
+          return fail("فایل پیوست معتبر نیست.");
+        }
+        file = parsed;
+      }
+      if (!text && !file) return fail("پیام خالی است.");
+      const room = getRoom(data.streamId);
+      const member = room?.members.get(socket.id);
+      if (!room || !member) return fail("ارسال پیام ممکن نشد."); // فقط عضو اتاق
+      // فایل پیوست فقط برای میزبان (مدیر/استاد) مجاز است — دانشجو هرگز
+      if (file && member.role !== "host") {
+        return fail("ارسال فایل در گفتگو فقط برای استاد مجاز است.");
+      }
+      // گفتگوی قفل: دانشجو نمی‌تواند پیام بفرستد؛ میزبان همیشه مجاز است
+      if (room.chatLocked && member.role !== "host") {
+        return fail("گفتگو توسط استاد قفل شده است.");
+      }
+      touchRoom(room); // پیام چت = فعالیت
+      const msg: ChatMsg = {
+        userId: auth.userId,
+        name: member.name,
+        admin: member.admin || undefined,
+        role: member.role,
+        text,
+        file,
+        ts: Date.now(),
+      };
+      pushChat(room, msg);
+      io.to(`stream:${data.streamId}`).emit("chat", msg);
+      ack?.({ ok: true });
+    }
+  );
+
+  /* ———————————— قفل گفتگو (فقط میزبانِ همین جلسه) ———————————— */
+
+  socket.on("chat:lock", (data: { streamId?: string; locked?: boolean }) => {
+    if (!allowEvent(socket.id, "chat:lock")) return;
     const auth = refreshAuth(socket);
     if (!auth || !validId(data?.streamId)) return;
-    const text = typeof data.text === "string" ? data.text.trim().slice(0, 500) : "";
-    if (!text) return;
     const room = getRoom(data.streamId);
     const member = room?.members.get(socket.id);
-    if (!room || !member) return; // فقط عضو اتاق
-    touchRoom(room); // پیام چت = فعالیت
-    const msg: ChatMsg = {
-      userId: auth.userId,
-      name: auth.name,
-      role: member.role,
-      text,
-      ts: Date.now(),
-    };
-    pushChat(room, msg);
-    io.to(`stream:${data.streamId}`).emit("chat", msg);
+    if (!room || !member) return;
+    // — میزبان «همین جلسه»؟ مالکیت در همین رویداد از نو بررسی می‌شود —
+    if (member.role !== "host" || !isHostOfStream(auth, data.streamId)) return;
+    touchRoom(room);
+    room.chatLocked = data.locked === true;
+    io.to(`stream:${data.streamId}`).emit("chat:locked", {
+      locked: room.chatLocked,
+    });
   });
 
   /* ———————————— سیگنالینگ WebRTC ———————————— */
@@ -975,27 +1100,38 @@ io.on("connection", (socket: Socket) => {
     io.to(`stream:${data.streamId}`).emit("publisher-changed", {
       publisherId: socket.id,
       userId: auth.userId,
-      name: auth.name,
+      name: member.name,
       active,
     });
   });
 
   /* ———————————— اجازه‌ی رسانه (تصویر/صدای دانشجو) ———————————— */
 
-  /** دانشجو درخواست روشن‌کردن دوربین/میکروفون خود را دارد */
-  socket.on("media:request", (data: { streamId?: string }) => {
-    if (!allowEvent(socket.id, "media:request")) return;
-    const auth = refreshAuth(socket);
-    if (!auth || !auth.userId || !validId(data?.streamId)) return;
-    const room = getRoom(data.streamId);
-    const member = room?.members.get(socket.id);
-    if (!room || !member || member.role !== "student") return; // فقط دانشجو
-    touchRoom(room);
-    // به همه‌ی سوکت‌های استادِ همین جلسه
-    for (const m of Array.from(room.members.values())) {
-      if (m.role === "host") io.to(m.socketId).emit("media:request", { userId: auth.userId, name: auth.name });
+  /** دانشجو درخواست روشن‌کردن دوربین/میکروفون خود را دارد — kind مشخص
+   *  می‌کند «فقط صدا» (audio) خواسته یا «تصویر و گفتگو» (av) */
+  socket.on(
+    "media:request",
+    (data: { streamId?: string; kind?: string }) => {
+      if (!allowEvent(socket.id, "media:request")) return;
+      const auth = refreshAuth(socket);
+      if (!auth || !auth.userId || !validId(data?.streamId)) return;
+      const room = getRoom(data.streamId);
+      const member = room?.members.get(socket.id);
+      if (!room || !member || member.role !== "student") return; // فقط دانشجو
+      touchRoom(room);
+      const kind = data.kind === "audio" ? "audio" : "av";
+      // به همه‌ی سوکت‌های استادِ همین جلسه
+      for (const m of Array.from(room.members.values())) {
+        if (m.role === "host") {
+          io.to(m.socketId).emit("media:request", {
+            userId: auth.userId,
+            name: auth.name,
+            kind,
+          });
+        }
+      }
     }
-  });
+  );
 
   /** پاسخ استاد به درخواست — رویداد نتیجه فقط به خود دانشجو می‌رسد */
   socket.on("media:response", (data: { streamId?: string; userId?: string; grant?: boolean }) => {
@@ -1077,7 +1213,7 @@ io.on("connection", (socket: Socket) => {
     room.hostOnline = true;
     // استاد شروع به پخش کرد — شمارش معکوس پایان خودکار لغو شد
     clearHostOffline(room);
-    io.to(`stream:${data.streamId}`).emit("stream:live", { hostName: auth.name });
+    io.to(`stream:${data.streamId}`).emit("stream:live", { hostName: member.name });
   });
 
   socket.on("host:ended", (data: { streamId?: string }) => {

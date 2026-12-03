@@ -48,7 +48,7 @@ export function middleware(req: NextRequest): NextResponse {
     if (source) {
       try {
         const target = new URL(decodeURIComponent(source), req.url);
-        if (/^\/(?:api\/)?uploads\/assignments(?:\/|$)/i.test(target.pathname)) {
+        if (/^\/(?:api\/)?uploads\/(?:assignments|stream-chat)(?:\/|$)/i.test(target.pathname)) {
           return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
         }
       } catch {

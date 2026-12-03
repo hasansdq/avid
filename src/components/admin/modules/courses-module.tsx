@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ClipboardCheck, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Users, Columns3 } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, Copy, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Users, Columns3 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -264,6 +264,8 @@ export function CoursesModule() {
   const [editing, setEditing] = useState<CourseWithUsage | null>(null);
   const [form, setForm] = useState<CourseForm | null>(null);
   const [saving, setSaving] = useState(false);
+  /** عنوان دوره‌ی مبدأ هنگام «کپی دوره» — برای نمایش در عنوان دیالوگ ایجاد */
+  const [duplicatedFrom, setDuplicatedFrom] = useState<string | null>(null);
 
   // — دوره‌ی انتخاب‌شده برای صفحه‌ی حضور و غیاب —
   const [attendanceCourse, setAttendanceCourse] = useState<CourseWithUsage | null>(null);
@@ -330,6 +332,7 @@ export function CoursesModule() {
 
   function openCreate() {
     setEditing(null);
+    setDuplicatedFrom(null);
     const nextOrder = courses ? courses.length + 1 : 1;
     setForm({
       title: "",
@@ -361,6 +364,7 @@ export function CoursesModule() {
 
   function openEdit(course: CourseWithUsage) {
     setEditing(course);
+    setDuplicatedFrom(null);
     const template = course.installmentTemplate ?? [];
     setForm({
       title: course.title,
@@ -390,6 +394,56 @@ export function CoursesModule() {
         capacity: String(g.capacity),
       })),
       // قالب اقساط موجود؛ در نبود قالب، پیش‌فرض سه‌قسطی
+      installments:
+        template.length > 0
+          ? template.map((t) => toDateInput(t.dueDate))
+          : course.installmentTuition > 0
+            ? buildInstallmentDates(DEFAULT_INSTALLMENT_COUNT, [])
+            : [],
+    });
+    setDialogOpen(true);
+  }
+
+  /**
+   * کپی دوره برای برگزاری مجدد — فرم ایجاد با محتوای دوره‌ی مبدا پیش‌پر
+   * می‌شود (گروه‌ها و قالب اقساط بدون شناسه، تا رکوردهای تازه ساخته شوند و
+   * ثبت‌نام‌های دوره‌ی قبلی دست‌نخورده بمانند). کپی همیشه «پیش‌نویس» است تا
+   * مدیر پس از ویرایش (تاریخ‌ها، ظرفیت و…) آن را منتشر کند؛ دوره‌ی قبلی
+   * حذف یا تغییر نمی‌کند.
+   */
+  function openDuplicate(course: CourseWithUsage) {
+    setEditing(null);
+    setDuplicatedFrom(course.title);
+    const template = course.installmentTemplate ?? [];
+    const nextOrder = courses ? courses.length + 1 : 1;
+    setForm({
+      title: `${course.title} — کپی`.slice(0, 120),
+      description: course.description,
+      category: course.category,
+      type: isCourseType(course.type) ? course.type : "online",
+      level: course.level,
+      ageGroup: course.ageGroup ?? "",
+      instructor: course.instructor,
+      hours: String(course.hours),
+      sessions: String(course.sessions),
+      cashTuition: String(course.cashTuition),
+      installmentTuition: String(course.installmentTuition),
+      capacity: String(course.capacity),
+      systemCapacity: String(course.systemCapacity),
+      sortOrder: String(nextOrder),
+      schedule: course.schedule,
+      icon: course.icon,
+      imageUrl: course.imageUrl ?? "",
+      theme: course.theme,
+      tag: course.tag ?? "",
+      // کپی همیشه به‌صورت پیش‌نویس ساخته می‌شود؛ انتشار با ویرایش مدیر
+      status: "draft",
+      // شناسه‌ی گروه‌ها عمداً حفظ نمی‌شود — گروه‌های تازه ساخته می‌شوند
+      groups: (course.groups ?? []).map((g) => ({
+        title: g.title,
+        schedule: g.schedule,
+        capacity: String(g.capacity),
+      })),
       installments:
         template.length > 0
           ? template.map((t) => toDateInput(t.dueDate))
@@ -748,7 +802,11 @@ export function CoursesModule() {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        toast.success("دوره جدید ایجاد شد");
+        toast.success(
+          duplicatedFrom
+            ? "کپی دوره به‌صورت «پیش‌نویس» ایجاد شد؛ پس از ویرایش، از منوی وضعیت آن را منتشر کنید"
+            : "دوره جدید ایجاد شد"
+        );
       }
       setDialogOpen(false);
       await load();
@@ -1127,6 +1185,16 @@ export function CoursesModule() {
                             <Button
                               variant="ghost"
                               size="icon"
+                              onClick={() => openDuplicate(course)}
+                              aria-label={`کپی دوره ${course.title} برای برگزاری مجدد`}
+                              title="کپی دوره — برگزاری مجدد بدون حذف دوره‌ی قبلی"
+                              className="text-amber-600 hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-300 dark:hover:bg-amber-400/10 dark:hover:text-amber-200"
+                            >
+                              <Copy className="size-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
                               onClick={() => openEdit(course)}
                               aria-label={`ویرایش دوره ${course.title}`}
                               title="ویرایش"
@@ -1332,6 +1400,16 @@ export function CoursesModule() {
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={() => openDuplicate(course)}
+                      aria-label={`کپی دوره ${course.title} برای برگزاری مجدد`}
+                      className="h-11 rounded-xl border-amber-500/30 px-4 text-xs font-bold text-amber-700 hover:bg-amber-500/10 hover:text-amber-800 dark:border-amber-400/25 dark:text-amber-300 dark:hover:bg-amber-400/10 dark:hover:text-amber-200"
+                    >
+                      <Copy className="size-4" />
+                      کپی
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => openEdit(course)}
                       aria-label={`ویرایش دوره ${course.title}`}
                       className="h-11 rounded-xl px-5 text-xs font-bold"
@@ -1368,10 +1446,18 @@ export function CoursesModule() {
         <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base">
-              {editing ? "ویرایش دوره" : "ایجاد دوره جدید"}
+              {editing
+                ? "ویرایش دوره"
+                : duplicatedFrom
+                  ? "کپی دوره — برگزاری مجدد"
+                  : "ایجاد دوره جدید"}
             </DialogTitle>
             <DialogDescription>
-              اطلاعات دوره را کامل کنید؛ فیلدهای عنوان، توضیحات و نوع الزامی هستند.
+              {editing
+                ? "اطلاعات دوره را کامل کنید؛ فیلدهای عنوان، توضیحات و نوع الزامی هستند."
+                : duplicatedFrom
+                  ? `محتوای دوره‌ی «${duplicatedFrom}» پیش‌پر شده است؛ تاریخ‌ها و ظرفیت را ویرایش و ذخیره کنید. کپی به‌صورت «پیش‌نویس» ساخته می‌شود و دوره‌ی قبلی دست‌نخورده باقی می‌ماند.`
+                  : "اطلاعات دوره را کامل کنید؛ فیلدهای عنوان، توضیحات و نوع الزامی هستند."}
             </DialogDescription>
           </DialogHeader>
 

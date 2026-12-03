@@ -62,9 +62,10 @@ rsync -a --delete \
   --exclude '/tool-results' \
   --exclude '/upload' \
   --exclude '/agent-ctx' \
+  --exclude '/tmp-scripts' \
   --exclude '/public/Download' \
   --exclude '/download' \
-  --exclude '/public/uploads/assignments' \
+  --exclude '/public/uploads/stream-chat' \\n  --exclude '/public/uploads/assignments' \
   --exclude '/public/uploads/certificates' \
   --exclude '/deploy/turn/private' \
   --exclude '/screenshots' \
@@ -179,6 +180,7 @@ for CRITICAL in \
   "src/app/api/streams/[id]/route.ts" \
   "src/app/api/streams/[id]/join/route.ts" \
   "src/app/api/streams/[id]/leave/route.ts" \
+  "src/app/api/streams/[id]/chat-file/route.ts" \
   "src/app/api/admin/streams/route.ts" \
   "src/app/api/admin/streams/[id]/route.ts" \
   "src/app/api/admin/streams/[id]/kick/route.ts" \

@@ -54,9 +54,15 @@ export function signCertFileUrl(fileUrl: string | null | undefined): string {
   return `${clean}?sig=${exp}.${hmac(clean, exp)}`;
 }
 
-/** جداکردن query از fileUrl پیش از ذخیره در دیتابیس */
+/**
+ * جداکردن query از fileUrl پیش از ذخیره در دیتابیس.
+ * فقط مسیرهای محلی گواهینامه (/uploads/certificates/...) پاک‌سازی می‌شوند —
+ * لینک‌های خارجی (https://…) ممکن است query احراز هویت داشته باشند و
+ * دست‌نخورده باقی می‌مانند.
+ */
 export function stripCertSig(fileUrl: string | null | undefined): string {
   if (typeof fileUrl !== "string" || !fileUrl) return fileUrl ?? "";
+  if (!isCertFileUrl(fileUrl)) return fileUrl;
   return fileUrl.split("?")[0];
 }
 

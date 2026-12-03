@@ -3,14 +3,25 @@ import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
-import { bad, str, float } from "@/lib/api-helpers";
+import {
+  bad,
+  str,
+  float,
+  CERT_MANUAL_CODE_RE,
+  isValidCertFileUrl,
+} from "@/lib/api-helpers";
 import { signCertFileUrl, stripCertSig } from "@/lib/cert-files";
 
 /**
- * PATCH  /api/admin/certificates/[id] — ویرایش گواهینامه (معدل، توضیح، جایگزینی فایل)
+ * PATCH  /api/admin/certificates/[id] — ویرایش گواهینامه (کد رهگیری، دوره، معدل، توضیح، فایل)
  * DELETE /api/admin/certificates/[id] — حذف گواهینامه (فایل آپلودشده هم از دیسک پاک می‌شود)
  *
- * PATCH بدنه: { note?, grade?, fileUrl? } — فقط فیلدهای ارسالی تغییر می‌کنند.
+ * PATCH بدنه: { code?, courseId?, note?, grade?, fileUrl? } — فقط فیلدهای ارسالی تغییر می‌کنند.
+ *  · code: کد رهگیری دستی (حروف انگلیسی/رقم/خط تیره، ۳ تا ۴۰ نویسه، یکتا).
+ *  · courseId: دوره‌ی گواهینامه (اختیاری) — رشته‌ی خالی یا null یعنی «بدون دوره»؛
+ *    عنوان دوره هم به‌روز می‌شود. اعتبارسنجی ثبت‌نام و تکراری‌بودن فقط هنگام
+ *    تخصیص دوره‌ی جدید انجام می‌شود.
+ *  · fileUrl: فایل آپلودشده یا لینک مستقیم فایل (https://… / مسیر نسبی).
  */
 
 /** حذف فایل آپلودشده‌ی محلی از دیسک (فقط مسیرهای /uploads/certificates/...) */
@@ -44,14 +55,89 @@ export async function PATCH(
     const { id } = await params;
     const existing = await db.certificate.findUnique({
       where: { id },
-      select: { id: true, fileUrl: true },
+      select: { id: true, code: true, fileUrl: true, userId: true, courseId: true },
     });
     if (!existing) return bad("گواهینامه یافت نشد.", 404);
 
     const body = await req.json().catch(() => null);
     if (!body) return bad("بدنه درخواست نامعتبر است.");
 
-    const data: { note?: string; grade?: number | null; fileUrl?: string } = {};
+    const data: {
+      code?: string;
+      note?: string;
+      grade?: number | null;
+      fileUrl?: string;
+      courseId?: string | null;
+      courseTitle?: string;
+    } = {};
+
+    // — کد رهگیری (ویرایش دستی) — قالب و یکتایی (به‌جز خود همین گواهینامه) —
+    if ("code" in body) {
+      const code = str(body.code);
+      if (!CERT_MANUAL_CODE_RE.test(code)) {
+        return bad(
+          "کد رهگیری باید ۳ تا ۴۰ نویسه از حروف انگلیسی، رقم و خط تیره باشد (مثلاً AVD-3F9A2B1C)."
+        );
+      }
+      if (code !== existing.code) {
+        const clash = await db.certificate.findFirst({
+          where: { code, id: { not: id } },
+          select: { id: true },
+        });
+        if (clash) {
+          return bad(
+            `کد رهگیری «${code}» قبلاً برای گواهینامه‌ی دیگری استفاده شده است.`
+          );
+        }
+        data.code = code;
+      }
+    }
+
+    // — دوره (اختیاری) — رشته‌ی خالی/null یعنی «بدون دوره» —
+    if ("courseId" in body) {
+      const courseId = str(body.courseId);
+      if (!courseId) {
+        // حذف دوره از گواهینامه (گواهینامه‌ی مستقل)
+        data.courseId = null;
+        data.courseTitle = "";
+      } else {
+        const course = await db.course.findUnique({
+          where: { id: courseId },
+          select: { id: true, title: true },
+        });
+        if (!course) return bad("دوره یافت نشد.", 404);
+
+        if (courseId !== existing.courseId) {
+          // تخصیص دوره‌ی جدید — همان قواعد صدور: ثبت‌نام + نبود تکراری
+          const attended = await db.enrollment.findFirst({
+            where: {
+              userId: existing.userId,
+              course: course.title,
+              learnerList: true,
+          status: { not: "archived" },
+            },
+            select: { id: true },
+          });
+          if (!attended) {
+            return bad(
+              "این کاربر در این دوره ثبت‌نام نکرده است؛ گواهینامه فقط برای دوره‌ای که کاربر در آن شرکت کرده صادر می‌شود."
+            );
+          }
+          const dup = await db.certificate.findFirst({
+            where: { userId: existing.userId, courseId: course.id, id: { not: id } },
+            select: { id: true, code: true },
+          });
+          if (dup) {
+            return bad(
+              `برای این کاربر در این دوره قبلاً گواهینامه صادر شده است (کد ${dup.code}).`,
+              409
+            );
+          }
+        }
+        data.courseId = course.id;
+        data.courseTitle = course.title;
+      }
+    }
 
     if ("note" in body) {
       const note = str(body.note).slice(0, 300);
@@ -74,6 +160,11 @@ export async function PATCH(
     if ("fileUrl" in body) {
       const fileUrl = stripCertSig(str(body.fileUrl));
       if (!fileUrl) return bad("آدرس فایل گواهینامه نمی‌تواند خالی باشد.");
+      if (!isValidCertFileUrl(fileUrl)) {
+        return bad(
+          "آدرس فایل گواهینامه معتبر نیست — باید لینک مستقیم (https://…) یا مسیر نسبی (‏/uploads/…) باشد."
+        );
+      }
       data.fileUrl = fileUrl; // ذخیره‌سازی بدون query — امضا فقط در پاسخ/نمایش است
     }
 
