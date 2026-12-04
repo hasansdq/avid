@@ -56,6 +56,25 @@ export function toPublicChatSettings(s: ChatSettings): PublicChatSettings {
   };
 }
 
+/**
+ * آیا ویجت چت باید در صفحات سایت رندر شود؟ (بررسی سمت سرور)
+ *
+ * وضعیت سوییچ «فعال بودن چت» (ماژول مدیریت چت در پنل مدیر) هنگام رندر
+ * صفحه در سرور خوانده می‌شود تا با خاموش بودن چت، دکمه‌ی شناور پروفایل
+ * پشتیبان به‌کلی در HTML وارد نشود (نه اینکه فقط با جاوااسکریپت پنهان شود
+ * و هنگام بارگذاری صفحه لحظه‌ای دیده شود).
+ * در خطای دیتابیس، مقدار پیش‌فرض (فعال) برگردانده می‌شود تا خطای گذرا
+ * چت را به‌طور ناخواسته از سایت حذف نکند.
+ */
+export async function isChatWidgetActive(): Promise<boolean> {
+  try {
+    const settings = await getChatSettings();
+    return settings.isActive;
+  } catch {
+    return true;
+  }
+}
+
 /** سقف و کف مخفی‌شدن خودکار حباب خوش‌آمدگویی (ثانیه) — ۰ = بدون مخفی‌شدن */
 export const CHAT_WELCOME_AUTOHIDE_MIN = 0;
 export const CHAT_WELCOME_AUTOHIDE_MAX = 300;

@@ -27,7 +27,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { faDigits } from "@/lib/fa";
-import { isValidNationalId, normalizeNationalId } from "@/lib/national-id";
 
 /** اطلاعات کلاس از صفحه‌ی سرور — null یعنی لینک نامعتبر/کلاس حذف شده */
 export interface JoinClassInfo {
@@ -124,7 +123,6 @@ export function ClassJoinPage({
   const [pendingToken, setPendingToken] = React.useState("");
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
-  const [nationalId, setNationalId] = React.useState("");
   const [registering, setRegistering] = React.useState(false);
 
   // — عضویت و نتیجه —
@@ -298,11 +296,6 @@ export function ClassJoinPage({
       toast.error("لطفاً نام خانوادگی خود را کامل وارد کنید.");
       return;
     }
-    const cleanNationalId = normalizeNationalId(nationalId);
-    if (cleanNationalId !== "" && !isValidNationalId(cleanNationalId)) {
-      toast.error("کد ملی ۱۰ رقمی معتبر وارد کنید یا این فیلد را خالی بگذارید.");
-      return;
-    }
 
     setRegistering(true);
     try {
@@ -313,7 +306,6 @@ export function ClassJoinPage({
           pendingToken,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
-          ...(cleanNationalId !== "" ? { nationalId: cleanNationalId } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as PhoneRegisterResult;
@@ -788,25 +780,6 @@ export function ClassJoinPage({
                             className="h-12 rounded-xl"
                           />
                         </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label
-                          htmlFor="join-nid"
-                          className="text-sm font-bold text-foreground/90"
-                        >
-                          کد ملی (اختیاری)
-                        </Label>
-                        <Input
-                          id="join-nid"
-                          value={nationalId}
-                          onChange={(e) => setNationalId(e.target.value)}
-                          placeholder="۱۰ رقم کد ملی — در صورت تمایل"
-                          dir="ltr"
-                          inputMode="numeric"
-                          maxLength={12}
-                          className="h-12 rounded-xl"
-                        />
                       </div>
 
                       <Button

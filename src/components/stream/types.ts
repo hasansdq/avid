@@ -17,13 +17,15 @@ export interface RoomUser {
   /** میزبانِ مدیرِ سایت — نشان «admin» کنار نام استاد */
   admin?: boolean;
   role: StreamRole;
+  /** دانشجو اجازه‌ی «فقط صدا» دارد (تایید استاد) — مبنای دکمه‌ی قطع صدای استاد */
+  granted?: boolean;
 }
 
 /** فایل پیوست پیام چت (فقط میزبان) — آپلودشده در اپ اصلی و ثبت‌شده در گالری مدیر */
 export interface ChatFile {
   /** نام اصلی فایل (نمایش به کاربر) */
   name: string;
-  /** مسیر خصوصی فایل (/uploads/stream-chat/…) */
+  /** مسیر عمومی فایل (/uploads/stream-chat/…) */
   url: string;
   /** حجم به بایت */
   size: number;
@@ -44,14 +46,15 @@ export interface ChatMsg {
   ts: number;
 }
 
-/** نوع درخواست رسانه‌ی دانشجو — «فقط صدا» یا «تصویر و گفتگو» */
+/** نوع درخواست رسانه‌ی دانشجو — از این پس فقط «audio» (اجازه‌ی صحبت با
+ *  آیکون دست)؛ «av» صرفاً برای سازگاری قدیمی نوع باقی مانده و دیگر استفاده نمی‌شود */
 export type MediaRequestKind = "av" | "audio";
 
-/** درخواست دانشجو برای اجازه‌ی تصویر/صدا (نمایش فقط برای استاد) */
+/** درخواست دانشجو برای اجازه‌ی صحبت (نمایش فقط برای استاد) — همیشه فقط صدا */
 export interface MediaRequest {
   userId: string;
   name: string;
-  /** چیزی که دانشجو خواسته — av: تصویر+صدا، audio: فقط صدا */
+  /** همیشه "audio" — سرور هر kind دیگری را «فقط صدا» تفسیر می‌کند */
   kind: MediaRequestKind;
   ts: number;
 }

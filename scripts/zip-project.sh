@@ -65,7 +65,8 @@ rsync -a --delete \
   --exclude '/tmp-scripts' \
   --exclude '/public/Download' \
   --exclude '/download' \
-  --exclude '/public/uploads/stream-chat' \\n  --exclude '/public/uploads/assignments' \
+  --exclude '/public/uploads/stream-chat' \
+  --exclude '/public/uploads/assignments' \
   --exclude '/public/uploads/certificates' \
   --exclude '/deploy/turn/private' \
   --exclude '/screenshots' \

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { DEFAULT_SETTINGS } from "@/lib/default-settings";
 import type { SiteSettings } from "@prisma/client";
 import { ClassJoinPage, type JoinClassInfo } from "@/components/site/class-join-page";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 
 /**
  * صفحه‌ی لینک دعوت کلاس — /join/{inviteSlug}
@@ -65,7 +65,7 @@ export default async function JoinClassRoute({ params }: PageProps) {
     <>
       <ClassJoinPage classInfo={classInfo} settings={settings} />
       {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ در همه‌ی صفحات */}
-      <ChatWidget />
+      <ChatWidgetLoader />
     </>
   );
 }

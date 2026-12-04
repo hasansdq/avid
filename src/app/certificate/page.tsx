@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SiteTextsProvider } from "@/components/site/editable-texts";
 import { getSiteTextsServerContext } from "@/lib/site-texts-server";
 import { CertificateVerifyPage } from "@/components/site/certificate-verify-page";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 
 export const metadata: Metadata = {
   title: "استعلام گواهی‌نامه | آوید",
@@ -26,7 +26,7 @@ export default async function Certificate() {
         <CertificateVerifyPage settings={textsCtx.settings} />
       </SiteTextsProvider>
       {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ در همه‌ی صفحات */}
-      <ChatWidget />
+      <ChatWidgetLoader />
     </>
   );
 }

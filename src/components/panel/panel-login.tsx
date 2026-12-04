@@ -8,7 +8,6 @@ import {
   ArrowRight,
   Clock3,
   GraduationCap,
-  IdCard,
   KeyRound,
   Loader2,
   MessageSquareText,
@@ -25,11 +24,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { faDigits } from "@/lib/fa";
-import {
-  isValidNationalId,
-  normalizeNationalId,
-  toEnDigits,
-} from "@/lib/national-id";
 
 /** مدت شمارش معکوس ارسال مجدد کد (ثانیه) */
 const RESEND_SECONDS = 120;
@@ -72,7 +66,9 @@ interface PhoneRegisterResult {
  *        ↳ شماره از قبل ثبت شده → نشست ست می‌شود و مستقیم وارد پنل می‌شود
  *        ↳ شماره ثبت نشده → توکن نیمه‌کاره صادر و به مرحله‌ی ۲ می‌رود
  *  • مرحله‌ی ۲ — ثبت‌نام (فقط شماره‌های جدید):
- *      نام + نام خانوادگی + کد ملی (اختیاری)
+ *      نام + نام خانوادگی
+ *      (فیلد کد ملی بنا به درخواست از فرم حذف شده است — کاربر می‌تواند
+ *      بعداً در صورت نیاز از پنل/مدیر تکمیل کند)
  *      → POST /api/user/phone/register (توکن یک‌بارمصرف)
  *      → onLoggedIn() — ورود به پنل کاربر
  */
@@ -108,8 +104,6 @@ export function PanelLogin({
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
   const [nameError, setNameError] = React.useState("");
-  const [nationalId, setNationalId] = React.useState("");
-  const [nationalIdError, setNationalIdError] = React.useState("");
   const [registering, setRegistering] = React.useState(false);
 
   // شمارش معکوس ارسال مجدد کد
@@ -123,7 +117,6 @@ export function PanelLogin({
   function clearErrors() {
     setPhoneError("");
     setNameError("");
-    setNationalIdError("");
     setFormError("");
   }
 
@@ -238,14 +231,6 @@ export function PanelLogin({
       setNameError("لطفاً نام خانوادگی خود را کامل وارد کنید.");
       return;
     }
-    // کد ملی اختیاری — اگر چیزی وارد شده باشد باید معتبر باشد
-    const cleanNid = normalizeNationalId(nationalId);
-    if (cleanNid !== "" && !isValidNationalId(cleanNid)) {
-      setNationalIdError(
-        "کد ملی ۱۰ رقمی معتبر وارد کنید یا این فیلد را خالی بگذارید."
-      );
-      return;
-    }
 
     clearErrors();
     setRegistering(true);
@@ -257,8 +242,6 @@ export function PanelLogin({
           pendingToken,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
-          // کد ملی اختیاری — فقط وقتی پر شده ارسال می‌شود
-          ...(cleanNid !== "" ? { nationalId: cleanNid } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as PhoneRegisterResult;
@@ -660,55 +643,6 @@ export function PanelLogin({
                 {nameError}
               </p>
             ) : null}
-
-            {/* کد ملی (اختیاری) */}
-            <div className="space-y-2">
-              <Label
-                htmlFor="panel-nationalId"
-                className="flex items-center gap-2 text-sm font-bold text-foreground/90"
-              >
-                <IdCard className="size-4 text-teal-600 dark:text-teal-300" />
-                کد ملی
-                <span className="text-[0.65rem] font-semibold text-muted-foreground">
-                  (اختیاری)
-                </span>
-              </Label>
-              <div className="relative">
-                <IdCard className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  id="panel-nationalId"
-                  value={nationalId}
-                  onChange={(e) => {
-                    setNationalId(
-                      toEnDigits(e.target.value)
-                        .replace(/\D/g, "")
-                        .slice(0, 10)
-                    );
-                    if (nationalIdError) setNationalIdError("");
-                  }}
-                  placeholder="1234567891"
-                  dir="ltr"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  aria-invalid={!!nationalIdError}
-                  className="h-12 rounded-xl border-foreground/[0.09] bg-foreground/[0.02] pr-10 text-center font-black tabular-nums placeholder:text-muted-foreground/50 focus-visible:ring-teal-500/30 disabled:opacity-60 dark:border-white/10 dark:bg-white/[0.04] dark:focus-visible:ring-teal-400/40"
-                  disabled={registering}
-                />
-              </div>
-              {nationalIdError ? (
-                <p
-                  className="select-none text-xs font-bold leading-5 text-red-600 dark:text-red-300"
-                  role="alert"
-                >
-                  {nationalIdError}
-                </p>
-              ) : (
-                <p className="select-none text-[0.65rem] font-semibold leading-5 text-muted-foreground">
-                  با ثبت کد ملی، گواهی‌نامه‌های شما با استعلام کد ملی قابل
-                  بررسی و دانلود خواهد بود.
-                </p>
-              )}
-            </div>
 
             <Button
               type="submit"

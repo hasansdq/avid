@@ -710,6 +710,8 @@ function roomUsers(room: StreamRoom, exceptSocketId?: string) {
       admin: m.admin,
       role: m.role,
       socketId: m.socketId,
+      // دانشجو اجازه‌ی «فقط صدا» دارد؟ (تایید استاد — برای دکمه‌ی قطع صدای استاد)
+      granted: m.userId !== null && room.granted.has(m.userId),
     }));
 }
 
@@ -936,6 +938,7 @@ io.on("connection", (socket: Socket) => {
       name: memberDisplay.name,
       admin: memberDisplay.admin,
       role: memberRole,
+      granted: auth.userId !== null && room.granted.has(auth.userId),
     });
 
     ack?.({
@@ -1104,10 +1107,11 @@ io.on("connection", (socket: Socket) => {
     });
   });
 
-  /* ———————————— اجازه‌ی رسانه (تصویر/صدای دانشجو) ———————————— */
+  /* ———————————— اجازه‌ی رسانه (فقط صدای دانشجو — آیکون دست) ———————————— */
 
-  /** دانشجو درخواست روشن‌کردن دوربین/میکروفون خود را دارد — kind مشخص
-   *  می‌کند «فقط صدا» (audio) خواسته یا «تصویر و گفتگو» (av) */
+  /** دانشجو با آیکون «دست» درخواست اجازه‌ی صحبت می‌دهد — صرف‌نظر از kind
+   *  فرستاده‌شده، درخواست همیشه «فقط صدا» تفسیر می‌شود؛ تصویر دانشجو
+   *  هرگز به استریم راه ندارد (پخش دانشجو = فقط میکروفون، آن هم با اجازه) */
   socket.on(
     "media:request",
     (data: { streamId?: string; kind?: string }) => {
@@ -1118,7 +1122,7 @@ io.on("connection", (socket: Socket) => {
       const member = room?.members.get(socket.id);
       if (!room || !member || member.role !== "student") return; // فقط دانشجو
       touchRoom(room);
-      const kind = data.kind === "audio" ? "audio" : "av";
+      const kind = "audio"; // اجازه‌ی «فقط صدا» — همیشه
       // به همه‌ی سوکت‌های استادِ همین جلسه
       for (const m of Array.from(room.members.values())) {
         if (m.role === "host") {
@@ -1145,6 +1149,12 @@ io.on("connection", (socket: Socket) => {
     touchRoom(room);
     const grant = data.grant === true;
     if (grant) room.granted.add(data.userId);
+    // اجازه‌ی «فقط صدا» تایید/رد شد — همه‌ی اعضای اتاق (به‌ویژه سوکت‌های
+    // دیگر استاد) نشان اجازه را به‌روز می‌کنند
+    io.to(`stream:${data.streamId}`).emit("user-grant-changed", {
+      userId: data.userId,
+      granted: room.granted.has(data.userId),
+    });
     // به همه‌ی سوکت‌های آن دانشجو
     for (const m of Array.from(room.members.values())) {
       if (m.userId === data.userId) {
@@ -1165,6 +1175,11 @@ io.on("connection", (socket: Socket) => {
     if (member.role !== "host" || !isHostOfStream(auth, data.streamId)) return;
     touchRoom(room);
     room.granted.delete(data.userId);
+    // اجازه پس گرفته شد — همه‌ی اعضای اتاق نشان اجازه را به‌روز می‌کنند
+    io.to(`stream:${data.streamId}`).emit("user-grant-changed", {
+      userId: data.userId,
+      granted: false,
+    });
     for (const m of Array.from(room.members.values())) {
       if (m.userId === data.userId) io.to(m.socketId).emit("media:revoked");
     }

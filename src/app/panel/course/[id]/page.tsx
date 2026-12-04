@@ -5,7 +5,7 @@ import type { Course, SiteSettings } from "@prisma/client";
 import { db } from "@/lib/db";
 import { DEFAULT_SETTINGS } from "@/lib/default-settings";
 import { CoursePageApp } from "@/components/panel/course/course-page-app";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 
 /**
  * صفحه‌ی مستقل و قابل‌اشتراک هر دوره (پنل کاربران و اساتید) —
@@ -14,7 +14,12 @@ import { ChatWidget } from "@/components/chat/chat-widget";
  * لینک صفحه قابل اشتراک‌گذاری است: هر بیننده (حتی مهمانِ بدون حساب)
  * اطلاعات عمومی دوره را می‌بیند؛ کاربرِ ثبت‌نام‌کرده وضعیت خود و استادِ
  * مالک، پرداخت‌ها/اقساط همان دوره را یک‌جا می‌بیند.
+ *
+ * force-dynamic: وضعیت سوییچ «فعال بودن چت» (ChatWidgetLoader) باید در هر
+ * درخواست تازه خوانده شود تا خاموش/روشن کردن چت از پنل مدیر بلافاصله
+ * روی ویجت چت همین صفحه اعمال شود.
  */
+export const dynamic = "force-dynamic";
 
 const getSettings = cache(async (): Promise<SiteSettings> => {
   try {
@@ -67,7 +72,7 @@ export default async function CoursePage({
     <>
       <CoursePageApp settings={settings} courseId={id} />
       {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ در همه‌ی صفحات */}
-      <ChatWidget />
+      <ChatWidgetLoader />
     </>
   );
 }

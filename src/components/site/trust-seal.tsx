@@ -23,6 +23,24 @@ type SealState = "loading" | "loaded" | "error" | "none";
 /** اگر تصویر بدون پاسخ ماند، بعد از این مدت حالت خطا نشان می‌دهیم (شنونده‌ی load همچنان فعال می‌ماند) */
 const HANG_TIMEOUT_MS = 12_000;
 
+/** افزودن «async» به تگ‌های اسکریپتِ خارجیِ کد خام در لحظه‌ی رندر.
+ *
+ * اسکریپت‌های رسمی اینماد «مسدودکننده‌ی پارسر» (parser-blocking) هستند؛ اگر
+ * سرور اینماد کند پاسخ دهد یا در دسترس نباشد، مرورگر تجزیه‌ی ادامه‌ی HTML
+ * را تا ابد متوقف می‌کند — یعنی هر چه بعد از فوتر است (ویجت چت پشتیبانی،
+ * اسکریپت‌های هیدرِیشن ری‌اکت و…) هرگز لود نمی‌شود و کل صفحه «نیمه‌کاره»
+ * می‌ماند. با async، اسکریپت همچنان از همان نشانی رسمی با همان پارامترها
+ * بارگذاری و اجرا می‌شود؛ فقط دیگر پارسر را نمی‌بندد. آدرس/پارامترها و
+ * بقیه‌ی کد عیناً و بدون تغییر باقی می‌مانند (معیار رسمی اینماد حفظ نشانی
+ * و پارامترهای تایید است، نه ویژگی بارگذاری). */
+function makeExternalScriptsAsync(html: string): string {
+  return html.replace(
+    /<script\b([^>]*?)\ssrc\s*=/gi,
+    (match, attrs: string) =>
+      /\basync\b/i.test(attrs) ? match : `<script async ${attrs} src=`
+  );
+}
+
 /** href صفحه‌ی تأیید رسمی را از خودِ کد استخراج می‌کند (بدون تغییر کد) —
  *  موجودیت‌های HTML فرارشده decode می‌شوند تا پیوند جایگزین همان مقصد
  *  لینک رسمی باشد (&amp; → & و …)، نه نشانی‌ای با پارامتر فرارشده. */
@@ -80,6 +98,8 @@ export function TrustSeal({
 
   const verifyHref = React.useMemo(() => extractVerifyHref(html), [html]);
   const toneClasses = TONE_CLASSES[tone];
+  /** کد خام برای رندر — فقط اسکریپت‌های خارجی async می‌شوند (بقیه عیناً) */
+  const renderHtml = React.useMemo(() => makeExternalScriptsAsync(html), [html]);
 
   React.useEffect(() => {
     const root = rawRef.current;
@@ -121,17 +141,18 @@ export function TrustSeal({
   }, [html]);
 
   if (state === "none") {
-    // کدی بدون تصویر — عیناً رندر می‌شود
-    return <div ref={rawRef} dangerouslySetInnerHTML={{ __html: html }} />;
+    // کدی بدون تصویر — عیناً رندر می‌شود (فقط اسکریپت‌های خارجی async شده‌اند)
+    return <div ref={rawRef} dangerouslySetInnerHTML={{ __html: renderHtml }} />;
   }
 
   return (
     <div className="flex flex-col items-center justify-center gap-2">
-      {/* کد رسمی — عیناً و بدون تغییر */}
+      {/* کد رسمی — عیناً و بدون تغییر (فقط اسکریپت‌های خارجی async شده‌اند تا
+          کندی سرور اینماد/زرین‌پال بارگذاری بقیه‌ی صفحه را متوقف نکند) */}
       <div
         ref={rawRef}
         className={`flex items-center justify-center [&_img]:h-auto [&_img]:w-auto ${maxImgClass}`}
-        dangerouslySetInnerHTML={{ __html: html }}
+        dangerouslySetInnerHTML={{ __html: renderHtml }}
       />
 
       {/* تا رسیدن تصویر از سرور رسمی، جای لوگو خالی نمی‌ماند */}

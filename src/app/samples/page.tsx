@@ -4,7 +4,7 @@ import { resolveFontFamilies } from "@/lib/fonts";
 import { SamplesPage } from "@/components/site/samples-page";
 import { SiteTextsProvider } from "@/components/site/editable-texts";
 import { getSiteTextsServerContext } from "@/lib/site-texts-server";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 import { getPublishedCategoriesWithItems } from "@/lib/sample-questions-server";
 import { SAMPLE_QUESTIONS_GALLERY_SECTION } from "@/lib/sample-questions";
 
@@ -63,7 +63,7 @@ export default async function SamplesRoute() {
         />
       </SiteTextsProvider>
       {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ */}
-      <ChatWidget />
+      <ChatWidgetLoader />
     </>
   );
 }

@@ -22,7 +22,7 @@ import { Register } from "@/components/site/register";
 import { Videos } from "@/components/site/videos";
 import { Testimonials } from "@/components/site/testimonials";
 import { Footer } from "@/components/site/footer";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 import {
   SiteTextsProvider,
   type SiteTextFontOption,
@@ -223,7 +223,7 @@ export default async function Home() {
         </SiteTextsProvider>
 
         {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ در همه‌ی صفحات */}
-        <ChatWidget />
+        <ChatWidgetLoader />
       </div>
     </ParallaxProvider>
   );

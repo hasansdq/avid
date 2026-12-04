@@ -141,7 +141,7 @@ export function useStreamRoom(
   const [chat, setChat] = useState<ChatMsg[]>([]);
   const [kicked, setKicked] = useState(false);
   const [granted, setGranted] = useState(false);
-  const [requestedKind, setRequestedKind] = useState<MediaRequestKind>("av");
+  const [requestedKind, setRequestedKind] = useState<MediaRequestKind>("audio");
   const [requestPending, setRequestPending] = useState(false);
   const [mediaRequests, setMediaRequests] = useState<MediaRequest[]>([]);
   const [remotePublishers, setRemotePublishers] = useState<
@@ -615,14 +615,26 @@ export function useStreamRoom(
     /* — حضور اعضا — */
     socket.on(
       "user-joined",
-      (data: { userId: string | null; name: string; admin?: boolean; role: StreamRole }) => {
+      (data: {
+        userId: string | null;
+        name: string;
+        admin?: boolean;
+        role: StreamRole;
+        granted?: boolean;
+      }) => {
         setUsers((prev) => {
           if (data.userId) {
             if (prev.some((u) => u.userId === data.userId)) {
               // به‌روزرسانی نام/نشان عضو موجود (مثلاً سوکت دوم همان کاربر)
               return prev.map((u) =>
                 u.userId === data.userId
-                  ? { ...u, name: data.name, admin: data.admin, role: data.role }
+                  ? {
+                      ...u,
+                      name: data.name,
+                      admin: data.admin,
+                      role: data.role,
+                      granted: data.granted,
+                    }
                   : u
               );
             }
@@ -637,6 +649,7 @@ export function useStreamRoom(
               name: data.name,
               admin: data.admin,
               role: data.role,
+              granted: data.granted,
             },
           ];
         });
@@ -660,6 +673,22 @@ export function useStreamRoom(
             prev.filter((r) => r.userId !== data.userId)
           );
         }
+      }
+    );
+
+    /* — تغییر اجازه‌ی «فقط صدا»ی دانشجو (تایید/بازپس‌گیری استاد) —
+     *  فهرست حاضران را به‌روز می‌کند تا دکمه‌ی «قطع صدا»ی استاد دقیق باشد */
+    socket.on(
+      "user-grant-changed",
+      (data: { userId?: string; granted?: boolean }) => {
+        if (typeof data?.userId !== "string") return;
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.userId === data.userId
+              ? { ...u, granted: data.granted === true }
+              : u
+          )
+        );
       }
     );
 
@@ -1085,10 +1114,12 @@ export function useStreamRoom(
   }, [streamId]);
 
   const requestMedia = useCallback(
-    (kind: MediaRequestKind) => {
-      setRequestedKind(kind);
+    (_kind: MediaRequestKind) => {
+      // دانشجو فقط «صدا» درخواست می‌کند (آیکون دست) — تصویر او هرگز به
+      // استریم راه ندارد؛ سرور هم هر kind دیگری را "audio" تفسیر می‌کند
+      setRequestedKind("audio");
       setRequestPending(true);
-      socketRef.current?.emit("media:request", { streamId, kind });
+      socketRef.current?.emit("media:request", { streamId, kind: "audio" });
     },
     [streamId]
   );
@@ -1097,6 +1128,13 @@ export function useStreamRoom(
     (userId: string, grant: boolean) => {
       socketRef.current?.emit("media:response", { streamId, userId, grant });
       setMediaRequests((prev) => prev.filter((r) => r.userId !== userId));
+      // به‌روزرسانی خوش‌بینانه‌ی نشان اجازه در فهرست حاضران (رویداد
+      // user-grant-changed سرور هم می‌رسد و همان را تایید می‌کند)
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.userId === userId ? { ...u, granted: grant } : u
+        )
+      );
     },
     [streamId]
   );
@@ -1104,6 +1142,12 @@ export function useStreamRoom(
   const revokeMedia = useCallback(
     (userId: string) => {
       socketRef.current?.emit("media:revoke", { streamId, userId });
+      // به‌روزرسانی خوش‌بینانه — رویداد سرور هم می‌رسد
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.userId === userId ? { ...u, granted: false } : u
+        )
+      );
     },
     [streamId]
   );

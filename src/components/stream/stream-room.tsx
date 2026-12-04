@@ -449,12 +449,12 @@ function PeoplePanel({ room }: { room: UseStreamRoom }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {/* درخواست‌های تصویر/صدا — فقط استاد */}
+      {/* درخواست‌های اجازه‌ی صحبت (فقط صدا) — فقط استاد */}
       {isHost && room.mediaRequests.length > 0 ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.07] p-2.5">
           <p className="mb-2 flex items-center gap-1.5 text-[0.65rem] font-black text-amber-700 dark:text-amber-300">
             <UserCheck className="size-3.5" />
-            درخواست‌های اتصال ({faDigits(room.mediaRequests.length)})
+            درخواست‌های صحبت ({faDigits(room.mediaRequests.length)})
           </p>
           <div className="flex flex-col gap-1.5">
             {room.mediaRequests.map((r) => (
@@ -464,18 +464,14 @@ function PeoplePanel({ room }: { room: UseStreamRoom }) {
               >
                 <span
                   className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                  title={r.kind === "audio" ? "درخواست اتصال صدا" : "درخواست تصویر و گفتگو"}
+                  title="درخواست اجازه‌ی صحبت — فقط صدا"
                 >
-                  {r.kind === "audio" ? (
-                    <Mic className="size-3.5" />
-                  ) : (
-                    <Video className="size-3.5" />
-                  )}
+                  <Mic className="size-3.5" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-bold">{r.name}</span>
                   <span className="block text-[0.6rem] font-bold text-amber-700 dark:text-amber-300">
-                    {r.kind === "audio" ? "درخواست اتصال صدا" : "درخواست تصویر و گفتگو"}
+                    درخواست اجازه‌ی صحبت — فقط صدا
                   </span>
                 </span>
                 <Button
@@ -544,22 +540,26 @@ function PeoplePanel({ room }: { room: UseStreamRoom }) {
                   {u.name}
                   {isPublishing ? (
                     <span className="ms-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[0.55rem] font-black text-violet-700 dark:text-violet-300">
-                      در حال پخش
+                      در حال صحبت
+                    </span>
+                  ) : u.granted ? (
+                    <span className="ms-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[0.55rem] font-black text-emerald-700 dark:text-emerald-300">
+                      اجازه‌ی صدا دارد
                     </span>
                   ) : null}
                 </span>
                 {isHost && u.userId ? (
                   <div className="flex shrink-0 items-center gap-1">
-                    {isPublishing ? (
+                    {u.granted || isPublishing ? (
                       <Button
                         size="icon"
                         variant="ghost"
                         onClick={() => room.revokeMedia(u.userId as string)}
-                        aria-label={`بازپس‌گیری اجازه‌ی ${u.name}`}
-                        title="بازپس‌گیری اجازه‌ی تصویر و صدا"
+                        aria-label={`قطع صدای ${u.name}`}
+                        title="قطع صدای دانشجو (بازپس‌گیری اجازه)"
                         className="size-8 rounded-lg text-amber-600 hover:bg-amber-500/10 dark:text-amber-300"
                       >
-                        <VideoOff className="size-3.5" />
+                        <MicOff className="size-3.5" />
                       </Button>
                     ) : null}
                     <Button
@@ -892,7 +892,7 @@ function HostLandscapeControls({ room }: { room: UseStreamRoom }) {
   );
 }
 
-/** کنترل‌های دانشجو در نوار پایین قاب افقی — کیفیت + درخواست/قطع رسانه */
+/** کنترل‌های دانشجو در نوار پایین قاب افقی — کیفیت + دست (اجازه‌ی «فقط صدا») */
 function StudentLandscapeControls({ room }: { room: UseStreamRoom }) {
   return (
     <>
@@ -905,36 +905,46 @@ function StudentLandscapeControls({ room }: { room: UseStreamRoom }) {
               درخواست ارسال شد — در انتظار پاسخ استاد
             </span>
           ) : (
-            <>
-              <LandscapeToolButton
-                icon={Hand}
-                tone="amber"
-                title="درخواست اجازه‌ی اتصال صدا"
-                onClick={() => room.requestMedia("audio")}
-              />
-              <LandscapeToolButton
-                icon={Video}
-                tone="primary"
-                title="درخواست تصویر و گفتگو"
-                onClick={() => room.requestMedia("av")}
-              />
-            </>
+            <LandscapeToolButton
+              icon={Hand}
+              tone="amber"
+              title="درخواست اجازه‌ی صحبت (فقط صدا)"
+              onClick={() => room.requestMedia("audio")}
+            />
           )
         ) : room.publishing ? (
-          <LandscapeToolButton
-            icon={Square}
-            tone="amber"
-            strokeWidth={2.4}
-            title="قطع تصویر و صدای من"
-            onClick={room.stopPublishing}
-          />
+          <>
+            <LandscapeToolButton
+              icon={room.micMuted ? MicOff : Mic}
+              tone={room.micMuted ? "danger" : "glass"}
+              title={room.micMuted ? "وصل کردن صدای من" : "قطع صدای من"}
+              onClick={room.toggleMic}
+            />
+            <LandscapeToolButton
+              icon={Square}
+              tone="amber"
+              strokeWidth={2.4}
+              title="پایان ارسال صدای من"
+              onClick={room.stopPublishing}
+            />
+          </>
         ) : (
-          <span className="flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[0.6rem] font-black text-emerald-300">
-            <UserCheck className="size-3.5" />
-            {room.requestedKind === "audio"
-              ? "اجازه‌ی صدا تایید شد"
-              : "اجازه‌ی شما تایید شد"}
-          </span>
+          <>
+            <LandscapeToolButton
+              icon={Mic}
+              tone="primary"
+              title="شروع ارسال صدا"
+              onClick={() =>
+                void room
+                  .startBroadcast("audio")
+                  .catch((e: Error) => toast.error(e.message))
+              }
+            />
+            <span className="flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[0.6rem] font-black text-emerald-300">
+              <UserCheck className="size-3.5" />
+              اجازه‌ی صدا تایید شد
+            </span>
+          </>
         )
       ) : null}
     </>
@@ -1156,12 +1166,19 @@ function LandscapeOverlay({
                   />
                 ))}
               {!isHost && room.publishing && room.localStream ? (
-                <VideoTile
-                  stream={room.localStream}
-                  muted
-                  className="aspect-video w-28 shrink-0 border border-emerald-400/40"
-                  label="شما"
-                />
+                room.localStream.getVideoTracks().length > 0 ? (
+                  <VideoTile
+                    stream={room.localStream}
+                    muted
+                    className="aspect-video w-28 shrink-0 border border-emerald-400/40"
+                    label="شما"
+                  />
+                ) : (
+                  <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-2 text-[0.65rem] font-black text-emerald-300">
+                    <Mic className="size-3.5" />
+                    {room.micMuted ? "صدای شما قطع است" : "صدای شما پخش می‌شود"}
+                  </span>
+                )
               ) : null}
             </div>
           ) : null}
@@ -1429,19 +1446,24 @@ function VideoStage({
               />
             ))}
           {!isHost && room.publishing && room.localStream ? (
-            <VideoTile
-              stream={room.localStream}
-              muted
-              className="aspect-video w-28 shrink-0 border border-emerald-400/40"
-              label="شما"
-            />
+            room.localStream.getVideoTracks().length > 0 ? (
+              <VideoTile
+                stream={room.localStream}
+                muted
+                className="aspect-video w-28 shrink-0 border border-emerald-400/40"
+                label="شما"
+              />
+            ) : (
+              <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-2 text-[0.65rem] font-black text-emerald-300">
+                <Mic className="size-3.5" />
+                {room.micMuted ? "صدای شما قطع است" : "صدای شما پخش می‌شود"}
+              </span>
+            )
           ) : null}
           {!isHost && room.granted && !room.publishing ? (
             <span className="flex items-center gap-1.5 whitespace-nowrap px-2 text-[0.65rem] font-black text-emerald-300">
               <Check className="size-3.5" />
-              {room.requestedKind === "audio"
-                ? "اجازه‌ی صدا تایید شد — صدای شما پخش می‌شود"
-                : "اجازه‌ی شما تایید شد — تصویر و گفتگوی شما پخش می‌شود"}
+              اجازه‌ی صحبت تایید شد — می‌توانید صحبت کنید
             </span>
           ) : null}
         </div>
@@ -1506,7 +1528,7 @@ function VideoStage({
  * صفحه‌ی کلاس آنلاین — نمای مشترک استاد و دانشجو:
  *  • استاد: شروع پخش صدا/تصویر، اشتراک صفحه، اخراج/اجازه، پایان جلسه
  *  • دانشجو: تماشا با کیفیت دلخواه (بهینه برای سرعت کم)، چت، درخواست
- *    تصویر و گفتگو
+ *    اجازه‌ی صحبت با آیکون «دست» (فقط صدا — تصویر دانشجو هرگز پخش نمی‌شود)
  *
  * موبایل: نمایش افقی تمام‌صفحه برای «همه‌ی نقش‌ها» (استاد/مدار/دانشجو)
  * به‌صورت خودکار فعال است — کنترل‌های نقش در نوار پایین قاب افقی
@@ -1534,25 +1556,20 @@ export function StreamRoom({ session }: { session: StreamSession }) {
   const [landscapeOn, setLandscapeOn] = React.useState(true);
   const [autoStartTried, setAutoStartTried] = React.useState(false);
 
-  // دانشجو: با دریافت اجازه، دوربین/میکروفون خودش وصل می‌شود — با همان
-  // حالتی که درخواست داده: «فقط صدا» (دست) یا «تصویر و گفتگو» (دوربین)
+  // دانشجو: با دریافت اجازه‌ی استاد (آیکون دست)، فقط میکروفون او وصل
+  // می‌شود و «فقط صدایش» پخش می‌شود — تصویر دانشجو هرگز به استریم راه ندارد
   React.useEffect(() => {
     if (isHost || !room.granted || room.publishing || autoStartTried) return;
     setAutoStartTried(true);
-    const kind = room.requestedKind === "audio" ? "audio" : "av";
     void room
-      .startBroadcast(kind)
+      .startBroadcast("audio")
       .then(() =>
-        toast.success(
-          kind === "audio"
-            ? "اجازه‌ی استاد دریافت شد — صدای شما پخش می‌شود."
-            : "اجازه‌ی استاد دریافت شد — تصویر و صدای شما پخش می‌شود."
-        )
+        toast.success("اجازه‌ی استاد دریافت شد — صدای شما پخش می‌شود.")
       )
       .catch(() => {
-        toast.error("اتصال میکروفون/دوربین ناموفق بود؛ دسترسی مرورگر را بررسی کنید.");
+        toast.error("اتصال میکروفون ناموفق بود؛ دسترسی مرورگر را بررسی کنید.");
       });
-  }, [isHost, room, room.granted, room.publishing, room.requestedKind, autoStartTried]);
+  }, [isHost, room, room.granted, room.publishing, autoStartTried]);
 
   // دانشجو: پیام «زنده»‌ی استاد (مدیر جلسه) ⇒ پنل گفتگو خودکار باز می‌شود
   // تا پیام دیده شود (حتی اگر دانشجو پنل را بسته باشد). فقط پیام‌های
@@ -1567,7 +1584,7 @@ export function StreamRoom({ session }: { session: StreamSession }) {
     }
   }, [room.liveHostMsgTs, isHost]);
 
-  // استاد: درخواست تازه‌ی اتصال دانشجو (صدا/تصویر) — اعلان فوری
+  // استاد: درخواست تازه‌ی اجازه‌ی صحبت (فقط صدا) دانشجو — اعلان فوری
   const lastRequestCountRef = React.useRef(0);
   React.useEffect(() => {
     const n = room.mediaRequests.length;
@@ -1575,10 +1592,7 @@ export function StreamRoom({ session }: { session: StreamSession }) {
       const latest = room.mediaRequests[n - 1];
       if (latest) {
         toast(`${latest.name}`, {
-          description:
-            latest.kind === "audio"
-              ? "درخواست اجازه‌ی اتصال صدا — از تب «حاضران» پاسخ دهید"
-              : "درخواست تصویر و گفتگو — از تب «حاضران» پاسخ دهید",
+          description: "درخواست اجازه‌ی صحبت (فقط صدا) — از تب «حاضران» پاسخ دهید",
         });
       }
     }
@@ -1910,7 +1924,8 @@ export function StreamRoom({ session }: { session: StreamSession }) {
               )}
             </div>
           ) : (
-            /* — کنترل‌های دانشجو — */
+            /* — کنترل‌های دانشجو — فقط «دست» (اجازه‌ی صحبت با صدا)؛ دوربین/میکروفون
+               مستقیم برای دانشجو وجود ندارد — پخش او فقط صدا و فقط با اجازه‌ی استاد است */
             <div className="flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto rounded-2xl border border-border bg-card/70 p-2 backdrop-blur-md sm:flex-wrap sm:p-3">
               <QualityPicker room={room} />
               {room.roomStatus !== "ended" ? (
@@ -1921,51 +1936,67 @@ export function StreamRoom({ session }: { session: StreamSession }) {
                       درخواست ارسال شد — در انتظار پاسخ استاد
                     </span>
                   ) : (
-                    <>
-                      <Button
-                        onClick={() => room.requestMedia("audio")}
-                        aria-label="درخواست اجازه‌ی اتصال صدا"
-                        title="درخواست اجازه‌ی اتصال صدا"
-                        className="size-11 shrink-0 rounded-xl bg-gradient-to-l from-amber-400 to-amber-600 p-0 text-amber-950 shadow-lg shadow-amber-500/25 hover:from-amber-400 hover:to-amber-600 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-black"
-                      >
-                        <Hand className="size-5 sm:size-4" />
-                        <span className="hidden sm:inline">
-                          درخواست اجازه‌ی صدا
-                        </span>
-                      </Button>
-                      <Button
-                        onClick={() => room.requestMedia("av")}
-                        aria-label="درخواست تصویر و گفتگو"
-                        title="درخواست تصویر و گفتگو"
-                        className="size-11 shrink-0 rounded-xl p-0 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-black"
-                      >
-                        <Video className="size-5 sm:size-4" />
-                        <span className="hidden sm:inline">
-                          درخواست تصویر و گفتگو
-                        </span>
-                      </Button>
-                    </>
+                    <Button
+                      onClick={() => room.requestMedia("audio")}
+                      aria-label="درخواست اجازه‌ی صحبت (فقط صدا)"
+                      title="درخواست اجازه‌ی صحبت (فقط صدا)"
+                      className="size-11 shrink-0 rounded-xl bg-gradient-to-l from-amber-400 to-amber-600 p-0 text-amber-950 shadow-lg shadow-amber-500/25 hover:from-amber-400 hover:to-amber-600 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-black"
+                    >
+                      <Hand className="size-5 sm:size-4" />
+                      <span className="hidden sm:inline">
+                        درخواست اجازه‌ی صحبت (فقط صدا)
+                      </span>
+                    </Button>
                   )
                 ) : room.publishing ? (
-                  <Button
-                    variant="outline"
-                    onClick={room.stopPublishing}
-                    aria-label="قطع تصویر و صدای من"
-                    title="قطع تصویر و صدای من"
-                    className="size-11 shrink-0 rounded-xl p-0 text-amber-600 dark:text-amber-300 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-bold"
-                  >
-                    <Square className="size-5 sm:size-4" strokeWidth={2.4} />
-                    <span className="hidden sm:inline">
-                      قطع تصویر و صدای من
-                    </span>
-                  </Button>
+                  <>
+                    <Button
+                      variant={room.micMuted ? "destructive" : "outline"}
+                      onClick={room.toggleMic}
+                      aria-label={room.micMuted ? "وصل کردن صدای من" : "قطع صدای من"}
+                      title={room.micMuted ? "وصل کردن صدای من" : "قطع صدای من"}
+                      className="size-11 shrink-0 rounded-xl p-0 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-bold"
+                    >
+                      {room.micMuted ? (
+                        <MicOff className="size-5 sm:size-4" />
+                      ) : (
+                        <Mic className="size-5 sm:size-4" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {room.micMuted ? "صدای من قطع است" : "قطع صدای من"}
+                      </span>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={room.stopPublishing}
+                      aria-label="پایان ارسال صدای من"
+                      title="پایان ارسال صدای من"
+                      className="size-11 shrink-0 rounded-xl p-0 text-amber-600 dark:text-amber-300 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-bold"
+                    >
+                      <Square className="size-5 sm:size-4" strokeWidth={2.4} />
+                      <span className="hidden sm:inline">پایان ارسال صدا</span>
+                    </Button>
+                  </>
                 ) : (
-                  <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[0.65rem] font-black text-emerald-700 dark:text-emerald-300">
-                    <UserCheck className="size-3.5" />
-                    {room.requestedKind === "audio"
-                      ? "اجازه‌ی صدا تایید شد"
-                      : "اجازه‌ی شما تایید شد"}
-                  </span>
+                  <>
+                    <Button
+                      onClick={() =>
+                        void room
+                          .startBroadcast("audio")
+                          .catch((e: Error) => toast.error(e.message))
+                      }
+                      aria-label="شروع ارسال صدا"
+                      title="شروع ارسال صدا"
+                      className="size-11 shrink-0 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-600 p-0 text-teal-950 shadow-lg shadow-teal-500/25 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-black"
+                    >
+                      <Mic className="size-5 sm:size-4" />
+                      <span className="hidden sm:inline">شروع ارسال صدا</span>
+                    </Button>
+                    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[0.65rem] font-black text-emerald-700 dark:text-emerald-300">
+                      <UserCheck className="size-3.5" />
+                      اجازه‌ی صدا تایید شد
+                    </span>
+                  </>
                 )
               ) : null}
               <span className="ms-auto hidden shrink-0 items-center gap-1.5 text-[0.65rem] font-bold text-muted-foreground sm:flex">

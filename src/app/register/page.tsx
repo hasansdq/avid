@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { SiteTextsProvider } from "@/components/site/editable-texts";
 import { getSiteTextsServerContext } from "@/lib/site-texts-server";
 import { RegisterPage } from "@/components/site/register-page";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 
 export const metadata: Metadata = {
   title: "ثبت‌نام در دوره‌ها | آوید",
@@ -35,7 +35,7 @@ export default async function Register() {
         <RegisterPage settings={textsCtx.settings} courses={courses} />
       </SiteTextsProvider>
       {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ در همه‌ی صفحات */}
-      <ChatWidget />
+      <ChatWidgetLoader />
     </>
   );
 }

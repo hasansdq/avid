@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { VideosPage } from "@/components/site/videos-page";
 import { SiteTextsProvider } from "@/components/site/editable-texts";
 import { getSiteTextsServerContext } from "@/lib/site-texts-server";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 
 /**
  * صفحه‌ی مستقل ویدئوها — شبکه‌ی تصویری لیست‌های پخش.
@@ -32,7 +32,7 @@ export default async function VideosRoute() {
         <VideosPage />
       </SiteTextsProvider>
       {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ */}
-      <ChatWidget />
+      <ChatWidgetLoader />
     </>
   );
 }

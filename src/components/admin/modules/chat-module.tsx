@@ -7,6 +7,7 @@ import {
   Clock,
   Inbox,
   Loader2,
+  MessageCircleOff,
   MessageSquare,
   RefreshCw,
   Save,
@@ -812,6 +813,23 @@ function BotSettingsTab() {
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
+          {/* سوییچ اصلی فعال/غیرفعال بودن چت در سایت — عمداً اولین فیلد بخش تنظیمات */}
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-foreground/[0.02] px-4 py-3 sm:col-span-2">
+            <div className="min-w-0 leading-tight">
+              <p className="text-sm font-bold text-foreground">فعال بودن چت در سایت</p>
+              <p className="mt-0.5 text-[0.68rem] leading-5 text-muted-foreground">
+                در صورت خاموش بودن، دکمه‌ی شناور چت، تصویر پروفایل پشتیبان و حباب
+                خوش‌آمدگویی به‌طور کامل از تمام صفحات سایت حذف می‌شوند و ارسال پیام
+                جدید توسط بازدیدکنندگان نیز مسدود می‌شود — گفتگوهای موجود در پنل
+                مدیر باقی می‌ماند.
+              </p>
+            </div>
+            <Switch
+              checked={draft.isActive}
+              onCheckedChange={(v) => set({ isActive: v })}
+              aria-label="فعال بودن چت در سایت"
+            />
+          </div>
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-foreground/[0.02] px-4 py-3">
             <div className="min-w-0 leading-tight">
               <p className="text-sm font-bold text-foreground">نمایش خودکار خوش‌آمدگویی</p>
@@ -850,19 +868,6 @@ function BotSettingsTab() {
               <span className="text-xs text-muted-foreground">ثانیه</span>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-foreground/[0.02] px-4 py-3">
-            <div className="min-w-0 leading-tight">
-              <p className="text-sm font-bold text-foreground">فعال بودن چت</p>
-              <p className="mt-0.5 text-[0.68rem] text-muted-foreground">
-                در صورت خاموش بودن، دکمه‌ی چت از سایت حذف می‌شود
-              </p>
-            </div>
-            <Switch
-              checked={draft.isActive}
-              onCheckedChange={(v) => set({ isActive: v })}
-              aria-label="فعال بودن چت"
-            />
-          </div>
         </div>
 
         <div className="flex justify-start border-t border-border pt-4">
@@ -886,6 +891,24 @@ function BotSettingsTab() {
         <p className="mb-4 text-xs font-black text-muted-foreground">
           پیش‌نمایش ویجت چت برای بازدیدکننده
         </p>
+        {/* چت برای بازدیدکنندگان خاموش است — پیش‌نمایش عادی نمایش داده نمی‌شود */}
+        {!draft.isActive ? (
+          <div
+            dir="rtl"
+            className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-foreground/[0.02] px-4 py-10 text-center"
+          >
+            <MessageCircleOff className="size-7 text-muted-foreground" />
+            <p className="text-sm font-black text-foreground">
+              چت برای بازدیدکنندگان غیرفعال است
+            </p>
+            <p className="max-w-xs text-[0.7rem] leading-5 text-muted-foreground">
+              دکمه‌ی شناور چت، تصویر پروفایل پشتیبان و حباب خوش‌آمدگویی در هیچ‌کدام
+              از صفحات سایت نمایش داده نمی‌شوند. برای بازگشت، سوییچ «فعال بودن چت
+              در سایت» را روشن و ذخیره کنید.
+            </p>
+          </div>
+        ) : (
+        <>
         <div
           dir="rtl"
           className="overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
@@ -979,6 +1002,8 @@ function BotSettingsTab() {
             </span>
           </div>
         </div>
+        </>
+        )}
         <p className="mt-3 text-[0.65rem] leading-5 text-muted-foreground">
           پاسخ‌های شما از تب «گفتگوها» به‌صورت بلادرنگ برای کاربر ارسال می‌شود.
         </p>

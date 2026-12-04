@@ -4,12 +4,17 @@ import type { SiteSettings } from "@prisma/client";
 import { db } from "@/lib/db";
 import { DEFAULT_SETTINGS } from "@/lib/default-settings";
 import { PanelApp } from "@/components/panel/panel-app";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 
 /**
  * پنل کاربران — صفحه‌ی مستقل تمام‌صفحه (بدون ایندکس توسط موتورهای جست‌وجو).
  * عنوان داینامیک از نام سایت خوانده می‌شود (با جایگزین امن «آوید»).
+ *
+ * force-dynamic: وضعیت سوییچ «فعال بودن چت» (ChatWidgetLoader) باید در هر
+ * درخواست تازه خوانده شود تا خاموش/روشن کردن چت از پنل مدیر بلافاصله
+ * روی ویجت چت همین صفحه اعمال شود.
  */
+export const dynamic = "force-dynamic";
 
 const getSettings = cache(async (): Promise<SiteSettings> => {
   try {
@@ -37,7 +42,7 @@ export default async function PanelPage() {
     <>
       <PanelApp settings={settings} />
       {/* ویجت چت پشتیبانی — دکمه‌ی ثابت پایین-چپ در همه‌ی صفحات */}
-      <ChatWidget />
+      <ChatWidgetLoader />
     </>
   );
 }

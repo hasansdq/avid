@@ -32,18 +32,12 @@ import {
   Layers,
   TicketPercent,
   BadgePercent,
-  IdCard,
   ScrollText,
 } from "lucide-react";
 import type { Course } from "@prisma/client";
 import { useEnrollStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { faDigits } from "@/lib/fa";
-import {
-  isValidNationalId,
-  normalizeNationalId,
-  toEnDigits,
-} from "@/lib/national-id";
 import type {
   PublicAvailabilityMap,
   PublicCourseAvailability,
@@ -168,7 +162,7 @@ type PayMethod = "cash" | "installment";
 /**
  * مرحله‌ی جاری:
  *  ۱ = تایید شماره موبایل (کد پیامکی)
- *  ۲ = ثبت‌نام — فقط برای شماره‌های ثبت‌نشده (نام، نام خانوادگی، کد ملی اختیاری)
+ *  ۲ = ثبت‌نام — فقط برای شماره‌های ثبت‌نشده (نام، نام خانوادگی)
  *  ۳ = انتخاب دوره (الزامی)
  *  ۴ = تایید قوانین
  *  ۵ = پرداخت و تکمیل
@@ -181,7 +175,7 @@ type Stage = 1 | 2 | 3 | 4 | 5;
  *  • مرحله‌ی ۱: تایید شماره موبایل با کد پیامکی — اگر شماره از قبل ثبت
  *    شده باشد، پس از تایید مستقیم وارد مرحله‌ی ۳ (انتخاب دوره) می‌شود؛
  *    در غیر این صورت به مرحله‌ی ۲ (ثبت‌نام) می‌رود.
- *  • مرحله‌ی ۲: ثبت‌نام — دریافت مشخصات (نام، نام خانوادگی، کد ملی اختیاری)
+ *  • مرحله‌ی ۲: ثبت‌نام — دریافت مشخصات (نام، نام خانوادگی)
  *    با توکنِ صادرشده پس از تایید شماره (بدون کد دوباره).
  *  • مرحله‌ی ۳: انتخاب دوره — الزامی؛ لیست تک‌انتخابی (عنوان، شهریه،
  *    حضوری/آنلاین، زمان برگزاری کلاس) + گروه زمانی برای دوره‌های گروه‌دار.
@@ -231,8 +225,6 @@ export function EnrollForm({
   const [pendingToken, setPendingToken] = React.useState("");
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
-  /** کد ملی (اختیاری) — برای استعلام گواهی‌نامه‌ها */
-  const [nationalId, setNationalId] = React.useState("");
   const [registering, setRegistering] = React.useState(false);
 
   // — مرحله‌ی ۳: دوره —
@@ -530,12 +522,6 @@ export function EnrollForm({
       toast.error("لطفاً نام خانوادگی خود را کامل وارد کنید.");
       return;
     }
-    // کد ملی اختیاری — اگر چیزی وارد شده باشد باید معتبر باشد
-    const cleanNationalId = normalizeNationalId(nationalId);
-    if (cleanNationalId !== "" && !isValidNationalId(cleanNationalId)) {
-      toast.error("کد ملی ۱۰ رقمی معتبر وارد کنید یا این فیلد را خالی بگذارید.");
-      return;
-    }
 
     setRegistering(true);
     try {
@@ -546,10 +532,6 @@ export function EnrollForm({
           pendingToken,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
-          // کد ملی اختیاری — فقط وقتی پر شده ارسال می‌شود
-          ...(cleanNationalId !== ""
-            ? { nationalId: cleanNationalId }
-            : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as PhoneRegisterResult;
@@ -1290,42 +1272,6 @@ export function EnrollForm({
                     />
                   </div>
                 </div>
-              </div>
-
-              {/* کد ملی (اختیاری) — برای استعلام گواهی‌نامه‌ها */}
-              <div className="space-y-2">
-                <Label
-                  htmlFor="enroll-nationalId"
-                  className="flex items-center gap-2 text-sm font-bold text-foreground/90"
-                >
-                  <IdCard className="size-4 text-teal-600 dark:text-teal-300" />
-                  کد ملی
-                  <span className="text-[0.65rem] font-semibold text-muted-foreground">
-                    (اختیاری)
-                  </span>
-                </Label>
-                <div className="relative">
-                  <IdCard className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="enroll-nationalId"
-                    value={nationalId}
-                    onChange={(e) =>
-                      setNationalId(
-                        toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 10)
-                      )
-                    }
-                    placeholder="1234567891"
-                    dir="ltr"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    className="h-12 rounded-xl border-foreground/[0.09] bg-foreground/[0.02] pr-10 text-center font-black tabular-nums placeholder:text-muted-foreground/50 focus-visible:ring-teal-500/30 disabled:opacity-60 dark:border-white/10 dark:bg-white/[0.04] dark:focus-visible:ring-teal-400/40"
-                    disabled={registering}
-                  />
-                </div>
-                <p className="select-none text-[0.65rem] font-semibold leading-5 text-muted-foreground">
-                  با ثبت کد ملی، گواهی‌نامه‌های شما با استعلام کد ملی قابل بررسی و
-                  دانلود خواهد بود.
-                </p>
               </div>
 
               <Button
