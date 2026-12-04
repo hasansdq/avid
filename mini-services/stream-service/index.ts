@@ -559,7 +559,6 @@ const io = new Server(httpServer, {
         ) ||
           isDevLocalOrigin(origin));
       callback(null, ok);
-      callback(null, ok);
     },
     methods: ["GET", "POST"],
     credentials: true,
