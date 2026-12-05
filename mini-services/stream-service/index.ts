@@ -358,6 +358,8 @@ const EVENT_RATES: Record<string, { max: number; windowMs: number }> = {
   join: { max: 12, windowMs: 30_000 },
   chat: { max: 12, windowMs: 30_000 },
   "chat:lock": { max: 30, windowMs: 60_000 },
+  // Bound raw traffic before authentication and cap any single destination separately.
+  "signal-ingress": { max: 6000, windowMs: 60_000 },
   signal: { max: 1200, windowMs: 60_000 },
   "subscribe-request": { max: 120, windowMs: 60_000 },
   publish: { max: 30, windowMs: 60_000 },
@@ -373,7 +375,7 @@ const EVENT_RATES: Record<string, { max: number; windowMs: number }> = {
 
 const rateBuckets = new Map<string, { count: number; windowStart: number }>();
 
-function allowEvent(socketId: string, ev: string): boolean {
+function allowEvent(socketId: string, ev: string, limit?: number): boolean {
   const policy = EVENT_RATES[ev];
   if (!policy) return true;
   const key = `${socketId}|${ev}`;
@@ -384,13 +386,13 @@ function allowEvent(socketId: string, ev: string): boolean {
     rateBuckets.set(key, bucket);
   }
   bucket.count += 1;
-  return bucket.count <= policy.max;
+  return bucket.count <= (limit ?? policy.max);
 }
 
 function cleanupRateBuckets(socketId: string): void {
   const prefix = `${socketId}|`;
   for (const key of rateBuckets.keys()) {
-    if (key.startsWith(prefix)) rateBuckets.delete(key);
+    if (key.startsWith(prefix) || key.endsWith(`|${socketId}|signal`)) rateBuckets.delete(key);
   }
 }
 
@@ -1035,11 +1037,19 @@ io.on("connection", (socket: Socket) => {
   socket.on(
     "signal",
     (data: { streamId?: string; to?: string; kind?: string; payload?: unknown }) => {
-      if (!allowEvent(socket.id, "signal")) return; // سقف بسیار باز — سیگنالینگ سالم
+      if (!allowEvent(socket.id, "signal-ingress")) return;
       const auth = refreshAuth(socket);
       if (!auth || !validId(data?.streamId) || !validId(data?.to)) return;
       const room = getRoom(data.streamId);
       if (!room || !room.members.has(socket.id) || !room.members.has(data.to)) return;
+      // Each publisher sends a separate SDP/ICE exchange to every viewer.
+      // Allow 120 messages per viewer/minute, retaining the old floor and a hard cap.
+      const base = EVENT_RATES.signal.max;
+      const budget = room.publishers.has(socket.id)
+        ? Math.min(EVENT_RATES["signal-ingress"].max, Math.max(base, (room.members.size - 1) * 120))
+        : base;
+      if (!allowEvent(socket.id, "signal", budget)) return;
+      if (!allowEvent(socket.id + "|" + data.to, "signal")) return;
       touchRoom(room); // سیگنالینگ = فعالیت
       // فقط بین اعضای همان اتاق رله می‌شود
       io.to(data.to).emit("signal", {
