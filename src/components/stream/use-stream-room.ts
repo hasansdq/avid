@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PeerRecovery } from "./peer-recovery";
 import { io, type Socket } from "socket.io-client";
 import { applySenderQuality, canRetuneQuality } from "./sender-quality";
 import { EarlyIce, PeerSession, receivedMedia, parseStreamIce } from "./peer-session";
@@ -53,7 +54,6 @@ export interface UseStreamRoom {
   connStatus: "connecting" | "connected" | "error";
   connError: string | null;
   mediaError: string | null;
-  retryMedia: () => Promise<void>;
   me: { name: string; role: StreamRole } | null;
   roomStatus: "scheduled" | "live" | "ended";
   hostOnline: boolean;
@@ -199,6 +199,8 @@ export function useStreamRoom(
   const offerTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const rtcConfigRef = useRef<IceConfiguration | null>(null);
   const rtcRequestRef = useRef<Promise<IceConfiguration> | null>(null);
+  const incoming = useRef(new PeerRecovery());
+  const outgoing = useRef(new PeerRecovery());
   const roomEpoch = useRef(0);
   const offerEpochs = useRef(new Map<string, number>());
   const viewerEpochs = useRef(new Map<string, number>());
@@ -226,10 +228,10 @@ export function useStreamRoom(
   const mediaFailure = useCallback((operation: string, error: unknown) => {
     // Never log SDP, candidate IP addresses or TURN credentials.
     console.warn("[stream-media]", operation, error instanceof Error ? error.name : "Error");
-    setMediaError("ارتباط صدا و تصویر برقرار نشد. دوباره تلاش کنید؛ اگر ادامه داشت، تنظیمات سرویس انتقال رسانه باید بررسی شود.");
   }, []);
 
   const closeOutgoing = useCallback(() => {
+    outgoing.current.clear();
     viewerEpochs.current.clear();
     for (const [from, entry] of viewersRef.current) {
       entry.session.close();
@@ -320,12 +322,16 @@ export function useStreamRoom(
 
   /** درخواست اشتراک از یک ناشر با کیفیت فعلی */
   const subscribeTo = useCallback(
-    (publisherSocketId: string, name = "") => {
+    function request(publisherSocketId: string, name = "") {
+      if (!socketRef.current?.connected) return;
+      incoming.current.cancel(publisherSocketId);
       knownPublishersRef.current.set(publisherSocketId, name);
       clearTimeout(offerTimersRef.current.get(publisherSocketId));
       offerTimersRef.current.set(publisherSocketId, setTimeout(() => {
-        const error = "پاسخ اتصال صدا و تصویر دریافت نشد. دوباره تلاش کنید.";
-        setMediaError(error);
+        const error = "پاسخ اتصال دریافت نشد. در حال اتصال مجدد…";
+        incoming.current.schedule(publisherSocketId, () => {
+          if (knownPublishersRef.current.has(publisherSocketId)) request(publisherSocketId, name);
+        });
         setRemotePublishers((prev) => prev.map((p) => p.socketId === publisherSocketId
           ? { ...p, state: "error", error } : p));
       }, 30_000));
@@ -355,6 +361,13 @@ export function useStreamRoom(
 
   /* ———————————— سمت بیننده: offer ناشر ———————————— */
 
+  const recoverSubscription = useCallback((from: string) => {
+    incoming.current.schedule(from, () => {
+      const name = knownPublishersRef.current.get(from);
+      if (name !== undefined) subscribeTo(from, name);
+    });
+  }, [subscribeTo]);
+
   /** An offer owns one PC, queue and media watchdog until explicitly replaced. */
   const handleRemoteOffer = useCallback(async (from: string, fromName: string, payload: unknown, publisherRole: StreamRole = "host", publisherUserId: string | null = null) => {
     const data = payload as { sdp?: RTCSessionDescriptionInit; sessionId?: string;
@@ -369,6 +382,7 @@ export function useStreamRoom(
     try {
       const config = await ensureRtcConfig();
       if (lifetime !== roomEpoch.current || offerEpochs.current.get(from) !== epoch) return;
+      incoming.current.cancel(from);
       dropSubscription(from);
       const pc = new RTCPeerConnection(config);
       const session = new PeerSession(id, pc, mediaFailure);
@@ -399,9 +413,9 @@ export function useStreamRoom(
         if (!current()) return;
         sub.state = "error";
         sub.error = config.turnConfigured
-          ? "ارتباط صدا و تصویر برقرار نشد؛ اتصال شبکه یا سرویس انتقال رسانه را بررسی کنید."
-          : "ارتباط مستقیم صدا و تصویر برقرار نشد؛ سرویس انتقال رسانه برای این کلاس تنظیم نشده است.";
-        setMediaError(sub.error);
+          ? "ارتباط صدا و تصویر قطع شد. در حال اتصال مجدد…"
+          : "ارتباط مستقیم صدا و تصویر برقرار نشد؛ سرویس انتقال رسانه تنظیم نشده است. در حال تلاش مجدد…";
+        recoverSubscription(from);
         syncPublisherState();
       };
       pc.onconnectionstatechange = () => {
@@ -422,13 +436,14 @@ export function useStreamRoom(
         try {
           const needsVideo = !!(sub.camStream?.getVideoTracks().length || sub.screenStream?.getVideoTracks().length);
           const ready = await receivedMedia(await pc.getStats(), needsVideo);
-          if (current() && ready && sub.state !== "live") {
+          if (current() && ready && pc.connectionState === "connected" && sub.state !== "live") {
+            incoming.current.reset(from);
             clearTimeout(sub.deadline);
             // اتصال برقرار شد — تایمر «پاسخ دریافت نشد» دیگر نباید خطا بدهد
             clearTimeout(offerTimersRef.current.get(from));
             offerTimersRef.current.delete(from);
             sub.state = "live"; sub.error = undefined;
-            setMediaError(null); syncPublisherState();
+            syncPublisherState();
           }
         } catch (error) { if (current()) mediaFailure("media-stats", error); }
         finally { checking = false; }
@@ -442,12 +457,15 @@ export function useStreamRoom(
         ...(data.sessionId ? { sessionId: id } : {}) });
       syncPublisherState();
     } catch (error) {
-      if (lifetime === roomEpoch.current && offerEpochs.current.get(from) === epoch)
+      if (lifetime === roomEpoch.current && offerEpochs.current.get(from) === epoch) {
         mediaFailure("accept-offer", error);
+        recoverSubscription(from);
+      }
     }
-  }, [ensureRtcConfig, dropSubscription, emitSignal, mediaFailure, syncPublisherState]);
+  }, [ensureRtcConfig, dropSubscription, emitSignal, mediaFailure, syncPublisherState, recoverSubscription]);
 
-  const rebuildViewer = useCallback(async (viewerSocketId: string, quality: QualityMode, retuneOnly = false) => {
+  const rebuildViewer = useCallback(async function rebuild(viewerSocketId: string, quality: QualityMode, retuneOnly = false): Promise<void> {
+    outgoing.current.cancel(viewerSocketId);
     const epoch = (viewerEpochs.current.get(viewerSocketId) ?? 0) + 1;
     viewerEpochs.current.set(viewerSocketId, epoch);
     const lifetime = roomEpoch.current;
@@ -481,7 +499,15 @@ export function useStreamRoom(
         });
       };
       pc.onconnectionstatechange = () => {
-        if (current() && pc.connectionState === "failed") mediaFailure("send-media", new Error("ICE failed"));
+        if (!current()) return;
+        if (pc.connectionState === "connected") outgoing.current.reset(viewerSocketId);
+        if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+          // Give the receiver first chance to resubscribe to avoid simultaneous offers.
+          outgoing.current.schedule(viewerSocketId, () => {
+            if (current() && pc.connectionState !== "connected" && socketRef.current?.connected)
+              void rebuild(viewerSocketId, entry.quality);
+          }, pc.connectionState === "failed" ? 5000 : 10000);
+        }
       };
       const wantVideo = quality !== "audio";
       for (const t of camStream?.getTracks() ?? [])
@@ -494,8 +520,13 @@ export function useStreamRoom(
         quality, meta: { cam: camStream?.id ?? null, screen: screenStream?.id ?? null } });
       await applySenderQuality(pc, quality);
     } catch (error) {
-      if (lifetime === roomEpoch.current && viewerEpochs.current.get(viewerSocketId) === epoch)
+      if (lifetime === roomEpoch.current && viewerEpochs.current.get(viewerSocketId) === epoch) {
         mediaFailure("create-offer", error);
+        outgoing.current.schedule(viewerSocketId, () => {
+          if (viewerEpochs.current.get(viewerSocketId) === epoch && socketRef.current?.connected)
+            void rebuild(viewerSocketId, quality);
+        });
+      }
     }
   }, [ensureRtcConfig, emitSignal, mediaFailure]);
 
@@ -520,13 +551,18 @@ export function useStreamRoom(
       transports: ["polling", "websocket"],
       tryAllTransports: true,
       reconnection: true,
-      reconnectionAttempts: 12,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 1500,
       timeout: 10000,
     });
     socketRef.current = socket;
 
+    let joinTimer: ReturnType<typeof setTimeout>;
     const requestJoin = () => {
+      clearTimeout(joinTimer);
+      joinTimer = setTimeout(() => {
+        if (socket.connected) socket.disconnect().connect();
+      }, 15000);
       socket.emit(
         "join",
         { streamId },
@@ -544,6 +580,7 @@ export function useStreamRoom(
             chat: ChatMsg[];
           };
         }) => {
+          clearTimeout(joinTimer);
           if (!res?.ok) {
             setConnStatus("error");
             setConnError(res?.error ?? "ورود به کلاس ممکن نشد.");
@@ -596,6 +633,9 @@ export function useStreamRoom(
     });
 
     socket.on("disconnect", (reason) => {
+      clearTimeout(joinTimer);
+      incoming.current.clear();
+      outgoing.current.clear();
       roomEpoch.current++;
       for (const entry of viewersRef.current.values()) entry.session.close();
       viewersRef.current.clear(); viewerEpochs.current.clear();
@@ -603,7 +643,10 @@ export function useStreamRoom(
       offerEpochs.current.clear(); earlyIceRef.current.clear();
       for (const timer of offerTimersRef.current.values()) clearTimeout(timer);
       offerTimersRef.current.clear();
-      if (reason !== "io client disconnect") setConnStatus("connecting");
+      if (reason === "io server disconnect") {
+        setConnStatus("error");
+        setConnError("اتصال توسط سرویس کلاس بسته شد. وضعیت ورود به حساب را بررسی کنید.");
+      } else if (reason !== "io client disconnect") setConnStatus("connecting");
     });
 
     socket.on("connect_error", (err: Error) => {
@@ -615,9 +658,8 @@ export function useStreamRoom(
     });
 
     // تلاش مجدد — وضعیت به «در حال اتصال» برمی‌گردد تا کاربر ببیند تلاش ادامه دارد
-    socket.on("reconnect_attempt", () => {
-      setConnStatus("connecting");
-    });
+    const reconnecting = () => setConnStatus("connecting");
+    socket.io.on("reconnect_attempt", reconnecting);
 
     /* — حضور اعضا — */
     socket.on(
@@ -665,7 +707,14 @@ export function useStreamRoom(
 
     socket.on(
       "user-left",
-      (data: { userId: string | null; name: string; kicked?: boolean }) => {
+      (data: { socketId?: string; userId: string | null; name: string; kicked?: boolean }) => {
+        if (data.socketId) {
+          const id = data.socketId;
+          outgoing.current.reset(id);
+          viewerEpochs.current.delete(id);
+          viewersRef.current.get(id)?.session.close();
+          viewersRef.current.delete(id);
+        }
         setUsers((prev) => {
           if (data.userId) {
             return prev.filter((u) => u.userId !== data.userId);
@@ -733,6 +782,7 @@ export function useStreamRoom(
           }
           if (data.userId === null) setHostOnline(true);
         } else {
+          incoming.current.reset(data.publisherId);
           knownPublishersRef.current.delete(data.publisherId);
           offerEpochs.current.set(data.publisherId, (offerEpochs.current.get(data.publisherId) ?? 0) + 1);
           dropSubscription(data.publisherId);
@@ -743,6 +793,10 @@ export function useStreamRoom(
 
     socket.on("stream:live", () => setRoomStatus("live"));
     socket.on("stream:ended", () => {
+      incoming.current.clear();
+      closeOutgoing();
+      for (const timer of offerTimersRef.current.values()) clearTimeout(timer);
+      offerTimersRef.current.clear();
       setRoomStatus("ended");
       roomEpoch.current++;
       knownPublishersRef.current.clear();
@@ -773,7 +827,14 @@ export function useStreamRoom(
             void entry.session.setRemote(payload.sdp).then(async () => {
               if (viewersRef.current.get(data.from) === entry)
                 await applySenderQuality(entry.pc, entry.quality);
-            }).catch((error) => mediaFailure("accept-answer", error));
+            }).catch((error) => {
+              if (viewersRef.current.get(data.from) !== entry) return;
+              mediaFailure("accept-answer", error);
+              outgoing.current.schedule(data.from, () => {
+                if (viewersRef.current.get(data.from) === entry && socket.connected)
+                  void rebuildViewer(data.from, entry.quality);
+              });
+            });
           }
         } else if (data.kind === "ice") {
           const parsed = parseStreamIce(data.payload);
@@ -868,6 +929,10 @@ export function useStreamRoom(
     window.addEventListener("pagehide", handleUnload);
 
     return () => {
+      clearTimeout(joinTimer);
+      socket.io.off("reconnect_attempt", reconnecting);
+      incoming.current.clear();
+      outgoing.current.clear();
       window.removeEventListener("pagehide", handleUnload);
       handleUnload();
       roomEpoch.current++;
@@ -1060,6 +1125,7 @@ export function useStreamRoom(
       track.addEventListener("ended", () => removeCamera(track), { once: true });
       media.camStream = new MediaStream([...(previous?.getAudioTracks() ?? []), track]);
       setLocalStream(media.camStream);
+      setMediaError(null);
       setCamOff(false);
       await rebuildAllViewers();
     } catch {
@@ -1260,24 +1326,15 @@ export function useStreamRoom(
     socketRef.current?.disconnect();
   }, [streamId]);
 
-  const retryMedia = useCallback(async () => {
-    setMediaError(null);
-    rtcConfigRef.current = null;
-    try {
-      await ensureRtcConfig();
-      await rebuildAllViewers();
-      for (const [from, name] of knownPublishersRef.current) subscribeTo(from, name);
-    } catch (error) { mediaFailure("retry-media", error); }
-  }, [ensureRtcConfig, rebuildAllViewers, subscribeTo, mediaFailure]);
-
+  // Refresh credentials for new negotiations without tearing down healthy peers.
   useEffect(() => {
     const timer = setInterval(() => {
       const config = rtcConfigRef.current;
-      if (config?.turnConfigured && config.expiresAt <= Date.now() + 120_000)
-        void retryMedia();
+      if (socketRef.current?.connected && config?.turnConfigured && config.expiresAt <= Date.now() + 120_000)
+        void ensureRtcConfig().catch(error => mediaFailure("refresh-ice", error));
     }, 30_000);
     return () => clearInterval(timer);
-  }, [retryMedia]);
+  }, [ensureRtcConfig, mediaFailure]);
 
   return useMemo(
     () => ({
@@ -1296,7 +1353,6 @@ export function useStreamRoom(
       remotePublishers,
       publishing,
       mediaError,
-      retryMedia,
       screenSharing,
       micMuted,
       camOff,
@@ -1337,7 +1393,6 @@ export function useStreamRoom(
       remotePublishers,
       publishing,
       mediaError,
-      retryMedia,
       screenSharing,
       micMuted,
       camOff,

@@ -124,10 +124,6 @@ function MediaFeedback({ room }: { room: UseStreamRoom }) {
     <div role={error ? "alert" : "status"}
       className="absolute left-3 right-3 top-14 z-30 rounded-xl bg-black/80 p-3 text-center text-xs leading-6 text-white">
       {error || "در انتظار دریافت صدا و تصویر…"}
-      {error ? <button type="button" onClick={() => void room.retryMedia()}
-        className="ms-3 rounded-lg bg-teal-600 px-3 py-1 font-bold text-white">
-        تلاش دوباره برای اتصال رسانه
-      </button> : null}
     </div>
   );
 }

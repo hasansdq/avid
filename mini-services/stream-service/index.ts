@@ -806,6 +806,7 @@ function removeMember(room: StreamRoom, socketId: string, kicked = false) {
     armHostOfflineTimer(room);
   }
   io.to(`stream:${room.streamId}`).emit("user-left", {
+    socketId,
     userId: member.userId,
     name: member.name,
     kicked,
