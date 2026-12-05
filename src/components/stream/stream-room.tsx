@@ -802,15 +802,6 @@ function confirmEndStream(room: UseStreamRoom) {
 
 /** کنترل‌های استاد در نوار پایین قاب افقی — فقط آیکون، تک‌ردیفی */
 function HostLandscapeControls({ room }: { room: UseStreamRoom }) {
-  if (room.roomStatus === "ended") {
-    return (
-      <span className="flex shrink-0 items-center gap-1.5 px-2 text-[0.65rem] font-black text-white/70">
-        <PhoneOff className="size-4" />
-        این جلسه پایان یافته است.
-      </span>
-    );
-  }
-
   if (!room.publishing) {
     return (
       <>
@@ -1821,12 +1812,7 @@ export function StreamRoom({ session }: { session: StreamSession }) {
           {/* — کنترل‌های استاد — */}
           {isHost ? (
             <div className="flex shrink-0 flex-nowrap items-center justify-between gap-1.5 rounded-2xl border border-border bg-card/70 p-2 backdrop-blur-md sm:flex-wrap sm:justify-start sm:gap-2 sm:p-3">
-              {room.roomStatus === "ended" ? (
-                <span className="flex items-center gap-2 px-2 text-xs font-black text-muted-foreground">
-                  <PhoneOff className="size-4" />
-                  این جلسه پایان یافته است.
-                </span>
-              ) : !room.publishing ? (
+              {!room.publishing ? (
                 <>
                   <Button
                     variant="default"

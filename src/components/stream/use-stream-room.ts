@@ -911,24 +911,24 @@ export function useStreamRoom(
   /* ———————————— انتشار رسانه (استاد/دانشجوی اجازه‌گرفته) ———————————— */
 
   /** اعلام شروع پخش به اتاق + دیتابیس (برای استاد/مدیر) */
-  const announcePublishStart = useCallback(() => {
+  const announcePublishStart = useCallback(async () => {
     const socket = socketRef.current;
-    if (!socket) return;
-    socket.emit("publish", { streamId, active: true });
-    publishingRef.current = true;
-    setPublishing(true);
+    if (!socket?.connected) throw new Error("ارتباط با کلاس برقرار نیست.");
     if (role === "host") {
-      socket.emit("host:live", { streamId });
-      setRoomStatus("live");
-      setHostOnline(true);
-      // مسیر مشترک میزبان (مدیر یا استادِ مالک) — وضعیت جلسه در دیتابیس
-      // هم‌زمان درست می‌شود تا جلسات استاد هم «زنده» دیده شوند
-      void fetch(`/api/streams/${streamId}/host-status`, {
+      const response = await fetch(`/api/streams/${encodeURIComponent(streamId)}/host-status`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "live" }),
-      }).catch(() => {});
+      });
+      if (!response.ok) throw new Error("شروع جلسه ثبت نشد. دوباره تلاش کنید.");
+      socket.emit("host:live", { streamId });
+      setRoomStatus("live");
+      setHostOnline(true);
+      setConnError(null);
     }
+    socket.emit("publish", { streamId, active: true });
+    publishingRef.current = true;
+    setPublishing(true);
   }, [streamId, role]);
 
   /** شروع پخش (دوربین + میکروفون یا فقط میکروفون) */
@@ -942,15 +942,17 @@ export function useStreamRoom(
         localMediaRef.current.camStream = gum;
         setLocalStream(gum);
         setCamOff(gum.getVideoTracks().length === 0);
-        announcePublishStart();
+        await announcePublishStart().catch((error) => {
+          stopLocalMedia();
+          throw error;
+        });
         await rebuildAllViewers();
-      } catch {
-        throw new Error(
-          "دسترسی به دوربین/میکروفون داده نشد؛ دسترسی‌های مرورگر را بررسی کنید."
-        );
+      } catch (error) {
+        if (error instanceof Error && error.name === "Error") throw error;
+        throw new Error("دسترسی به دوربین یا میکروفون داده نشد.");
       }
     },
-    [announcePublishStart, rebuildAllViewers]
+    [announcePublishStart, rebuildAllViewers, stopLocalMedia]
   );
 
   /** اشتراک/توقف صفحه‌ی دسکتاپ */
@@ -994,12 +996,17 @@ export function useStreamRoom(
           }
         }
       });
-      if (!publishing) announcePublishStart();
+      if (!publishing) {
+        await announcePublishStart().catch((error) => {
+          stopLocalMedia();
+          throw error;
+        });
+      }
       await rebuildAllViewers();
     } catch {
       throw new Error("اشتراک صفحه لغو شد.");
     }
-  }, [streamId, publishing, rebuildAllViewers, announcePublishStart]);
+  }, [streamId, publishing, rebuildAllViewers, announcePublishStart, stopLocalMedia]);
 
   /** توقف کامل پخش خودم */
   const stopPublishing = useCallback(() => {

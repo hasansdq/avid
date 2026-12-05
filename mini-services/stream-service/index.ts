@@ -880,7 +880,6 @@ io.on("connection", (socket: Socket) => {
     // شناسه‌ی واقعی یا «لینک دعوت یکتا» (inviteSlug جلسات استاد)
     const stream = getStreamByRef(data.streamId);
     if (!stream) return fail("کلاس پیدا نشد.");
-    if (stream.status === "ended") return fail("این کلاس پایان یافته است.");
 
     const streamId = stream.id; // کلید اتاق = شناسه‌ی واقعی
 
@@ -888,6 +887,9 @@ io.on("connection", (socket: Socket) => {
     // استاد در جلسه‌ای که مالکش نیست هرگز به او منتقل نمی‌شود (نقش روی
     // «اتصال» ذخیره نمی‌شود، روی عضویتِ همین اتاق) —
     const memberRole = roleForStream(auth, stream);
+    if (stream.status === "ended" && memberRole !== "host") {
+      return fail("این کلاس پایان یافته است.");
+    }
     // نام نمایشی میزبان: مدیرِ سایت با نام استادِ مالک جلسه دیده می‌شود
     const memberDisplay =
       memberRole === "host" ? hostDisplay(auth, stream) : { name: auth.name, admin: false };
