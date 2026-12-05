@@ -55,32 +55,46 @@ import type {
 
 /* ————————————————— عناصر ویدئو ————————————————— */
 
-/** ویدئو با اتصال srcObject — muted برای پیش‌نمایش محلی */
+// Keep each remote speaker mounted independently of camera and layout changes.
+function SpeakerAudio({ track }: { track: MediaStreamTrack }) {
+  const ref = React.useRef<HTMLAudioElement>(null);
+  const [blocked, setBlocked] = React.useState(false);
+  const control = React.useRef<ReturnType<typeof bindMediaPlayback> | null>(null);
+  React.useEffect(() => {
+    if (!ref.current) return;
+    const playback = bindMediaPlayback(ref.current, new MediaStream([track]), false, setBlocked);
+    control.current = playback;
+    return () => playback.dispose();
+  }, [track]);
+  return (
+    <>
+      <audio ref={ref} autoPlay />
+      {blocked && (
+        <button type="button" onClick={() => control.current?.play()}
+          className="fixed inset-x-0 top-4 z-[200] mx-auto w-fit rounded-xl bg-teal-600 px-4 py-3 text-white">
+          فعال‌کردن صدای کلاس
+        </button>
+      )}
+    </>
+  );
+}
+
 function VideoTile({
   stream,
-  muted = false,
   className,
   label,
 }: {
   stream: MediaStream | null;
-  muted?: boolean;
   className?: string;
   label?: string;
 }) {
   const ref = React.useRef<HTMLVideoElement>(null);
-  const playback = React.useRef<ReturnType<typeof bindMediaPlayback> | null>(null);
-  const [audioBlocked, setAudioBlocked] = React.useState(false);
   React.useEffect(() => {
     const element = ref.current;
     if (!element || !stream) return;
-    const controller = bindMediaPlayback(element, stream,
-      muted || stream.getAudioTracks().length === 0, setAudioBlocked);
-    playback.current = controller;
-    return () => {
-      controller.dispose();
-      if (playback.current === controller) playback.current = null;
-    };
-  }, [stream, muted]);
+    const playback = bindMediaPlayback(element, stream, true, () => {});
+    return () => playback.dispose();
+  }, [stream]);
 
   return (
     <div className={cn("relative overflow-hidden rounded-xl bg-black", className)}>
@@ -88,16 +102,10 @@ function VideoTile({
         ref={ref}
         autoPlay
         playsInline
-        muted={muted}
+        muted
         className="size-full object-contain"
         dir="ltr"
       />
-      {audioBlocked && !muted ? (
-        <button type="button" onClick={() => playback.current?.play()}
-          className="absolute inset-0 z-20 m-auto h-fit w-fit rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-black text-white shadow-lg transition-colors hover:bg-teal-500">
-          فعال‌کردن صدای کلاس
-        </button>
-      ) : null}
       {label ? (
         <span className="absolute bottom-1.5 start-1.5 max-w-[85%] truncate rounded-lg bg-black/60 px-2 py-0.5 text-[0.6rem] font-bold text-white backdrop-blur-sm">
           {label}
@@ -807,23 +815,9 @@ function HostLandscapeControls({ room }: { room: UseStreamRoom }) {
     return (
       <>
         <LandscapeToolButton
-          icon={Video}
-          tone="primary"
-          title="شروع پخش (دوربین + صدا)"
-          onClick={() =>
-            void room
-              .startBroadcast("av")
-              .catch((e: Error) =>
-                toast.error(e.message, {
-                  description:
-                    "می‌توانید کلاس را فقط با صدا یا اشتراک صفحه شروع کنید.",
-                })
-              )
-          }
-        />
-        <LandscapeToolButton
           icon={Mic}
-          title="شروع فقط با صدا"
+          tone="primary"
+          title="شروع کلاس با صدا"
           onClick={() =>
             void room.startBroadcast("audio").catch((e: Error) =>
               toast.error(e.message)
@@ -857,9 +851,9 @@ function HostLandscapeControls({ room }: { room: UseStreamRoom }) {
         title={room.micMuted ? "وصل کردن میکروفون" : "قطع میکروفون"}
         onClick={room.toggleMic}
       />
-      {room.localStream && room.localStream.getVideoTracks().length > 0 ? (
+      {room.publishing ? (
         <LandscapeToolButton
-          icon={VideoOff}
+          icon={room.camOff ? Video : VideoOff}
           title={room.camOff ? "وصل کردن دوربین" : "قطع دوربین"}
           onClick={room.toggleCam}
         />
@@ -1119,18 +1113,17 @@ function LandscapeOverlay({
                 </span>
               ) : null}
             </>
-          ) : isHost && room.localStream ? (
+          ) : isHost && room.localStream && !room.camOff ? (
             <VideoTile
               stream={room.localStream}
-              muted
               className="size-full rounded-none"
               label="پیش‌نمایش شما (استاد)"
             />
           ) : isHost ? (
             <StagePlaceholder
               icon={Video}
-              title="برای شروع کلاس، دکمه‌ی «شروع پخش» را بزنید"
-              description="صدا و تصویر شما برای دانشجوها پخش می‌شود."
+              title={room.publishing ? "دوربین خاموش است" : "شروع کلاس با صدا"}
+              description="برای نمایش تصویر، دوربین را روشن کنید."
             />
           ) : room.roomStatus === "live" || room.hostOnline ? (
             <div className="flex size-full items-center justify-center">
@@ -1193,7 +1186,6 @@ function LandscapeOverlay({
                 room.localStream.getVideoTracks().length > 0 ? (
                   <VideoTile
                     stream={room.localStream}
-                    muted
                     className="aspect-video w-28 shrink-0 border border-emerald-400/40"
                     label="شما"
                   />
@@ -1426,18 +1418,17 @@ function VideoStage({
             </span>
           ) : null}
         </>
-      ) : isHost && room.localStream ? (
+      ) : isHost && room.localStream && !room.camOff ? (
         <VideoTile
           stream={room.localStream}
-          muted
           className="size-full"
           label="پیش‌نمایش شما (استاد)"
         />
       ) : isHost ? (
         <StagePlaceholder
           icon={Video}
-          title="برای شروع کلاس، دکمه‌ی «شروع پخش» را بزنید"
-          description="صدا و تصویر شما برای دانشجوها پخش می‌شود."
+          title={room.publishing ? "دوربین خاموش است" : "شروع کلاس با صدا"}
+          description="برای نمایش تصویر، دوربین را روشن کنید."
         />
       ) : room.roomStatus === "live" || room.hostOnline ? (
         <div className="flex size-full items-center justify-center">
@@ -1499,7 +1490,6 @@ function VideoStage({
             room.localStream.getVideoTracks().length > 0 ? (
               <VideoTile
                 stream={room.localStream}
-                muted
                 className="aspect-video w-28 shrink-0 border border-emerald-400/40"
                 label="شما"
               />
@@ -1704,6 +1694,10 @@ export function StreamRoom({ session }: { session: StreamSession }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-background lg:h-dvh lg:min-h-0 lg:overflow-hidden">
+      {room.remotePublishers.map((publisher) => {
+        const track = publisher.main?.getAudioTracks()[0];
+        return track ? <SpeakerAudio key={publisher.socketId} track={track} /> : null;
+      })}
       {/* — سربرگ — */}
       <header className="flex shrink-0 items-center gap-2 border-b border-border bg-card/70 px-3 py-2.5 backdrop-blur-md sm:gap-3 sm:px-6 sm:py-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-md shadow-teal-500/20 sm:size-10">
@@ -1835,38 +1829,18 @@ export function StreamRoom({ session }: { session: StreamSession }) {
               ) : !room.publishing ? (
                 <>
                   <Button
-                    onClick={() =>
-                      void room
-                        .startBroadcast("av")
-                        .catch((e: Error) => {
-                          toast.error(e.message, {
-                            description:
-                              "می‌توانید کلاس را فقط با صدا یا اشتراک صفحه شروع کنید.",
-                          });
-                        })
-                    }
-                    aria-label="شروع پخش (دوربین + صدا)"
-                    title="شروع پخش (دوربین + صدا)"
-                    className="size-11 shrink-0 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-600 p-0 text-teal-950 shadow-lg shadow-teal-500/25 sm:h-10 sm:w-auto sm:px-5 sm:text-xs sm:font-black"
-                  >
-                    <Video className="size-5 sm:size-4" />
-                    <span className="hidden sm:inline">
-                      شروع پخش (دوربین + صدا)
-                    </span>
-                  </Button>
-                  <Button
-                    variant="outline"
+                    variant="default"
                     onClick={() =>
                       void room
                         .startBroadcast("audio")
                         .catch((e: Error) => toast.error(e.message))
                     }
-                    aria-label="فقط صدا"
+                    aria-label="شروع کلاس با صدا"
                     title="شروع فقط با صدا"
                     className="size-11 shrink-0 rounded-xl p-0 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-bold"
                   >
                     <Mic className="size-5 sm:size-4" />
-                    <span className="hidden sm:inline">فقط صدا</span>
+                    <span className="hidden sm:inline">شروع کلاس با صدا</span>
                   </Button>
                   <Button
                     variant="outline"
@@ -1919,7 +1893,7 @@ export function StreamRoom({ session }: { session: StreamSession }) {
                       {room.micMuted ? "میکروفون قطع" : "قطع میکروفون"}
                     </span>
                   </Button>
-                  {room.localStream && room.localStream.getVideoTracks().length > 0 ? (
+                  {room.publishing ? (
                     <Button
                       variant="outline"
                       onClick={room.toggleCam}
@@ -1927,7 +1901,7 @@ export function StreamRoom({ session }: { session: StreamSession }) {
                       title={room.camOff ? "وصل کردن دوربین" : "قطع دوربین"}
                       className="size-11 shrink-0 rounded-xl p-0 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-bold"
                     >
-                      <VideoOff className="size-5 sm:size-4" />
+                      {room.camOff ? <Video className="size-5 sm:size-4" /> : <VideoOff className="size-5 sm:size-4" />}
                       <span className="hidden sm:inline">
                         {room.camOff ? "وصل دوربین" : "قطع دوربین"}
                       </span>

@@ -153,7 +153,8 @@ export function useStreamRoom(
   const [publishing, setPublishing] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
-  const [camOff, setCamOff] = useState(false);
+  const [camOff, setCamOff] = useState(true);
+  const cameraPending = useRef(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [quality, setQualityState] = useState<QualityMode>("full");
   /** گفتگو برای دانشجوها قفل است؟ (وضعیت اتاق — از join ack و رویداد chat:locked) */
@@ -256,7 +257,7 @@ export function useStreamRoom(
     setLocalStream(null);
     setScreenSharing(false);
     setMicMuted(false);
-    setCamOff(false);
+    setCamOff(true);
   }, []);
 
   /** همگام‌سازی state نمایشی از روی وضعیت خام subsRef */
@@ -940,6 +941,7 @@ export function useStreamRoom(
         });
         localMediaRef.current.camStream = gum;
         setLocalStream(gum);
+        setCamOff(gum.getVideoTracks().length === 0);
         announcePublishStart();
         await rebuildAllViewers();
       } catch {
@@ -1016,13 +1018,49 @@ export function useStreamRoom(
     setMicMuted(next);
   }, [micMuted]);
 
-  const toggleCam = useCallback(() => {
-    const tracks = localMediaRef.current.camStream?.getVideoTracks() ?? [];
-    if (tracks.length === 0) return;
-    const next = !camOff;
-    for (const t of tracks) t.enabled = !next;
-    setCamOff(next);
-  }, [camOff]);
+  const toggleCam = useCallback(async () => {
+    if (role !== "host" || cameraPending.current || !publishingRef.current) return;
+    const media = localMediaRef.current;
+    const previous = media.camStream;
+    const screen = media.screenStream;
+    const camera = previous?.getVideoTracks()[0];
+    const removeCamera = (track: MediaStreamTrack) => {
+      const current = media.camStream;
+      if (!current?.getVideoTracks().includes(track)) return;
+      track.stop();
+      const audio = current.getAudioTracks();
+      media.camStream = audio.length ? new MediaStream(audio) : null;
+      setLocalStream(media.camStream);
+      setCamOff(true);
+      if (!media.camStream && !media.screenStream) stopPublishing();
+      else void rebuildAllViewers();
+    };
+    if (camera) {
+      removeCamera(camera);
+      return;
+    }
+    cameraPending.current = true;
+    try {
+      const video = await navigator.mediaDevices.getUserMedia({
+        video: HOST_VIDEO_CONSTRAINTS, audio: false,
+      });
+      if (!publishingRef.current || previous !== media.camStream ||
+          (!previous && screen !== media.screenStream)) {
+        video.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const track = video.getVideoTracks()[0];
+      track.addEventListener("ended", () => removeCamera(track), { once: true });
+      media.camStream = new MediaStream([...(previous?.getAudioTracks() ?? []), track]);
+      setLocalStream(media.camStream);
+      setCamOff(false);
+      await rebuildAllViewers();
+    } catch {
+      setMediaError("دوربین روشن نشد. دسترسی دوربین مرورگر را بررسی کنید.");
+    } finally {
+      cameraPending.current = false;
+    }
+  }, [role, rebuildAllViewers, stopPublishing]);
 
   /* ———————————— اقدامات ———————————— */
 

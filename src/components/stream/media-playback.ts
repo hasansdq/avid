@@ -1,6 +1,6 @@
 /** Playback races must never mute a replacement stream. Only policy denial may mute. */
 export function bindMediaPlayback(
-  element: HTMLVideoElement,
+  element: HTMLMediaElement,
   stream: MediaStream,
   muted: boolean,
   blocked: (value: boolean) => void,
