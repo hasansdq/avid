@@ -89,6 +89,9 @@ export interface UseStreamRoom {
   requestMedia: (kind: MediaRequestKind) => void;
   respondMedia: (userId: string, grant: boolean) => void;
   revokeMedia: (userId: string) => void;
+  /** پایان داوطلبانه‌ی صحبت توسط خود دانشجو — پخش قطع و اجازه آزاد می‌شود
+   *  تا آیکون «دست» برای درخواست دوباره برگردد */
+  releaseMedia: () => void;
   kickUser: (userId: string) => Promise<void>;
   startBroadcast: (mode: "av" | "audio") => Promise<void>;
   toggleScreenShare: () => Promise<void>;
@@ -420,6 +423,9 @@ export function useStreamRoom(
           const ready = await receivedMedia(await pc.getStats(), needsVideo);
           if (current() && ready && sub.state !== "live") {
             clearTimeout(sub.deadline);
+            // اتصال برقرار شد — تایمر «پاسخ دریافت نشد» دیگر نباید خطا بدهد
+            clearTimeout(offerTimersRef.current.get(from));
+            offerTimersRef.current.delete(from);
             sub.state = "live"; sub.error = undefined;
             setMediaError(null); syncPublisherState();
           }
@@ -1152,6 +1158,19 @@ export function useStreamRoom(
     [streamId]
   );
 
+  /** پایان داوطلبانه‌ی صحبت — دانشجو خودش اشتراک صدا را قطع می‌کند:
+   *  پخش می‌بندد، اجازه را آزاد می‌کند و آیکون «دست» برمی‌گردد */
+  const releaseMedia = useCallback(() => {
+    stopLocalMedia();
+    closeOutgoing();
+    socketRef.current?.emit("publish", { streamId, active: false });
+    publishingRef.current = false;
+    setPublishing(false);
+    setGranted(false);
+    // سرور اجازه را آزاد و media:revoked را برمی‌گرداند (خنثی — همه بسته شده‌اند)
+    socketRef.current?.emit("media:release", { streamId });
+  }, [streamId, stopLocalMedia, closeOutgoing]);
+
   const kickUser = useCallback(
     async (userId: string) => {
       // سند ماندگار در دیتابیس + اخراج لحظه‌ای از سرویس
@@ -1247,6 +1266,7 @@ export function useStreamRoom(
       requestMedia,
       respondMedia,
       revokeMedia,
+      releaseMedia,
       kickUser,
       startBroadcast,
       toggleScreenShare,
@@ -1287,6 +1307,7 @@ export function useStreamRoom(
       requestMedia,
       respondMedia,
       revokeMedia,
+      releaseMedia,
       kickUser,
       startBroadcast,
       toggleScreenShare,

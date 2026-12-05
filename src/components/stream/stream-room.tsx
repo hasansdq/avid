@@ -94,7 +94,7 @@ function VideoTile({
       />
       {audioBlocked && !muted ? (
         <button type="button" onClick={() => playback.current?.play()}
-          className="absolute left-2 top-2 z-20 rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white">
+          className="absolute inset-0 z-20 m-auto h-fit w-fit rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-black text-white shadow-lg transition-colors hover:bg-teal-500">
           فعال‌کردن صدای کلاس
         </button>
       ) : null}
@@ -189,7 +189,8 @@ function chatFileIcon(file: ChatFile): {
   return { icon: FileText, label: "سند" };
 }
 
-/** کارت فایل پیوست داخل حباب پیام — تصویر: پیش‌نمایش، بقیه: کارت دانلود */
+/** کارت فایل پیوست داخل حباب پیام — تصویر: پیش‌نمایش، بقیه: کارت دانلود؛
+ *  کلیک روی هر کارت = دانلود فایل با نام اصلی (نه باز‌شدن در تب جدید) */
 function ChatFileCard({ file, onHost }: { file: ChatFile; onHost: boolean }) {
   const { icon: Icon, label } = chatFileIcon(file);
   const isImage = label === "تصویر";
@@ -197,10 +198,9 @@ function ChatFileCard({ file, onHost }: { file: ChatFile; onHost: boolean }) {
     return (
       <a
         href={file.url}
-        target="_blank"
-        rel="noopener noreferrer"
+        download={file.name}
         className="mt-1 block overflow-hidden rounded-lg border border-white/25 bg-black/20"
-        title={`دیدن ${file.name}`}
+        title={`دانلود ${file.name}`}
       >
         <img
           src={file.url}
@@ -219,9 +219,7 @@ function ChatFileCard({ file, onHost }: { file: ChatFile; onHost: boolean }) {
   return (
     <a
       href={file.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      download
+      download={file.name}
       className={cn(
         "mt-1 flex items-center gap-2 rounded-lg border px-2.5 py-2 transition-colors",
         onHost
@@ -892,7 +890,9 @@ function HostLandscapeControls({ room }: { room: UseStreamRoom }) {
   );
 }
 
-/** کنترل‌های دانشجو در نوار پایین قاب افقی — کیفیت + دست (اجازه‌ی «فقط صدا») */
+/** کنترل‌های دانشجو در نوار پایین قاب افقی — کیفیت + دست/میکروفون
+ *  (اجازه‌ی «فقط صدا»: دست = درخواست؛ میکروفون سبز = در حال پخش صدا؛
+ *  کلیک روی میکروفون = پایان اشتراک صدا و بازگشت دست) */
 function StudentLandscapeControls({ room }: { room: UseStreamRoom }) {
   return (
     <>
@@ -914,18 +914,18 @@ function StudentLandscapeControls({ room }: { room: UseStreamRoom }) {
           )
         ) : room.publishing ? (
           <>
+            <span className="flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-2 text-[0.6rem] font-black text-emerald-300">
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex size-2 animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+              </span>
+              صدای شما در حال پخش است
+            </span>
             <LandscapeToolButton
-              icon={room.micMuted ? MicOff : Mic}
-              tone={room.micMuted ? "danger" : "glass"}
-              title={room.micMuted ? "وصل کردن صدای من" : "قطع صدای من"}
-              onClick={room.toggleMic}
-            />
-            <LandscapeToolButton
-              icon={Square}
-              tone="amber"
-              strokeWidth={2.4}
+              icon={Mic}
+              tone="primary"
               title="پایان ارسال صدای من"
-              onClick={room.stopPublishing}
+              onClick={room.releaseMedia}
             />
           </>
         ) : (
@@ -1055,13 +1055,16 @@ function LandscapeOverlay({
     void toggleRealFullscreen();
   }
 
-  // ناشر اصلی: برای دانشجو استاد، برای استاد/مدار دانشجوی اجازه‌گرفته؛
-  // بعدِ آن پیش‌نمایش خودِ استاد نمایش داده می‌شود.
-  const hostPublisher =
-    room.remotePublishers.find((p) => p.role === "host") ??
-    room.remotePublishers.find((p) => p.main) ??
-    room.remotePublishers[0] ??
-    null;
+  // ناشر اصلی: برای دانشجو استاد (وگرنه اولین ناشرِ دارای رسانه)؛ برای
+  // استاد/مدار پیش‌نمایش خودش در صحنه‌ی اصلی می‌ماند و دانشجویان صحبت‌کننده
+  // در نوار کنار می‌روند — ناشر اصلی برای میزبان فقط استادِ دیگر است
+  // (سوکت دوم/مدیر در جلسه‌ی استاد) تا صحنه با شروع صحبت دانشجو سیاه نشود.
+  const hostPublisher = isHost
+    ? (room.remotePublishers.find((p) => p.role === "host") ?? null)
+    : (room.remotePublishers.find((p) => p.role === "host") ??
+       room.remotePublishers.find((p) => p.main) ??
+       room.remotePublishers[0] ??
+       null);
   const otherPublishers = room.remotePublishers.filter(
     (p) => p !== hostPublisher
   );
@@ -1093,17 +1096,29 @@ function LandscapeOverlay({
           <MediaFeedback room={room} />
           {/* — ویدئوی اصلی — */}
           {hostPublisher?.main ? (
-            <VideoTile
-              stream={hostPublisher.main}
-              className="size-full rounded-none"
-              label={
-                hostPublisher.name
-                  ? `${hostPublisher.name} — ${isHost ? "دانشجو" : "استاد"}`
-                  : isHost
-                    ? "دانشجو"
-                    : "استاد"
-              }
-            />
+            <>
+              <VideoTile
+                stream={hostPublisher.main}
+                className="size-full rounded-none"
+                label={
+                  hostPublisher.role === "host"
+                    ? hostPublisher.name
+                      ? `${hostPublisher.name} — استاد`
+                      : "استاد"
+                    : hostPublisher.name
+                      ? `${hostPublisher.name} — دانشجو`
+                      : "دانشجو"
+                }
+              />
+              {hostPublisher.main.getVideoTracks().length === 0 ? (
+                <span className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
+                  <span className="flex items-center gap-2 rounded-2xl bg-teal-500/20 px-4 py-2.5 text-sm font-black text-teal-100 backdrop-blur-sm">
+                    <Mic className="size-5 animate-pulse" />
+                    {hostPublisher.name || "دانشجو"} در حال صحبت است
+                  </span>
+                </span>
+              ) : null}
+            </>
           ) : isHost && room.localStream ? (
             <VideoTile
               stream={room.localStream}
@@ -1158,12 +1173,21 @@ function LandscapeOverlay({
               {otherPublishers
                 .filter((p) => p.main)
                 .map((p) => (
-                  <VideoTile
-                    key={p.socketId}
-                    stream={p.main}
-                    className="aspect-video w-28 shrink-0"
-                    label={p.name || "دانشجو"}
-                  />
+                  <div key={p.socketId} className="relative shrink-0">
+                    <VideoTile
+                      stream={p.main}
+                      className="aspect-video w-28"
+                      label={p.name || "دانشجو"}
+                    />
+                    {p.main && p.main.getVideoTracks().length === 0 ? (
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                        <span className="flex items-center gap-1 rounded-lg bg-teal-500/25 px-2 py-1 text-[0.6rem] font-black text-teal-100 backdrop-blur-sm">
+                          <Mic className="size-3.5 animate-pulse" />
+                          در حال صحبت
+                        </span>
+                      </span>
+                    ) : null}
+                  </div>
                 ))}
               {!isHost && room.publishing && room.localStream ? (
                 room.localStream.getVideoTracks().length > 0 ? (
@@ -1362,11 +1386,14 @@ function VideoStage({
   // ناشر اصلی: اولین ناشرِ دارای رسانه — ناشرِ تازه‌قطع‌شده (تب بسته‌شده که هنوز
   // از اتاق پاک نشده) رسانه‌ای ندارد و نباید تصویر اصلی را بخواباند؛ سپس
   // اولین ناشر؛ بقیه (دانشجویان اجازه‌گرفته) در نوار پایین می‌روند.
-  const hostPublisher =
-    room.remotePublishers.find((p) => p.role === "host") ??
-    room.remotePublishers.find((p) => p.main) ??
-    room.remotePublishers[0] ??
-    null;
+  // برای خودِ استاد/مدار: پیش‌نمایش خودش صحنه‌ی اصلی می‌ماند و دانشجویان
+  // صحبت‌کننده در نوار پایین می‌روند (صحنه با صحبت دانشجو سیاه نمی‌شود).
+  const hostPublisher = isHost
+    ? (room.remotePublishers.find((p) => p.role === "host") ?? null)
+    : (room.remotePublishers.find((p) => p.role === "host") ??
+       room.remotePublishers.find((p) => p.main) ??
+       room.remotePublishers[0] ??
+       null);
   const otherPublishers = room.remotePublishers.filter(
     (p) => p !== hostPublisher
   );
@@ -1376,15 +1403,29 @@ function VideoStage({
       {/* — ویدئوی اصلی: استاد — */}
       <MediaFeedback room={room} />
       {hostPublisher?.main ? (
-        <VideoTile
-          stream={hostPublisher.main}
-          className="size-full"
-          label={
-            hostPublisher.name
-              ? `${hostPublisher.name} — استاد`
-              : "استاد"
-          }
-        />
+        <>
+          <VideoTile
+            stream={hostPublisher.main}
+            className="size-full"
+            label={
+              hostPublisher.role === "host"
+                ? hostPublisher.name
+                  ? `${hostPublisher.name} — استاد`
+                  : "استاد"
+                : hostPublisher.name
+                  ? `${hostPublisher.name} — دانشجو`
+                  : "دانشجو"
+            }
+          />
+          {hostPublisher.main.getVideoTracks().length === 0 ? (
+            <span className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
+              <span className="flex items-center gap-2 rounded-2xl bg-teal-500/20 px-4 py-2.5 text-sm font-black text-teal-100 backdrop-blur-sm">
+                <Mic className="size-5 animate-pulse" />
+                {hostPublisher.name || "دانشجو"} در حال صحبت است
+              </span>
+            </span>
+          ) : null}
+        </>
       ) : isHost && room.localStream ? (
         <VideoTile
           stream={room.localStream}
@@ -1433,17 +1474,26 @@ function VideoStage({
       ) : null}
 
       {/* — نوار دانشجویان در حال پخش + پیش‌نمایش خودم — */}
-      {(otherPublishers.length > 0 || (room.publishing && !isHost)) && !fullscreen ? (
+      {(otherPublishers.length > 0 || (room.publishing && !isHost)) ? (
         <div className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 overflow-x-auto rounded-xl bg-black/40 p-2 backdrop-blur-md">
           {otherPublishers
             .filter((p) => p.main)
             .map((p) => (
-              <VideoTile
-                key={p.socketId}
-                stream={p.main}
-                className="aspect-video w-28 shrink-0"
-                label={p.name || "دانشجو"}
-              />
+              <div key={p.socketId} className="relative shrink-0">
+                <VideoTile
+                  stream={p.main}
+                  className="aspect-video w-28"
+                  label={p.name || "دانشجو"}
+                />
+                {p.main && p.main.getVideoTracks().length === 0 ? (
+                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <span className="flex items-center gap-1 rounded-lg bg-teal-500/25 px-2 py-1 text-[0.6rem] font-black text-teal-100 backdrop-blur-sm">
+                      <Mic className="size-3.5 animate-pulse" />
+                      در حال صحبت
+                    </span>
+                  </span>
+                ) : null}
+              </div>
             ))}
           {!isHost && room.publishing && room.localStream ? (
             room.localStream.getVideoTracks().length > 0 ? (
@@ -1570,6 +1620,13 @@ export function StreamRoom({ session }: { session: StreamSession }) {
         toast.error("اتصال میکروفون ناموفق بود؛ دسترسی مرورگر را بررسی کنید.");
       });
   }, [isHost, room, room.granted, room.publishing, autoStartTried]);
+
+  // اجازه آزاد شد (پایان داوطلبانه با میکروفون / بازپس‌گیری استاد / رد) —
+  // شمارنده‌ی شروع خودکار ریست می‌شود تا در اجازه‌ی بعدی، پخش صدا دوباره
+  // خودکار وصل شود
+  React.useEffect(() => {
+    if (!room.granted) setAutoStartTried(false);
+  }, [room.granted]);
 
   // دانشجو: پیام «زنده»‌ی استاد (مدیر جلسه) ⇒ پنل گفتگو خودکار باز می‌شود
   // تا پیام دیده شود (حتی اگر دانشجو پنل را بسته باشد). فقط پیام‌های
@@ -1950,30 +2007,20 @@ export function StreamRoom({ session }: { session: StreamSession }) {
                   )
                 ) : room.publishing ? (
                   <>
-                    <Button
-                      variant={room.micMuted ? "destructive" : "outline"}
-                      onClick={room.toggleMic}
-                      aria-label={room.micMuted ? "وصل کردن صدای من" : "قطع صدای من"}
-                      title={room.micMuted ? "وصل کردن صدای من" : "قطع صدای من"}
-                      className="size-11 shrink-0 rounded-xl p-0 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-bold"
-                    >
-                      {room.micMuted ? (
-                        <MicOff className="size-5 sm:size-4" />
-                      ) : (
-                        <Mic className="size-5 sm:size-4" />
-                      )}
-                      <span className="hidden sm:inline">
-                        {room.micMuted ? "صدای من قطع است" : "قطع صدای من"}
+                    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[0.65rem] font-black text-emerald-700 dark:text-emerald-300">
+                      <span className="relative flex size-2">
+                        <span className="absolute inline-flex size-2 animate-ping rounded-full bg-emerald-400 opacity-75" />
+                        <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
                       </span>
-                    </Button>
+                      صدای شما در حال پخش است
+                    </span>
                     <Button
-                      variant="outline"
-                      onClick={room.stopPublishing}
+                      onClick={room.releaseMedia}
                       aria-label="پایان ارسال صدای من"
                       title="پایان ارسال صدای من"
-                      className="size-11 shrink-0 rounded-xl p-0 text-amber-600 dark:text-amber-300 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-bold"
+                      className="size-11 shrink-0 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-600 p-0 text-teal-950 shadow-lg shadow-teal-500/25 sm:h-10 sm:w-auto sm:px-4 sm:text-xs sm:font-black"
                     >
-                      <Square className="size-5 sm:size-4" strokeWidth={2.4} />
+                      <Mic className="size-5 sm:size-4" />
                       <span className="hidden sm:inline">پایان ارسال صدا</span>
                     </Button>
                   </>

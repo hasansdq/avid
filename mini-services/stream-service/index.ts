@@ -363,6 +363,7 @@ const EVENT_RATES: Record<string, { max: number; windowMs: number }> = {
   publish: { max: 30, windowMs: 60_000 },
   "media:request": { max: 20, windowMs: 60_000 },
   "media:response": { max: 60, windowMs: 60_000 },
+  "media:release": { max: 30, windowMs: 60_000 },
   "media:revoke": { max: 30, windowMs: 60_000 },
   kick: { max: 30, windowMs: 60_000 },
   "host:live": { max: 30, windowMs: 60_000 },
@@ -1182,6 +1183,39 @@ io.on("connection", (socket: Socket) => {
     });
     for (const m of Array.from(room.members.values())) {
       if (m.userId === data.userId) io.to(m.socketId).emit("media:revoked");
+    }
+  });
+
+  /** آزادسازی اجازه توسط خود دانشجو — پایان داوطلبانه‌ی صحبت: اجازه پس
+   *  گرفته می‌شود، پخش او متوقف و نشان «دست» برای او برمی‌گردد؛ برای صحبتِ
+   *  دوباره باید دوباره اجازه بگیرد */
+  socket.on("media:release", (data: { streamId?: string }) => {
+    if (!allowEvent(socket.id, "media:release")) return;
+    const auth = refreshAuth(socket);
+    if (!auth || !auth.userId || !validId(data?.streamId)) return;
+    const room = getRoom(data.streamId);
+    const member = room?.members.get(socket.id);
+    if (!room || !member || member.role !== "student") return;
+    if (!room.granted.has(auth.userId)) return; // اجازه‌ای برای آزادکردن نیست
+    touchRoom(room);
+    room.granted.delete(auth.userId);
+    // نشان اجازه برای همه به‌روز می‌شود (به‌ویژه دکمه‌ی «قطع صدا»ی استاد)
+    io.to(`stream:${data.streamId}`).emit("user-grant-changed", {
+      userId: auth.userId,
+      granted: false,
+    });
+    // به همه‌ی سوکت‌های همان دانشجو — کلاینت پخش را کامل می‌بندد
+    for (const m of Array.from(room.members.values())) {
+      if (m.userId !== auth.userId) continue;
+      if (room.publishers.delete(m.socketId)) {
+        io.to(`stream:${data.streamId}`).emit("publisher-changed", {
+          publisherId: m.socketId,
+          userId: auth.userId,
+          name: m.name,
+          active: false,
+        });
+      }
+      io.to(m.socketId).emit("media:revoked");
     }
   });
 
