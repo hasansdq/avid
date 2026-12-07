@@ -6,6 +6,7 @@ import Image from "next/image";
 import { toast } from "sonner";
 import {
   ArrowRight,
+  Cake,
   Clock3,
   GraduationCap,
   KeyRound,
@@ -22,6 +23,8 @@ import type { SiteSettings } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { JalaliBirthField } from "@/components/ui/jalali-birth-field";
+import { birthDateError } from "@/lib/age";
 import { cn } from "@/lib/utils";
 import { faDigits } from "@/lib/fa";
 
@@ -103,6 +106,8 @@ export function PanelLogin({
   const [pendingToken, setPendingToken] = React.useState("");
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
+  /** تاریخ تولد (اختیاری — YYYY-MM-DD از تقویم جلالی)؛ برای اعمال محدودیت سنی دوره‌ها */
+  const [birthDate, setBirthDate] = React.useState("");
   const [nameError, setNameError] = React.useState("");
   const [registering, setRegistering] = React.useState(false);
 
@@ -231,6 +236,12 @@ export function PanelLogin({
       setNameError("لطفاً نام خانوادگی خود را کامل وارد کنید.");
       return;
     }
+    // تاریخ تولد اختیاری است اما اگر انتخاب شده باید معتبر باشد
+    const birthErr = birthDate ? birthDateError(birthDate) : null;
+    if (birthErr) {
+      setNameError(birthErr);
+      return;
+    }
 
     clearErrors();
     setRegistering(true);
@@ -242,6 +253,7 @@ export function PanelLogin({
           pendingToken,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
+          ...(birthDate ? { birthDate } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as PhoneRegisterResult;
@@ -643,6 +655,32 @@ export function PanelLogin({
                 {nameError}
               </p>
             ) : null}
+
+            {/* تاریخ تولد — اختیاری (تقویم جلالی) */}
+            <div className="space-y-2">
+              <Label
+                htmlFor="panel-birth-date"
+                className="flex items-center gap-1.5 text-sm font-bold text-foreground/90"
+              >
+                <Cake className="size-4 text-teal-600 dark:text-teal-300" />
+                تاریخ تولد
+                <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
+                  (اختیاری — از تقویم جلالی)
+                </span>
+              </Label>
+              <JalaliBirthField
+                id="panel-birth-date"
+                value={birthDate}
+                onChange={setBirthDate}
+                clearable
+                disabled={registering}
+                ariaLabel="تاریخ تولد خود را از تقویم انتخاب کنید"
+              />
+              <p className="select-none text-[0.65rem] font-semibold leading-5 text-muted-foreground">
+                اگر الان وارد نکنید، هنگام ثبت‌نام در دوره‌ها از شما پرسیده می‌شود
+                (برای اعمال محدودیت سنی دوره‌ها).
+              </p>
+            </div>
 
             <Button
               type="submit"

@@ -1,27 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/user-auth";
-import { isGroupFull, isSystemsFull, LEARNER_COUNT_WHERE } from "@/lib/course-availability";
+import { isGroupFull, isSystemsFull, LEARNER_COUNT_WHERE, SYSTEMS_FULL_ERROR } from "@/lib/course-availability";
 import { ensureInstallmentPlan } from "@/lib/installments";
 import { checkDiscountCode, findDiscountCode } from "@/lib/payment";
+import { ageFromBirthDate, birthDateError, isAgeInRange } from "@/lib/age";
 
 /**
- * POST /api/enroll — مرحله‌ی دوم فرم پیش‌ثبت‌نام:
- * انتخاب دوره (+ گروه برای دوره‌های حضوری)، روش پرداخت و کد تخفیف.
+ * POST /api/enroll — مرحله‌ی آخر فرم پیش‌ثبت‌نام:
+ * انتخاب دوره (+ گروه برای دوره‌های حضوری)، تایید ثبت‌نام (خودم/شخص دیگر +
+ * لپ‌تاپ)، روش پرداخت و کد تخفیف.
  *
  * body: {
  *   course: string,
  *   groupId?: string,
- *   bringsLaptop?: boolean,
+ *   bringsLaptop?: boolean, // پاسخ سوال لپ‌تاپ مرحله‌ی «تایید ثبت‌نام» (بله = true)
+ *   registrantType?: "self" | "other", // چه کسی ثبت‌نام می‌شود؟
+ *   attendeeFirstName?: string, // ┐
+ *   attendeeLastName?: string,  // │ مشخصات «شخص دیگر» —
+ *   attendeeGender?: string,    // │ فقط با registrantType=other الزامی
+ *   attendeeBirthDate?: string, // │ تاریخ تولد (YYYY-MM-DD) — سن از همین محاسبه می‌شود
+ *   attendeeRelation?: string,  // ┘
  *   paymentMethod?: "cash" | "installment",
  *   discountCode?: string, // کد تخفیف (اختیاری)
  * }
  *
  * • عبور از مرحله‌ی اول (ثبت‌نام و تایید پیامکی) الزامی است —
  *   نشست کاربر باید وجود داشته باشد؛ نام و شماره از حساب خوانده می‌شود.
+ * • محدودیت جنسیت و سنی روی «نام‌نویس‌شونده» اعمال می‌شود: خودِ کاربر
+ *   (self → جنسیت/تاریخ تولد حساب) یا شخص دیگر (other → مشخصات attendee).
+ *   سن دقیق از تاریخ تولد محاسبه و با بازه‌ی سنی دوره (ageMin/ageMax)
+ *   مقایسه می‌شود — خارج از بازه: «این دوره مناسب سن شما نیست.»
  * • ظرفیت دوره/گروه در سرور اعمال می‌شود: دوره‌ی حضوریِ گروه‌دار در
  *   سطح گروه محدود است؛ بقیه‌ی دوره‌ها با ظرفیت خود دوره.
  * • ظرفیت سیستم‌های آموزشگاه برای ثبت‌نام بدون لپ‌تاپ بررسی می‌شود.
+ * • مشخصات «شخص دیگر» (مرحله‌ی تایید ثبت‌نام) در سرور اعتبارسنجی و روی
+ *   رکورد ثبت‌نام ذخیره می‌شود.
  * • کد تخفیف در سرور دوباره اعتبارسنجی می‌شود؛ در صورت معتبر بودن
  *   مبلغ تخفیف روی ثبت‌نام ذخیره و شمارنده‌ی استفاده‌ی کد افزایش می‌یابد.
  */
@@ -61,6 +75,74 @@ export async function POST(req: NextRequest) {
     const discountCodeRaw =
       typeof body?.discountCode === "string" ? body.discountCode.trim() : "";
 
+    // — چه کسی در دوره ثبت‌نام می‌شود؟ (مرحله‌ی «تایید ثبت‌نام») —
+    // self = خودِ صاحب حساب (پیش‌فرض / سازگار با ثبت‌نام‌های قدیمی)؛
+    // other = شخص دیگر (مثلاً فرزند) — مشخصاتش الزامی است.
+    const registrantType = body?.registrantType === "other" ? "other" : "self";
+    const attendee = {
+      firstName:
+        typeof body?.attendeeFirstName === "string"
+          ? body.attendeeFirstName.trim()
+          : "",
+      lastName:
+        typeof body?.attendeeLastName === "string"
+          ? body.attendeeLastName.trim()
+          : "",
+      gender:
+        body?.attendeeGender === "male" || body?.attendeeGender === "female"
+          ? body.attendeeGender
+          : "",
+      // تاریخ تولد (YYYY-MM-DD میلادی) — سن دقیق از همین محاسبه می‌شود
+      birthDate:
+        typeof body?.attendeeBirthDate === "string"
+          ? body.attendeeBirthDate.trim()
+          : "",
+      relation:
+        typeof body?.attendeeRelation === "string"
+          ? body.attendeeRelation.trim()
+          : "",
+    };
+    // سن دقیق فرد ثبت‌نام‌شونده — از تاریخ تولد (سالِ کامل‌شده)
+    const attendeeAge = attendee.birthDate
+      ? ageFromBirthDate(attendee.birthDate)
+      : null;
+    if (registrantType === "other") {
+      if (attendee.firstName.length < 2 || attendee.lastName.length < 2) {
+        return NextResponse.json(
+          { error: "نام و نام خانوادگی فرد ثبت‌نام‌شونده را کامل وارد کنید." },
+          { status: 400 }
+        );
+      }
+      if (!attendee.gender) {
+        return NextResponse.json(
+          { error: "جنسیت فرد ثبت‌نام‌شونده (آقا / خانم) را انتخاب کنید." },
+          { status: 400 }
+        );
+      }
+      if (!attendee.birthDate) {
+        return NextResponse.json(
+          { error: "تاریخ تولد فرد ثبت‌نام‌شونده را از تقویم انتخاب کنید." },
+          { status: 400 }
+        );
+      }
+      const birthErr = birthDateError(attendee.birthDate);
+      if (birthErr || attendeeAge == null) {
+        return NextResponse.json(
+          { error: birthErr ?? "تاریخ تولد فرد ثبت‌نام‌شونده معتبر نیست." },
+          { status: 400 }
+        );
+      }
+      if (attendee.relation.length < 2) {
+        return NextResponse.json(
+          {
+            error:
+              "نسبت فرد ثبت‌نام‌شونده با شما را وارد کنید (مثلاً: فرزندم).",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     if (course.length < 3 || course.length > 120) {
       return NextResponse.json(
         { error: "دوره انتخاب‌شده معتبر نیست." },
@@ -70,6 +152,12 @@ export async function POST(req: NextRequest) {
 
     const fullName = `${user.firstName} ${user.lastName}`.trim();
     const created = await serializedEnroll(() => db.$transaction(async (tx) => {
+      const settings = await tx.siteSettings.findUnique({
+        where: { id: "main" }, select: { registerLocked: true },
+      });
+      if (settings?.registerLocked) {
+        return NextResponse.json({ error: "ثبت‌نام دوره‌ها فعلاً بسته است." }, { status: 403 });
+      }
       // — دوره‌ی منتشرشده با این عنوان —
       const courseRecord = await tx.course.findFirst({
         where: { title: course, published: true, finished: false },
@@ -82,6 +170,77 @@ export async function POST(req: NextRequest) {
           { error: "دوره‌ی انتخاب‌شده در سیستم یافت نشد." },
           { status: 404 }
         );
+      }
+
+      // — محدودیت جنسیت و سنی روی «نام‌نویس‌شونده» اعمال می‌شود —
+      // self → خودِ صاحب حساب (جنسیت/تاریخ تولد حساب)؛
+      // other → شخص دیگر (مشخصات attendee ثبت‌شده در مرحله‌ی تایید ثبت‌نام).
+      const courseGender = courseRecord.gender || "mixed";
+      const courseAgeMin = courseRecord.ageMin ?? null;
+      const courseAgeMax = courseRecord.ageMax ?? null;
+      const hasAgeLimit = courseAgeMin != null || courseAgeMax != null;
+      const userRecord = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { gender: true, birthDate: true },
+      });
+      // جنسیت و سنِ نام‌نویس‌شونده
+      const registrantGender =
+        registrantType === "other" ? attendee.gender : userRecord?.gender ?? null;
+      const registrantAge =
+        registrantType === "other"
+          ? attendeeAge
+          : userRecord?.birthDate
+            ? ageFromBirthDate(userRecord.birthDate)
+            : null;
+
+      if (courseGender === "female" || courseGender === "male") {
+        if (registrantType === "other" && !attendee.gender) {
+          return NextResponse.json(
+            { error: "جنسیت فرد ثبت‌نام‌شونده (آقا / خانم) را انتخاب کنید." },
+            { status: 400 }
+          );
+        }
+        if (registrantGender !== courseGender) {
+          return NextResponse.json(
+            {
+              error:
+                courseGender === "female"
+                  ? "این دوره فقط برای خانم‌ها برگزار می‌شود؛ لطفاً دوره‌ی دیگری انتخاب کنید."
+                  : "این دوره فقط برای آقایان برگزار می‌شود؛ لطفاً دوره‌ی دیگری انتخاب کنید.",
+              genderMismatch: true,
+            },
+            { status: 403 }
+          );
+        }
+      }
+
+      // — محدودیت سنی دوره — سنِ دقیق نام‌نویس‌شونده باید داخل بازه باشد —
+      if (hasAgeLimit) {
+        if (registrantAge == null) {
+          return NextResponse.json(
+            {
+              error:
+                registrantType === "other"
+                  ? "تاریخ تولد فرد ثبت‌نام‌شونده را برای بررسی محدودیت سنی دوره انتخاب کنید."
+                  : "تاریخ تولد شما برای بررسی محدودیت سنی دوره ثبت نشده است؛ در مرحله‌ی «تکمیل ثبت‌نام» آن را وارد کنید.",
+              ageMismatch: true,
+              needBirthDate: true,
+            },
+            { status: 403 }
+          );
+        }
+        if (!isAgeInRange(registrantAge, courseAgeMin, courseAgeMax)) {
+          return NextResponse.json(
+            {
+              error:
+                registrantType === "other"
+                  ? "این دوره مناسب سن فرد ثبت‌نام‌شونده نیست."
+                  : "این دوره مناسب سن شما نیست.",
+              ageMismatch: true,
+            },
+            { status: 403 }
+          );
+        }
       }
 
       // — دوره‌ی گروه‌دار (حضوری/ترکیبی): اعتبارسنجی انتخاب گروه —
@@ -125,16 +284,23 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // — ظرفیت سیستم‌های موجود آموزشگاه (فیلد «تعداد سیستم‌های موجود» دوره
+      // در پنل مدیریت) — شمارش «همه‌ی» انتخاب‌های بایگانی‌نشده‌ی گزینه‌ی
+      // «خیر – لپتاپ ندارم» (پیش‌ثبت‌نامِ پرداخت‌نشده و فراگیر)؛ رکورد
+      // قبلی خودِ کاربر کنار گذاشته می‌شود تا ثبت‌نام مجدد همان انتخاب
+      // خودش را مسدود نکند (userId قدیمی ممکن است null باشد → جدا شمرده می‌شود).
       if (courseRecord.systemCapacity > 0 && !bringsLaptop) {
         const systemUsers = await tx.enrollment.count({
-          where: { course, ...LEARNER_COUNT_WHERE, bringsLaptop: false },
+          where: {
+            course,
+            status: { not: "archived" },
+            bringsLaptop: false,
+            OR: [{ userId: null }, { userId: { not: user.id } }],
+          },
         });
         if (isSystemsFull(courseRecord, systemUsers)) {
           return NextResponse.json(
-            {
-              error: "ظرفیت سیستم‌های آموزشگاه پر شده. فقط در صورتی که لپ‌تاپ می‌آورید می‌توانید ثبت‌نام کنید.",
-              systemsFull: true,
-            },
+            { error: SYSTEMS_FULL_ERROR, systemsFull: true },
             { status: 409 }
           );
         }
@@ -155,7 +321,17 @@ export async function POST(req: NextRequest) {
       const code = discountCodeRaw.toUpperCase() || previousCode;
       const sameCode = code === previousCode;
       const sameMethod = paymentMethod === existing?.paymentMethod;
-      const settingsChanged = !sameCode || !sameMethod ||
+      const participantChanged = existing && (
+        existing.registrantType !== registrantType ||
+        (registrantType === "other" && (
+          existing.attendeeFirstName !== attendee.firstName ||
+          existing.attendeeLastName !== attendee.lastName ||
+          existing.attendeeGender !== attendee.gender ||
+          existing.attendeeBirthDate !== attendee.birthDate ||
+          existing.attendeeRelation !== attendee.relation
+        ))
+      );
+      const settingsChanged = participantChanged || !sameCode || !sameMethod ||
         (selectedGroup?.id ?? null) !== existing?.groupId ||
         bringsLaptop !== existing?.bringsLaptop;
 
@@ -201,6 +377,25 @@ export async function POST(req: NextRequest) {
 
       const choices = {
         bringsLaptop,
+        registrantType,
+        ...(registrantType === "other"
+          ? {
+              attendeeFirstName: attendee.firstName,
+              attendeeLastName: attendee.lastName,
+              attendeeGender: attendee.gender,
+              attendeeBirthDate: attendee.birthDate || null,
+              attendeeAge: attendeeAge ?? null,
+              attendeeRelation: attendee.relation,
+            }
+          : {
+              // «خودم» → مشخصات فرد دیگر پاک می‌شود
+              attendeeFirstName: null,
+              attendeeLastName: null,
+              attendeeGender: null,
+              attendeeBirthDate: null,
+              attendeeAge: null,
+              attendeeRelation: null,
+            }),
         paymentMethod,
         discountCode: code,
         discountAmount: discountAmount || null,

@@ -7,6 +7,8 @@ import {
   findSiteTextSlot,
   siteTextMaxLen,
 } from "@/lib/site-texts";
+import { getPublicAvailability } from "@/lib/course-availability";
+import { getPaymentSettings, isPaymentEnabled } from "@/lib/payment";
 
 /**
  * مدیریت صفحه‌ی ثبت‌نام در دوره‌ها (/register) — ماژول
@@ -64,7 +66,44 @@ async function loadState() {
     };
   });
 
-  return { locked, lockMessage, texts };
+  // — نمای کلی مسیر ثبت‌نام (برای نوار وضعیت ماژول) —
+  // تعداد دوره‌های فهرست (/register) و تکمیل‌شده‌ها، وضعیت درگاه پرداخت و
+  // یک دوره‌ی نمونه برای دکمه‌ی «مشاهده‌ی صفحه‌ی پرداخت» مدیر.
+  const [availabilityMap, paymentSettings, sampleCourse, callItem] =
+    await Promise.all([
+      getPublicAvailability().catch(() => ({} as Record<string, { full: boolean }>)),
+      getPaymentSettings().catch(() => null),
+      db.course.findFirst({
+        where: { published: true, finished: false },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+        select: { title: true },
+      }),
+      // شماره‌ی تماس دکمه‌ی مرکزی منوی موبایل (ماژول «تنظیمات منوی موبایل»)؛
+      // در نبود رکورد، پیش‌فرض = شماره‌ی تماس «تنظیمات سایت»
+      db.mobileNavItem.findUnique({ where: { slot: "call" } }),
+    ]);
+  const publishedCourses = Object.keys(availabilityMap).length;
+  const fullCourses = Object.values(availabilityMap).filter((a) => a.full).length;
+  const paymentEnabled = paymentSettings ? isPaymentEnabled(paymentSettings) : false;
+
+  return {
+    locked,
+    lockMessage,
+    texts,
+    overview: {
+      publishedCourses,
+      fullCourses,
+      payment: {
+        enabled: paymentEnabled,
+        gateway: paymentEnabled ? paymentSettings!.gateway : "none",
+      },
+      sampleCourseTitle: sampleCourse?.title ?? null,
+      /** شماره‌ی تماس پشتیبانی — دکمه‌ی مرکزی منوی پایین موبایل (tel:) */
+      contactPhone: callItem?.href.startsWith("tel:")
+        ? callItem.href.slice(4)
+        : (settingsRow?.contactPhone ?? ""),
+    },
+  };
 }
 
 export async function GET(req: NextRequest) {

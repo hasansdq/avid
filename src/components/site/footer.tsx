@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Image from "next/image";
+import Link from "next/link";
 import {
   GraduationCap,
   Instagram,
@@ -34,6 +35,7 @@ export function Footer({
   courses,
   links,
   fontFamily,
+  minimal = false,
 }: {
   settings: SiteSettings;
   courses: Course[];
@@ -41,6 +43,13 @@ export function Footer({
   links: NavLink[];
   /** مقدار font-family فونت فوتر (از فونت‌های نصب‌شده) */
   fontFamily: string;
+  /**
+   * حالت فشرده — مخصوص صفحه‌ی تکی دوره (/course/…):
+   * فقط نمادهای اعتماد (اینماد/زرین‌پال) و آدرس نمایش داده می‌شود و
+   * بقیه‌ی بخش‌های فوتر (معرفی، شبکه‌های اجتماعی، دسترسی سریع، دوره‌های
+   * محبوب، تماس و نوار کپی‌رایت) مخفی می‌شوند.
+   */
+  minimal?: boolean;
 }) {
   const [logoFailed, setLogoFailed] = React.useState(false);
 
@@ -70,6 +79,63 @@ export function Footer({
       hover: "hover:bg-teal-500/20 hover:text-teal-600 dark:hover:text-teal-300",
     },
   ].filter((s) => s.href);
+
+  // ————— حالت فشرده (صفحه‌ی تکی دوره): فقط نمادها + آدرس —————
+  const hasSeals = Boolean(settings.zarinpalCode || settings.enamadCode);
+  const hasAddress = Boolean(settings.address);
+
+  if (minimal) {
+    return (
+      <footer
+        // mb موبایل: فاصله‌ی امن تا نوار ثابت ثبت‌نامِ پایین صفحه‌ی دوره
+        className="mt-auto border-t border-foreground/[0.07] bg-foreground/[0.02] backdrop-blur-xl md:mb-0 dark:border-white/[0.07] dark:bg-[#030605]/70 max-md:mb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)]"
+        style={{ fontFamily }}
+      >
+        {hasSeals || hasAddress ? (
+          <div className="mx-auto max-w-7xl px-4 py-8">
+            <div className="flex flex-col items-center justify-center gap-6 sm:flex-row sm:items-center sm:justify-evenly lg:gap-14">
+              {/* نمادهای اعتماد — زرین‌پال سمت راست اینماد (در RTL فرزند اول flex راست است) */}
+              {hasSeals ? (
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {settings.zarinpalCode ? (
+                    <TrustSeal
+                      html={normalizeZarinpalBadgeUrl(settings.zarinpalCode)}
+                      tone="amber"
+                      fallbackLabel="زرین‌پال"
+                      provider="زرین‌پال"
+                    />
+                  ) : null}
+                  {settings.enamadCode ? (
+                    <TrustSeal
+                      html={settings.enamadCode}
+                      tone="teal"
+                      fallbackLabel="اینماد"
+                      provider="اینماد"
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* آدرس */}
+              {settings.address ? (
+                <address className="flex max-w-full items-start gap-2.5 not-italic sm:max-w-md">
+                  <MapPin className="mt-0.5 size-4 shrink-0 text-teal-600 dark:text-teal-300" />
+                  <span className="text-xs leading-6 text-muted-foreground">
+                    <EditableText k="footer.address">
+                      {settings.address}
+                    </EditableText>
+                  </span>
+                </address>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          // هیچ نماد/آدرسی ثبت نشده — فقط یک خط ظریف جداکننده باقی می‌ماند
+          <div className="py-3" aria-hidden />
+        )}
+      </footer>
+    );
+  }
 
   return (
     <footer
@@ -180,12 +246,12 @@ export function Footer({
               <ul className="mt-5 space-y-3">
                 {courses.slice(0, 5).map((c) => (
                   <li key={c.id}>
-                    <a
-                      href="#courses"
+                    <Link
+                      href={`/course/${c.id}`}
                       className="text-xs text-muted-foreground transition-colors hover:text-teal-600 dark:hover:text-teal-300"
                     >
                       {c.title}
-                    </a>
+                    </Link>
                   </li>
                 ))}
               </ul>

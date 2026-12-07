@@ -110,10 +110,53 @@ interface LearnersData {
 
 /* — ابزارهای کمکی — */
 
-/** نام نمایشی ثبت‌نام — نام حساب پیوندشده یا نام فرم */
-function displayName(e: EnrollmentWithInstallments): string {
+/** نام حسابِ ثبت‌نام‌کننده (x) — نام کاربر پیوندشده یا نام فرم */
+function accountName(e: EnrollmentWithInstallments): string {
   const full = `${e.firstName} ${e.lastName}`.trim();
   return full || e.name || "—";
+}
+
+/** نام فرد حاضر در کلاس (y) وقتی «شخص دیگر» ثبت‌نام شده است */
+function attendeeNameOf(e: EnrollmentWithInstallments): string {
+  if (e.registrantType !== "other") return "";
+  return `${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim();
+}
+
+/**
+ * نام نمایشی ثبت‌نام — برای «شخص دیگر»، نام همان فرد (y) نمایش داده
+ * می‌شود و نام ثبت‌نام‌کننده (x) در خط کوچک زیر آن («توسط: x») می‌آید.
+ */
+function displayName(e: EnrollmentWithInstallments): string {
+  const attendee = attendeeNameOf(e);
+  return attendee || accountName(e);
+}
+
+/** خط کوچک «توسط: x» — فقط برای ثبت‌نامِ «شخص دیگر» */
+function RegistrantByLine({
+  e,
+  className,
+}: {
+  e: EnrollmentWithInstallments;
+  className?: string;
+}) {
+  if (e.registrantType !== "other") return null;
+  const x = accountName(e);
+  return (
+    <p
+      className={cn(
+        "select-none text-[0.6rem] font-bold leading-4 text-muted-foreground",
+        className
+      )}
+      title={`ثبت‌نام توسط: ${x}${e.attendeeRelation ? ` (${e.attendeeRelation})` : ""}`}
+    >
+      توسط: {x}
+      {e.attendeeRelation ? (
+        <span className="font-semibold text-muted-foreground/80">
+          {" "}({e.attendeeRelation})
+        </span>
+      ) : null}
+    </p>
+  );
 }
 
 /** مبلغ تومانی با جداکننده‌ی هزارگان فارسی */
@@ -398,6 +441,7 @@ export function CourseLearnersPage({
                     <TableRow key={e.id}>
                       <TableCell>
                         <p className="font-bold">{displayName(e)}</p>
+                        <RegistrantByLine e={e} className="mt-0.5" />
                         <a
                           href={`tel:${e.phone}`}
                           dir="ltr"
@@ -533,6 +577,7 @@ function LearnerRow({
     <TableRow>
       <TableCell>
         <p className="font-bold">{displayName(e)}</p>
+        <RegistrantByLine e={e} className="mt-0.5" />
         <a
           href={`tel:${e.phone}`}
           dir="ltr"
@@ -672,6 +717,7 @@ function LearnerCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-black">{displayName(e)}</p>
+          <RegistrantByLine e={e} className="mt-0.5" />
           <a
             href={`tel:${e.phone}`}
             dir="ltr"

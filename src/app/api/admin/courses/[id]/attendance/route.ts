@@ -25,12 +25,21 @@ import { bad, str, int } from "@/lib/api-helpers";
 
 type Params = { params: Promise<{ id: string }> };
 
-/** نام نمایشی ثبت‌نام — نام کاربر پیوندشده یا نام فرم */
+/** نام نمایشی ثبت‌نام — نام فرد حاضر در کلاس (y برای «شخص دیگر») یا نام کاربر */
 function enrollmentName(e: {
   name: string;
   firstName: string;
   lastName: string;
+  registrantType: string;
+  attendeeFirstName: string | null;
+  attendeeLastName: string | null;
 }): string {
+  // «شخص دیگر» → نام همان فردی که در کلاس حاضر می‌شود نمایش داده می‌شود؛
+  // نام ثبت‌نام‌کننده (x) در فیلد registeredBy جداگانه ارسال می‌شود
+  if (e.registrantType === "other") {
+    const attendee = `${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim();
+    if (attendee) return attendee;
+  }
   const full = `${e.firstName} ${e.lastName}`.trim();
   return full || e.name || "—";
 }
@@ -90,6 +99,13 @@ export async function GET(req: NextRequest, { params }: Params) {
           status: e.status,
           // «در کلاس از لپتاپ خودم استفاده می‌کنم» — برای آیکون لپ‌تاپ سبز/قرمز
           bringsLaptop: e.bringsLaptop,
+          // ثبت‌نام برای «شخص دیگر» → نام ثبت‌نام‌کننده (x) برای خط «توسط: ...»
+          registeredBy:
+            e.registrantType === "other"
+              ? `${e.firstName} ${e.lastName}`.trim() || e.name || null
+              : null,
+          attendeeRelation:
+            e.registrantType === "other" ? e.attendeeRelation : null,
           // معدل کارآموز در این دوره (۰ تا ۲۰) — null یعنی هنوز ثبت نشده
           grade: e.grade ?? null,
           // پیوند به حساب کاربری

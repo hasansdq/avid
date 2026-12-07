@@ -2,15 +2,24 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  BookOpen,
+  ChevronLeft,
+  ClipboardCheck,
+  CreditCard,
   ExternalLink,
+  LayoutGrid,
   Loader2,
   Lock,
   LockOpen,
+  PhoneCall,
   RotateCcw,
+  Route,
   Save,
   ScrollText,
   ShieldCheck,
   Type,
+  UserRoundCheck,
+  Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -25,15 +34,23 @@ import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { btnGradient, tileGradient } from "@/components/admin/shared/styles";
 import { siteTextMaxLen } from "@/lib/site-texts";
+import { faDigits } from "@/lib/fa";
 import { cn } from "@/lib/utils";
 
 /**
- * ماژول «صفحه ثبت نام در دوره‌ها» — مدیریت صفحه‌ی اختصاصی پیش‌ثبت‌نام (/register)
- * در زیرمجموعه‌ی «مدیریت صفحات»:
- *  • قفل صفحه — به‌جای فرم، پیام مدیر (مثلاً «فعلا دوره جدیدی برای ثبت نام
- *    وجود ندارد») به بازدیدکنندگان نمایش داده می‌شود
- *  • متن‌های سربرگ صفحه — نشان، تیتر و توضیح (هم‌ارز ویرایشگر مدادی)
- *  • متن قوانین ثبت‌نام — تیتر و متن چندماده‌ای مرحله‌ی «تایید قوانین» فرم
+ * ماژول «صفحه ثبت نام در دوره‌ها» — مدیریت مسیر ثبت‌نام جدید سایت در
+ * زیرمجموعه‌ی «مدیریت صفحات»:
+ *   فهرست دوره‌ها به‌صورت کارت (/register) → صفحه‌ی تکی دوره (/course/[id])
+ *   → ثبت‌نام/ورود و صفحه‌ی پرداخت (/enroll?course=…)
+ *  • نمای کلی مسیر — چهار گام با توضیح، و نوار وضعیت (تعداد دوره‌های فهرست،
+ *    دوره‌های تکمیل‌شده، وضعیت درگاه پرداخت و وضعیت صفحه)
+ *  • قفل صفحه — به‌جای فهرست کارت‌ها، پیام مدیر (مثلاً «فعلا دوره جدیدی
+ *    برای ثبت نام وجود ندارد») نمایش داده می‌شود؛ صفحه‌ی پرداخت هم به همین
+ *    صفحه برمی‌گردد
+ *  • متن‌های سربرگ صفحه‌ی فهرست — نشان، تیتر و توضیح (هم‌ارز ویرایشگر مدادی)
+ *    با پیش‌نمایش زنده
+ *  • متن قوانین ثبت‌نام — تیتر و متن چندماده‌ای که در صفحه‌ی «ثبت‌نام و
+ *    پرداخت» پیش از ثبت نهایی (و در فرم صفحه‌ی اول) نمایش داده می‌شود
  */
 
 /* — انواع پاسخ API — */
@@ -54,7 +71,67 @@ interface RegisterPageState {
   locked: boolean;
   lockMessage: string;
   texts: RegisterTextState[];
+  /** نمای کلی مسیر — تعداد دوره‌ها، درگاه پرداخت و دوره‌ی نمونه */
+  overview?: {
+    publishedCourses: number;
+    fullCourses: number;
+    payment: { enabled: boolean; gateway: string };
+    sampleCourseTitle: string | null;
+    contactPhone?: string;
+  };
 }
+
+/** برچسب فارلی درگاه‌های پرداخت */
+const GATEWAY_LABELS: Record<string, string> = {
+  zarinpal: "زرین‌پال",
+  payping: "پی‌پینگ",
+  test: "درگاه آزمایشی",
+};
+
+/** گام‌های مسیر ثبت‌نام — به ترتیب تجربه‌ی کاربر */
+const FLOW_STEPS: {
+  key: string;
+  icon: typeof LayoutGrid;
+  title: string;
+  path: string;
+  text: string;
+}[] = [
+  {
+    key: "list",
+    icon: LayoutGrid,
+    title: "فهرست دوره‌ها (کارت‌ها)",
+    path: "/register",
+    text: "دوره‌ها به‌صورت کارت نمایش داده می‌شوند — دسکتاپ/تبلت: همان کارت‌های صفحه‌ی اول؛ موبایل: لیست تک‌ستونی با تصویر، عنوان، ظرفیت و گروه سنی.",
+  },
+  {
+    key: "course",
+    icon: BookOpen,
+    title: "صفحه‌ی تکی دوره",
+    path: "/course/[id]",
+    text: "با کلیک روی هر کارت باز می‌شود: تصویر، توضیحات، پیش‌نیازها، اطلاعات دوره و دکمه‌ی «ثبت‌نام در دوره».",
+  },
+  {
+    key: "auth",
+    icon: UserRoundCheck,
+    title: "ورود / ثبت‌نام",
+    path: "/enroll?course=…",
+    text: "تایید شماره‌ی موبایل با کد پیامکی؛ شماره‌ی جدید → نام، نام خانوادگی و جنسیت. کاربری که از قبل وارد شده باشد این گام را نمی‌بیند.",
+  },
+  {
+    key: "confirm",
+    icon: ClipboardCheck,
+    title: "تایید ثبت‌نام",
+    path: "/enroll (تایید)",
+    text: "دو سوال تک‌انتخابی: «چه کسی را در این دوره ثبت نام می کنید؟» (خودم / شخص دیگر با فیلدهای نام، نام خانوادگی، آقا/خانم، تاریخ تولد و نسبت) و «در کلاس از لپتاپ خودتان استفاده می‌کنید؟» (بله / خیر) — دوره‌های حضوری گروه‌دار: انتخاب گروه زمانی همین‌جاست.",
+  },
+  {
+    key: "pay",
+    icon: CreditCard,
+    title: "تایید قوانین و پرداخت دوره",
+    path: "/enroll (قوانین و پرداخت)",
+    text: "متن قوانین با چک‌باکس اجباری پذیرش، سپس پرداخت نقدی/اقساطی، کد تخفیف، مبلغ قابل پرداخت و انتقال به درگاه.",
+  },
+];
 
 /** سقف طول پیام قفل — هم‌ارز اعتبارسنجی سرور */
 const LOCK_MESSAGE_MAX_LEN = 300;
@@ -66,13 +143,13 @@ function textGroup(key: string): "page" | "terms" {
 
 /** برچسب کوتاه هر جایگاه در کارت متن‌های صفحه */
 const PAGE_FIELD_LABELS: Record<string, string> = {
-  "registerPage.badge": "نشان بالای فرم",
-  "registerPage.title": "تیتر صفحه",
+  "registerPage.badge": "نشان بالای فهرست دوره‌ها",
+  "registerPage.title": "تیتر صفحه‌ی ثبت‌نام",
   "registerPage.description": "توضیح زیر تیتر",
 };
 
 const TERMS_FIELD_LABELS: Record<string, string> = {
-  "enrollTerms.title": "تیتر قوانین",
+  "enrollTerms.title": "تیتر کارت قوانین",
   "enrollTerms.body": "متن قوانین (هر خط یک ماده)",
 };
 
@@ -156,7 +233,7 @@ export function RegisterPageModule() {
       toast.success(
         locked
           ? "صفحه‌ی ثبت‌نام قفل شد — پیام به بازدیدکنندگان نمایش داده می‌شود."
-          : "قفل صفحه‌ی ثبت‌نام برداشته شد — فرم پیش‌ثبت‌نام فعال است."
+          : "قفل صفحه‌ی ثبت‌نام برداشته شد — فهرست دوره‌ها و ثبت‌نام فعال است."
       );
     } catch (error) {
       toastApiError(error);
@@ -282,24 +359,44 @@ export function RegisterPageModule() {
     <div className="space-y-6">
       <ModuleHeader
         title="صفحه ثبت نام در دوره‌ها"
-        description="مدیریت صفحه‌ی اختصاصی پیش‌ثبت‌نام (/register) — متن‌های سربرگ، قوانین ثبت‌نام و قفل صفحه"
+        description="مدیریت مسیر ثبت‌نام جدید: فهرست کارت‌های دوره (/register) → صفحه‌ی تکی دوره → ثبت‌نام و پرداخت (/enroll) — متن‌ها، قوانین و قفل صفحه"
       >
-        <Button
-          asChild
-          variant="outline"
-          className="h-10 rounded-xl px-4 text-sm font-bold"
-        >
-          <a href="/register" target="_blank" rel="noreferrer">
-            <ExternalLink className="size-4" />
-            مشاهده‌ی صفحه
-          </a>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {state?.overview?.sampleCourseTitle ? (
+            <Button
+              asChild
+              variant="outline"
+              className="h-10 rounded-xl px-4 text-sm font-bold"
+            >
+              <a
+                href={`/enroll?course=${encodeURIComponent(state.overview.sampleCourseTitle)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <CreditCard className="size-4" />
+                مشاهده‌ی صفحه‌ی پرداخت
+              </a>
+            </Button>
+          ) : null}
+          <Button
+            asChild
+            variant="outline"
+            className="h-10 rounded-xl px-4 text-sm font-bold"
+          >
+            <a href="/register" target="_blank" rel="noreferrer">
+              <ExternalLink className="size-4" />
+              مشاهده‌ی صفحه‌ی ثبت‌نام
+            </a>
+          </Button>
+        </div>
       </ModuleHeader>
 
       {/* — حالت بارگذاری — */}
       {loading ? (
         <div className="space-y-4">
-          <Skeleton className="h-40 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-56 rounded-2xl" />
+          <Skeleton className="h-72 rounded-2xl" />
           <Skeleton className="h-72 rounded-2xl" />
           <Skeleton className="h-72 rounded-2xl" />
         </div>
@@ -309,6 +406,139 @@ export function RegisterPageModule() {
         </div>
       ) : (
         <>
+          {/* — نوار وضعیت مسیر ثبت‌نام — */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-2xl border border-foreground/[0.08] bg-card/70 p-4 dark:border-white/[0.08]">
+              <div className="flex items-center gap-2 text-[0.65rem] font-bold text-muted-foreground">
+                <LayoutGrid className="size-3.5 text-teal-600 dark:text-teal-300" />
+                دوره‌های فهرست (/register)
+              </div>
+              <p className="mt-2 text-2xl font-black tabular-nums text-foreground">
+                {(state.overview?.publishedCourses ?? 0).toLocaleString("fa-IR")}
+                <span className="ms-2 text-[0.7rem] font-bold text-muted-foreground">
+                  دوره
+                </span>
+              </p>
+              <p className="mt-1 text-[0.65rem] leading-4 text-muted-foreground">
+                {(state.overview?.fullCourses ?? 0).toLocaleString("fa-IR")} دوره با ظرفیت تکمیل
+                (کارت آن قفل است)
+              </p>
+            </div>
+            <div className="rounded-2xl border border-foreground/[0.08] bg-card/70 p-4 dark:border-white/[0.08]">
+              <div className="flex items-center gap-2 text-[0.65rem] font-bold text-muted-foreground">
+                <Wallet className="size-3.5 text-teal-600 dark:text-teal-300" />
+                درگاه پرداخت آنلاین
+              </div>
+              <p className="mt-2 text-base font-black text-foreground">
+                {state.overview?.payment.enabled
+                  ? `فعال — ${GATEWAY_LABELS[state.overview.payment.gateway] ?? "درگاه"}`
+                  : "غیرفعال"}
+              </p>
+              <p className="mt-1 text-[0.65rem] leading-4 text-muted-foreground">
+                {state.overview?.payment.enabled
+                  ? "پرداخت نقدی/اقساطی از درگاه؛ در ماژول «تنظیمات پرداخت» قابل تغییر است."
+                  : "ثبت‌نام به‌صورت درخواست ثبت می‌شود و کارشناسان برای پرداخت تماس می‌گیرند."}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-foreground/[0.08] bg-card/70 p-4 dark:border-white/[0.08]">
+              <div className="flex items-center gap-2 text-[0.65rem] font-bold text-muted-foreground">
+                {locked ? (
+                  <Lock className="size-3.5 text-amber-600 dark:text-amber-300" />
+                ) : (
+                  <LockOpen className="size-3.5 text-teal-600 dark:text-teal-300" />
+                )}
+                وضعیت صفحه‌ی ثبت‌نام
+              </div>
+              <p className="mt-2 text-base font-black text-foreground">
+                {locked ? "قفل است" : "فعال"}
+              </p>
+              <p className="mt-1 text-[0.65rem] leading-4 text-muted-foreground">
+                {locked
+                  ? "فهرست دوره‌ها و صفحه‌ی پرداخت به پیام قفل هدایت می‌شوند."
+                  : "کاربران می‌توانند دوره انتخاب و پرداخت کنند."}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-foreground/[0.08] bg-card/70 p-4 dark:border-white/[0.08]">
+              <div className="flex items-center gap-2 text-[0.65rem] font-bold text-muted-foreground">
+                <PhoneCall className="size-3.5 text-teal-600 dark:text-teal-300" />
+                تماس پشتیبانی (منوی موبایل)
+              </div>
+              <p className="mt-2 truncate text-base font-black tabular-nums text-foreground" dir="rtl">
+                {state.overview?.contactPhone
+                  ? faDigits(state.overview.contactPhone)
+                  : "ثبت نشده"}
+              </p>
+              <p className="mt-1 text-[0.65rem] leading-4 text-muted-foreground">
+                {state.overview?.contactPhone
+                  ? "با لمس دکمه‌ی مرکزی، همین شماره تماس مستقیم برقرار می‌شود — ویرایش از ماژول «تنظیمات منوی موبایل»."
+                  : "از ماژول «تنظیمات منوی موبایل» شماره‌ی تماس را وارد کنید تا دکمه‌ی مرکزی منو نمایش داده شود."}
+              </p>
+            </div>
+          </div>
+
+          {/* — کارت مسیر ثبت‌نام — چهار گام — */}
+          <Card className="border-foreground/[0.08] dark:border-white/[0.08]">
+            <CardContent className="space-y-4 p-5 sm:p-6">
+              <div className="flex items-start gap-3">
+                <span
+                  className={cn(
+                    "flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-lg shadow-violet-500/25"
+                  )}
+                >
+                  <Route className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-base font-black text-foreground">
+                    مسیر ثبت‌نام کاربر
+                  </h3>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    کاربر از فهرست کارت‌ها وارد می‌شود، دوره را در صفحه‌ی تکی
+                    می‌بیند، شماره‌ی خود را تایید می‌کند، مشخصات نام‌نویسی و
+                    قوانین را تایید می‌کند و در پایان در همان صفحه‌ی /enroll
+                    پرداخت را کامل می‌کند. متن‌ها و قوانین همین مسیر در کارت‌های
+                    پایین مدیریت می‌شوند.
+                  </p>
+                </div>
+              </div>
+
+              <ol className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+                {FLOW_STEPS.map((step, i) => {
+                  const StepIcon = step.icon;
+                  return (
+                    <li
+                      key={step.key}
+                      className="relative rounded-2xl border border-foreground/[0.07] bg-foreground/[0.025] p-4 dark:border-white/[0.07] dark:bg-white/[0.03]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 text-teal-950 shadow-md shadow-teal-500/20 dark:from-teal-300 dark:to-emerald-400">
+                          <StepIcon className="size-4.5" />
+                        </span>
+                        <span className="flex size-6 items-center justify-center rounded-full bg-foreground/[0.06] text-[0.65rem] font-black text-muted-foreground dark:bg-white/[0.08]">
+                          {(i + 1).toLocaleString("fa-IR")}
+                        </span>
+                      </div>
+                      <h4 className="mt-3 text-sm font-black text-foreground">
+                        {step.title}
+                      </h4>
+                      <p className="mt-1.5 text-[0.7rem] leading-5 text-muted-foreground">
+                        {step.text}
+                      </p>
+                      <p
+                        dir="ltr"
+                        className="mt-2 inline-block rounded-md bg-foreground/[0.05] px-2 py-0.5 font-mono text-[0.6rem] text-muted-foreground dark:bg-white/[0.06]"
+                      >
+                        {step.path}
+                      </p>
+                      {i < FLOW_STEPS.length - 1 ? (
+                        <ChevronLeft className="absolute -left-3 top-1/2 hidden size-4 -translate-y-1/2 text-muted-foreground/60 xl:block" />
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            </CardContent>
+          </Card>
+
           {/* — کارت قفل صفحه — */}
           <Card
             className={cn(
@@ -353,8 +583,9 @@ export function RegisterPageModule() {
                       </Badge>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                      وقتی قفل باشد، به‌جای فرم پیش‌ثبت‌نام، پیام زیر به
-                      بازدیدکنندگان صفحه‌ی /register نمایش داده می‌شود.
+                      وقتی قفل باشد، به‌جای فهرست کارت‌های دوره، پیام زیر به
+                      بازدیدکنندگان صفحه‌ی /register نمایش داده می‌شود و صفحه‌ی
+                      «ثبت‌نام و پرداخت» هم به همین صفحه برمی‌گردد.
                     </p>
                   </div>
                 </div>
@@ -455,14 +686,38 @@ export function RegisterPageModule() {
                 </span>
                 <div className="min-w-0">
                   <h3 className="text-base font-black text-foreground">
-                    متن‌های صفحه‌ی ثبت‌نام
+                    متن‌های سربرگ صفحه‌ی ثبت‌نام
                   </h3>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    نشان، تیتر و توضیح بالای فرم پیش‌ثبت‌نام در صفحه‌ی
+                    نشان، تیتر و توضیح بالای فهرست کارت‌های دوره در صفحه‌ی
                     /register — همان متن‌هایی که با مداد روی سایت هم قابل
-                    ویرایش‌اند.
+                    ویرایش‌اند. پیش‌نمایش زنده با تغییر فیلدها به‌روز می‌شود.
                   </p>
                 </div>
+              </div>
+
+              {/* پیش‌نمایش زنده‌ی سربرگ — همان چیزی که بازدیدکننده بالای کارت‌ها می‌بیند */}
+              <div className="relative overflow-hidden rounded-2xl border border-foreground/[0.07] bg-background p-6 text-center dark:border-white/[0.07]">
+                <div className="pointer-events-none absolute -top-10 right-1/4 size-40 rounded-full bg-teal-500/[0.08] blur-3xl dark:bg-teal-400/[0.06]" />
+                <span className="relative inline-flex items-center gap-2 rounded-full border border-foreground/[0.08] bg-foreground/[0.03] px-4 py-1.5 text-xs font-semibold text-teal-700 dark:border-white/[0.08] dark:text-teal-300">
+                  <LayoutGrid className="size-3.5" />
+                  {drafts["registerPage.badge"] ||
+                    pageTexts.find((t) => t.key === "registerPage.badge")?.default ||
+                    "ثبت‌نام در دوره‌ها"}
+                </span>
+                <p className="relative mt-3 text-xl font-black leading-8 text-foreground md:text-2xl">
+                  {drafts["registerPage.title"] ||
+                    pageTexts.find((t) => t.key === "registerPage.title")?.default ||
+                    "دوره‌ی مورد نظر خود را انتخاب کنید"}
+                </p>
+                <p className="relative mx-auto mt-2 max-w-xl text-xs leading-6 text-muted-foreground md:text-sm md:leading-7">
+                  {drafts["registerPage.description"] ||
+                    pageTexts.find((t) => t.key === "registerPage.description")?.default ||
+                    "روی هر دوره کلیک کنید تا توضیحات کامل، پیش‌نیازها، اطلاعات و دکمه‌ی ثبت‌نام همان دوره را ببینید."}
+                </p>
+                <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2.5 py-1 text-[0.6rem] font-black text-teal-700 dark:bg-teal-400/10 dark:text-teal-300">
+                  پیش‌نمایش
+                </span>
               </div>
 
               <div className="grid gap-5">
@@ -512,9 +767,9 @@ export function RegisterPageModule() {
                     متن قوانین ثبت‌نام
                   </h3>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    مرحله‌ی «تایید قوانین» فرم پیش‌ثبت‌نام (در /register و
-                    صفحه‌ی اول مشترک) — هر خط از متن قوانین یک ماده محسوب
-                    می‌شود.
+                    کارت «قوانین و مقررات» در صفحه‌ی «ثبت‌نام و پرداخت»
+                    (/enroll) پیش از ثبت نهایی — و در فرم ثبت‌نام صفحه‌ی اول —
+                    نمایش داده می‌شود؛ هر خط از متن قوانین یک ماده محسوب می‌شود.
                   </p>
                 </div>
               </div>
@@ -550,8 +805,8 @@ export function RegisterPageModule() {
 
               <p className="flex items-center gap-1.5 text-[0.65rem] leading-5 text-muted-foreground">
                 <ShieldCheck className="size-3.5 shrink-0" />
-                متن‌ها بلافاصله پس از ذخیره در صفحه‌ی /register اعمال می‌شوند؛
-                قوانین در فرم صفحه‌ی اول هم به‌روز می‌شود.
+                متن‌ها بلافاصله پس از ذخیره اعمال می‌شوند: سربرگ در /register،
+                قوانین در صفحه‌ی پرداخت (/enroll) و فرم صفحه‌ی اول.
               </p>
             </CardContent>
           </Card>

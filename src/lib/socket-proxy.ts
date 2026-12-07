@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { allowedOriginsFor, normalizeOrigin } from "@/lib/http";
+import { originAllowedFor } from "@/lib/http";
 
 /**
  * پروکسی fallback سوکت‌ها در اپ Next.js
@@ -27,8 +27,9 @@ import { allowedOriginsFor, normalizeOrigin } from "@/lib/http";
  *    دسترسی مستقیم به اپ بدون گیت‌وی هم درست کار کند.
  *
  * گره‌ی مبدأ (بند ۷) در خودِ این پروکسی هم اعمال می‌شود: درخواست مبدأدارِ
- * (مرورگر) فقط از مبداهای مجاز پاس داده می‌شود — SITE_URL / ALLOWED_ORIGINS /
- * هم‌مبدأ با Host همین درخواست / توسعه‌ی محلی. مبدأ «null» و سایت متفرقه
+ * (مرورگر) فقط از مبداهای مجاز پاس داده می‌شود — SITE_URL / ALLOWED_ORIGINS
+ * (با الگوی وایلدکارت مثل https://*.space-z.ai) / هم‌مبدأ با Host همین
+ * درخواست / توسعه‌ی محلی. مبدأ «null» و سایت متفرقه
  * پیش از رسیدن به سرویس با ۴۰۳ رد می‌شود؛ درخواست بدون Origin (کلاینت
  * غیرمرورگری/GET هم‌مبدأ) مجاز می‌ماند تا اتصال عادی چت/سیگنالینگ نشکند.
  *
@@ -133,11 +134,10 @@ function createSocketIoProxy(opts: ProxyOptions) {
       }
     );
 
-  /** آیا مبدأ این درخواست در فهرست مجازِ همین درخواست است؟ */
+  /** آیا مبدأ این درخواست در فهرست مجازِ همین درخواست است؟ ( exact + وایلدکارت) */
   function originAllowed(req: NextRequest, origin: string): boolean {
     if (origin === "null") return false;
-    const normalized = normalizeOrigin(origin);
-    return allowedOriginsFor(req).some((a) => a === normalized);
+    return originAllowedFor(req, origin);
   }
 
   async function proxyRequest(req: NextRequest): Promise<Response> {

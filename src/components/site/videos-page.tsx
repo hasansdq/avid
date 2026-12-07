@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { VideoSourcePlayer } from "@/components/site/video-source-player";
+import { useVideoViews } from "@/components/site/use-video-views";
 import { LogoMark } from "@/components/admin/shared/logo-mark";
 import { EditableText, renderGradientText } from "@/components/site/editable-texts";
 
@@ -107,6 +108,9 @@ export function VideosPage() {
   const [state, setState] = React.useState<LoadState>("loading");
   const [data, setData] = React.useState<VideosPageData | null>(null);
 
+  // شمارنده‌ی بازدید واقعی — هر پخش یک بار ثبت می‌شود و عدد همان لحظه جلو می‌رود
+  const { registerView, viewsOf } = useVideoViews();
+
   const load = React.useCallback(async () => {
     setState("loading");
     try {
@@ -147,6 +151,8 @@ export function VideosPage() {
     }
     setOpenGroup({ playlist, items });
     setActiveVideoId(items[0]?.id ?? null);
+    // پخش اولین ویدئوی لیست آغاز می‌شود → یک بازدید واقعی
+    registerView(items[0]?.id);
   }
 
   /** پخش خودکار ویدئوی بعدی پس از پایان */
@@ -154,7 +160,10 @@ export function VideosPage() {
     if (!openGroup) return;
     const next =
       activeItemIndex >= 0 ? openGroup.items[activeItemIndex + 1] : undefined;
-    if (next) setActiveVideoId(next.id);
+    if (next) {
+      setActiveVideoId(next.id);
+      registerView(next.id);
+    }
   }
 
   const playlistGroups = React.useMemo(() => {
@@ -375,6 +384,8 @@ export function VideosPage() {
                       <StandaloneVideoCard
                         key={video.id}
                         video={video}
+                        views={viewsOf(video)}
+                        onPlay={() => registerView(video.id)}
                         playlistTitle={
                           playlistTitleById.get(video.playlistId ?? "")
                         }
@@ -484,7 +495,12 @@ export function VideosPage() {
                 </div>
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {standalone.map((video) => (
-                    <StandaloneVideoCard key={video.id} video={video} />
+                    <StandaloneVideoCard
+                      key={video.id}
+                      video={video}
+                      views={viewsOf(video)}
+                      onPlay={() => registerView(video.id)}
+                    />
                   ))}
                 </div>
               </section>
@@ -531,7 +547,7 @@ export function VideosPage() {
                     </span>
                     <span className="flex items-center gap-1 text-[0.6rem] font-bold text-muted-foreground">
                       <Eye className="size-3" />
-                      {faDigits(activeItem.views.toLocaleString("en-US"))} بازدید
+                      {faDigits(viewsOf(activeItem).toLocaleString("en-US"))} بازدید
                     </span>
                     <span className="flex items-center gap-1.5 text-[0.6rem] font-bold text-muted-foreground">
                       <ListVideo className="size-3" />
@@ -577,7 +593,10 @@ export function VideosPage() {
                       <button
                         key={video.id}
                         type="button"
-                        onClick={() => setActiveVideoId(video.id)}
+                        onClick={() => {
+                          setActiveVideoId(video.id);
+                          registerView(video.id);
+                        }}
                         aria-current={isActive ? "true" : undefined}
                         className={cn(
                           "flex w-full items-center gap-2.5 border-b border-border/60 p-2.5 text-right transition-colors",
@@ -644,17 +663,29 @@ export function VideosPage() {
 function StandaloneVideoCard({
   video,
   playlistTitle,
+  views,
+  onPlay,
 }: {
   video: Video;
   /** نام لیست پخش — برای کارت‌های نتیجه‌ی جستجو */
   playlistTitle?: string;
+  /** تعداد بازدید نمایشی (دیتابیس + افزایش‌های همین نشست) */
+  views?: number;
+  /** هنگام باز شدن دیالوگ پخش صدا زده می‌شود — ثبت بازدید واقعی */
+  onPlay?: () => void;
 }) {
   const [active, setActive] = React.useState(false);
+
+  /** باز کردن دیالوگ پخش — پخش ویدئو آغاز می‌شود */
+  function open() {
+    setActive(true);
+    onPlay?.();
+  }
 
   return (
     <>
       <article
-        onClick={() => setActive(true)}
+        onClick={open}
         className="group glass cursor-pointer overflow-hidden rounded-3xl transition-all duration-300 hover:-translate-y-2 hover:border-foreground/20 hover:shadow-2xl hover:shadow-teal-500/10 dark:hover:border-white/20"
         role="button"
         tabIndex={0}
@@ -662,7 +693,7 @@ function StandaloneVideoCard({
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            setActive(true);
+            open();
           }
         }}
       >
@@ -680,7 +711,7 @@ function StandaloneVideoCard({
           </span>
           <span className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1 text-[0.65rem] font-bold text-white backdrop-blur-md">
             <Eye className="size-3" />
-            {faDigits(video.views.toLocaleString("en-US"))}
+            {faDigits((views ?? video.views).toLocaleString("en-US"))}
           </span>
           {video.duration ? (
             <span className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1 text-[0.65rem] font-bold text-white backdrop-blur-md">

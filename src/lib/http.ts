@@ -72,6 +72,72 @@ export function normalizeOrigin(raw: string): string {
 }
 
 /**
+ * الگوهای مبدای مجاز با وایلدکارت — از ALLOWED_ORIGINS.
+ * مثال: «https://*.space-z.ai» همه‌ی زیردامنه‌های space-z.ai با همان
+ * پروتکل را می‌پذیرد. «*» فقط جایگزینِ «یک بخشِ کامل hostname» می‌شود
+ * (نه پیشوند/پسوند آزاد) — یعنی https://*.space-z.ai با
+ * https://evil.space-z.ai مطابق است اما با https://space-z.ai.evil.com
+ * یا https://space-z.ai نه.
+ */
+export function allowedOriginPatterns(): string[] {
+  const raw = process.env.ALLOWED_ORIGINS ?? "";
+  const out: string[] = [];
+  for (const piece of raw.split(",")) {
+    const t = piece.trim();
+    if (t.includes("*")) out.push(t);
+  }
+  return out;
+}
+
+/** تطبیق یک مبدای مشخص با الگوی وایلدکارت */
+export function originMatchesPattern(pattern: string, origin: string): boolean {
+  try {
+    const p = new URL(pattern);
+    const o = new URL(origin);
+    if (p.protocol !== o.protocol || p.port !== o.port) return false;
+    const ph = p.hostname.toLowerCase().split(".");
+    const oh = o.hostname.toLowerCase().split(".");
+    if (ph.length !== oh.length) return false;
+    return ph.every((part, i) => part === "*" || part === oh[i]);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * تطبیق «هم‌میزبان» بدون توجه به پروتکل — hostname مبدأ در برابر Host درخواست
+ * (یا X-Forwarded-Host پروکسی). پشت پروکسیِ قطع‌کننده‌ی TLS — مثل دامنه‌ی
+ * پیش‌نمایش پلتفرم (https://preview-…space-z.ai) که به اپِ http می‌رسد —
+ * مبدأ مرورگر https است اما X-Forwarded-Proto از پروکسی داخلی http
+ * می‌آید؛ مقایسه‌ی schema-حساس مبدأ را به‌نادرست می‌بندد. معیار «هم‌میزان»
+ * همان hostname است — همان چیزی که سرویس‌های سوکت (sameHostOrigin) هم
+ * استفاده می‌کنند. کوکی‌های مرورگر فقط برای همان میزبانِ مقصد ارسال
+ * می‌شوند، پس تطبیق hostname از CSRF جعل‌ناپذیر است (سایت مهاجم نمی‌تواند
+ * هم‌زمان Host مبدأ و کوکی سایت قربانی را بفرستد).
+ */
+export function originHostMatchesRequest(
+  req: NextRequest,
+  origin: string
+): boolean {
+  const host =
+    req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    req.headers.get("host");
+  if (!host) return false;
+  try {
+    const o = new URL(origin);
+    const originHost =
+      o.hostname.toLowerCase() + (o.port ? `:${o.port}` : "");
+    const requestHost = host.toLowerCase();
+    return (
+      originHost === requestHost ||
+      originHost === requestHost.replace(/:443$/, "").replace(/:80$/, "")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * فهرست مبداهای مجاز برای همین درخواست:
  *  ۱) SITE_URL — مبدا رسمی
  *  ۲) ALLOWED_ORIGINS اضافی
@@ -89,6 +155,21 @@ export function allowedOriginsFor(req: NextRequest): string[] {
     list.push("http://localhost:3000", "http://127.0.0.1:3000");
   }
   return Array.from(new Set(list.filter(Boolean)));
+}
+
+/**
+ * آیا این مبدأ برای همین درخواست مجاز است؟ — فهرست دقیق (بالا) به‌علاوه‌ی
+ * الگوهای وایلدکارت ALLOWED_ORIGINS (مثل https://*.space-z.ai برای دامنه‌ی
+ * پیش‌نمایش پلتفرم پشت پروکسی که پروتکل https مبدأ را به اپ نمی‌رساند)،
+ * به‌علاوه‌ی «هم‌میزان» بدون توجه به پروتکل (hostname مبدأ = Host درخواست
+ * — پروکسیِ قطع‌کننده‌ی TLS دامنه‌ی پیش‌نمایش را پوشش می‌دهد).
+ */
+export function originAllowedFor(req: NextRequest, origin: string): boolean {
+  const normalized = normalizeOrigin(origin);
+  if (allowedOriginsFor(req).includes(normalized)) return true;
+  if (allowedOriginPatterns().some((p) => originMatchesPattern(p, normalized)))
+    return true;
+  return normalized.startsWith("https://") && originHostMatchesRequest(req, normalized);
 }
 
 /**

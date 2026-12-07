@@ -8,20 +8,22 @@ import { db } from "@/lib/db";
  * اصول:
  *  • هیچ تابعی استثنا به بیرون نمی‌پرتاب می‌کند (آمار هرگز جریان اصلی
  *    سایت — ورود/ثبت‌نام/رندر — را نمی‌شکند)؛ خطا فقط لاگ می‌شود.
- *  • کلید روز «YYYY-MM-DD» بر اساس منطقه‌ی زمانی Tehran (مخاطب فارسی)
- *    ساخته می‌شود تا روزِ آماری با روزِ تقویمی مخاطب یکی باشد.
+ *  • کلید روز «YYYY-MM-DD» بر اساس منطقه‌ی زمانی مدیر سایت (Asia/Baku)
+ *    ساخته می‌شود تا «امروزِ» آماری با امروزِ تقویمی مدیر یکی باشد.
  *  • بازدید = هر بار لود صفحه‌ی سایت (POST /api/stats/visit از سمت
  *    بیکن سمت-کاربر؛ مسیر پنل مدیر شمرده نمی‌شود).
  *  • بازدیدکننده‌ی یکتا = کوکی یک‌ساله‌ی «avid_vid»؛ درج تکراری (روز،
  *    بازدیدکننده) با unique رد می‌شود و فقط بار اول شمرده می‌شود.
  *  • ثبت‌نام/ورود = نتیجه‌ی فرم یکپارچه (حساب تازه = ثبت‌نام؛ حساب
  *    موجود = ورود) + ساخت دستی کاربر توسط مدیر (ثبت‌نام).
- *  • آنلاین = ضربان حضور در ۵ دقیقه‌ی اخیر؛ ضربان حداکثر هر ۶۰ ثانیه
- *    یک‌بار برای هر نشست ثبت می‌شود (lastSeenAt روی UserSession).
+ *  • آنلاین = ضربان حضور در ۵ دقیقه‌ی اخیر — برای همه‌ی حاضران: کاربر
+ *    واردشده (کلید = شناسه‌ی کاربر، از طریق نشست) و مهمان (کلید =
+ *    «v:» + کوکی بازدیدکننده، از طریق POST /api/stats/presence که
+ *    بیکن هر ~۵۰ ثانیه می‌فرستد).
  */
 
-/** منطقه‌ی زمانی مرجعِ کلیدهای روز */
-const STATS_TZ = "Asia/Tehran";
+/** منطقه‌ی زمانی مرجعِ کلیدهای روز — منطقه‌ی زمانی مدیر سایت (UTC+4 بدون DST) */
+const STATS_TZ = "Asia/Baku";
 
 /** کوکی بازدیدکننده (یکتاسازی روزانه) */
 export const VISITOR_COOKIE = "avid_vid";
@@ -31,6 +33,15 @@ const VISITOR_COOKIE_MAX_AGE = 60 * 60 * 24 * 400; // ~۱۳ ماه
 export const PRESENCE_ONLINE_MS = 5 * 60 * 1000; // آنلاین = ضربان در ۵ دقیقه‌ی اخیر
 const PRESENCE_PULSE_THROTTLE_MS = 60 * 1000; // حداکثر یک ضربان در دقیقه برای هر نشست
 const PRESENCE_PRUNE_MS = 48 * 60 * 60 * 1000; // هرس ضربان‌های قدیمی‌تر از ۴۸ ساعت
+
+/** پیشوند کلید حضورِ بازدیدکننده‌ی مهمان در ستون userId ضربان‌ها */
+const VISITOR_KEY_PREFIX = "v:";
+
+/** حداقل فاصله‌ی ضربان مهمان روی سرور (کاهش هرزنامه/دوباره‌نویسی) */
+const VISITOR_PULSE_THROTTLE_MS = 30 * 1000;
+
+/** آخرین لحظه‌ی ضربان هر کلید مهمان — throttle درون‌حافظه‌ای (یک نمونه‌ی سرور) */
+const visitorPulseAt = new Map<string, number>();
 
 /** کلید روز جاری «YYYY-MM-DD» در منطقه‌ی زمانی مرجع */
 export function dayKey(date: Date = new Date()): string {
@@ -89,12 +100,7 @@ export async function trackVisit(req: NextRequest): Promise<{
   const day = dayKey();
 
   // کوکی بازدیدکننده — اگر نیست یک شناسه‌ی تازه صادر می‌شود تا در پاسخ ست شود
-  let visitorId = req.cookies.get(VISITOR_COOKIE)?.value?.trim() ?? "";
-  let setCookie = false;
-  if (!/^[A-Za-z0-9_-]{8,64}$/.test(visitorId)) {
-    visitorId = randomUUID().replace(/-/g, "");
-    setCookie = true;
-  }
+  const { visitorId, setCookie } = ensureVisitorId(req);
 
   // یکتاسازی روزانه — درج تکراری (P2002) یعنی همین بازدیدکننده امروز
   // قبلاً شمرده شده و uniqueVisitors نباید دوباره افزایش یابد
@@ -137,6 +143,45 @@ export async function trackLogin(): Promise<void> {
 }
 
 /* ---------------- حضور (کاربران آنلاین) ---------------- */
+
+/** شناسه‌ی بازدیدکننده از کوکی — یا صدور شناسه‌ی تازه (بدون درج دیتابیس) */
+export function ensureVisitorId(req: NextRequest): {
+  visitorId: string;
+  setCookie: boolean;
+} {
+  let visitorId = req.cookies.get(VISITOR_COOKIE)?.value?.trim() ?? "";
+  let setCookie = false;
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(visitorId)) {
+    visitorId = randomUUID().replace(/-/g, "");
+    setCookie = true;
+  }
+  return { visitorId, setCookie };
+}
+
+/**
+ * ضربان حضور بازدیدکننده‌ی مهمان — کلید «v:{visitorId}»؛ بیکن سمت کاربر
+ * هر ~۵۰ ثانیه فراخوانش می‌کند و اینجا (حداقل ۳۰ ثانیه، درون‌حافظه‌ای)
+ * فشرده می‌شود تا جدول ضربان‌ها تمیز بماند.
+ */
+export async function trackVisitorPresence(visitorId: string): Promise<void> {
+  const key = VISITOR_KEY_PREFIX + visitorId;
+  const now = Date.now();
+  if (now - (visitorPulseAt.get(key) ?? 0) < VISITOR_PULSE_THROTTLE_MS) return;
+
+  // هرس دوره‌ای نقشه‌ی throttle تا بی‌نهایت رشد نکند
+  if (visitorPulseAt.size > 2_000) {
+    for (const [k, t] of visitorPulseAt) {
+      if (now - t > 10 * 60 * 1000) visitorPulseAt.delete(k);
+    }
+  }
+  visitorPulseAt.set(key, now);
+
+  try {
+    await db.presencePulse.create({ data: { userId: key } });
+  } catch (error) {
+    console.error("stats trackVisitorPresence error:", error);
+  }
+}
 
 /**
  * ضربان حضور — از getSessionUser فراخوانده می‌شود؛ برای هر نشست حداکثر
@@ -201,6 +246,7 @@ export interface StatsChartsData {
     revenue: number; // مبلغ اقساط پرداخت‌شده در آن روز (تومان)
   }[];
   onlineNow: number;
+  onlineLoggedIn: number;
   onlineByHourToday: number[]; // ۲۴ خانه — کاربران یکتای هر ساعت امروز
   onlineUsers: OnlineUserItem[];
   totals: {
@@ -276,13 +322,22 @@ export async function buildStatsCharts(): Promise<StatsChartsData> {
     };
   });
 
-  // — کاربران آنلاین (ضربان در ۵ دقیقه‌ی اخیر) —
+  // — کاربران آنلاین (ضربان در ۵ دقیقه‌ی اخیر) — کلیدهای ضربان هم کاربر
+  //   واردشده (شناسه‌ی کاربر) و هم مهمان («v:{visitorId}») هستند؛
+  //   groupBy کلیدهای یکتا = تعداد افرادی که الان روی سایت حاضرند.
   const since = new Date(Date.now() - PRESENCE_ONLINE_MS);
   const onlineGroups = await db.presencePulse.groupBy({
     by: ["userId"],
     where: { at: { gte: since } },
   });
   const onlineNow = onlineGroups.length;
+
+  // — حاضرانِ واردشده (نشستِ دیده‌شده در ۵ دقیقه‌ی اخیر) —
+  const onlineSessionGroups = await db.userSession.groupBy({
+    by: ["userId"],
+    where: { lastSeenAt: { gte: since } },
+  });
+  const onlineLoggedIn = onlineSessionGroups.length;
 
   // — کاربران یکتا به تفکیک ساعت امروز —
   const dayStartUTC = dayStartInUtc(day);
@@ -348,6 +403,7 @@ export async function buildStatsCharts(): Promise<StatsChartsData> {
   return {
     days: daySeries,
     onlineNow,
+    onlineLoggedIn,
     onlineByHourToday,
     onlineUsers,
     totals: {
@@ -367,11 +423,11 @@ export async function buildStatsCharts(): Promise<StatsChartsData> {
 
 /* ---------------- ابزارهای زمان‌بندی ---------------- */
 
-/** شروعِ UTCِ یک کلید روز تهران («YYYY-MM-DD» → لحظه‌ی ۰۰:۰۰ تهران به UTC) */
+/** شروعِ UTCِ یک کلید روز («YYYY-MM-DD» → لحظه‌ی ۰۰:۰۰ منطقه‌ی مرجع به UTC) */
 function dayStartInUtc(day: string): Date {
-  // تهران = UTC+۳:۳۰ بدون ساعت تابستانی (از ۲۰۲۲ به بعد ثابت است)
+  // باکو = UTC+۴ بدون ساعت تابستانی
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d, 0, 0) - 3.5 * 60 * 60 * 1000);
+  return new Date(Date.UTC(y, m - 1, d, 0, 0) - 4 * 60 * 60 * 1000);
 }
 
 /** ساعتِ لحظه در منطقه‌ی مرجع (۰..۲۳) */

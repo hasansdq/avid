@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { allowedOriginsFor, normalizeOrigin } from "@/lib/http";
+import { originAllowedFor } from "@/lib/http";
 
 /**
  * محافظت CSRF/مبدأ برای درخواست‌های تغییردهنده‌ی متکی بر کوکی —
@@ -11,8 +11,9 @@ import { allowedOriginsFor, normalizeOrigin } from "@/lib/http";
  * آزادند چون هنوز هویتی برای جعل ندارند.
  *
  *  • مبدأ درخواست از هدر Origin (و در نبودش Referer) خوانده می‌شود و
- *    باید در فهرست مجاز باشد: SITE_URL، ALLOWED_ORIGINS، مبدا خودِ
- *    درخواست (هم‌مبدأ) و در محیط توسعه localhost.
+ *    باید در فهرست مجاز باشد: SITE_URL، ALLOWED_ORIGINS (با پشتیبانی
+ *    الگوی وایلدکارت مثل https://*.space-z.ai)، مبدا خودِ درخواست
+ *    (هم‌مبدأ) و در محیط توسعه localhost.
  *  • بدون Origin و Referer (کلاینت غیرمرورگری مثل curl) درخواست مسدود
  *    نمی‌شود — اما Sec-Fetch-Site متفرقه در صورت وجود رد می‌شود.
  *  • callbackهای واقعی پرداخت (Payping POST / Zarinpal GET) عمداً
@@ -97,8 +98,7 @@ export function middleware(req: NextRequest): NextResponse {
     return NextResponse.next();
   }
 
-  const allowed = allowedOriginsFor(req);
-  if (!allowed.includes(normalizeOrigin(candidate))) {
+  if (!originAllowedFor(req, candidate)) {
     return deny();
   }
   return NextResponse.next();

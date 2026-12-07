@@ -50,7 +50,12 @@ interface AttSession {
 
 interface AttEnrollment {
   id: string;
+  /** نام فرد حاضر در کلاس — برای «شخص دیگر» (y) نام همان فرد است */
   name: string;
+  /** نام ثبت‌نام‌کننده (x) — فقط وقتی ثبت‌نام برای «شخص دیگر» انجام شده؛ خط «توسط: ...» */
+  registeredBy: string | null;
+  /** نسبت فرد ثبت‌نام‌شونده با ثبت‌نام‌کننده (مثلاً: فرزندم) */
+  attendeeRelation: string | null;
   phone: string;
   status: string;
   /** «در کلاس از لپتاپ خودم استفاده می‌کنم» — سبز: لپ‌تاپ دارد / قرمز: از سیستم آموزشگاه استفاده می‌کند */
@@ -697,6 +702,17 @@ export function CourseAttendancePage({
                           <p className="truncate text-sm font-bold text-foreground">
                             {e.name}
                           </p>
+                          {e.registeredBy ? (
+                            <p
+                              className="truncate text-[0.6rem] font-bold leading-4 text-muted-foreground"
+                              title={`ثبت‌نام توسط: ${e.registeredBy}${e.attendeeRelation ? ` (${e.attendeeRelation})` : ""}`}
+                            >
+                              توسط: {e.registeredBy}
+                              {e.attendeeRelation
+                                ? ` (${e.attendeeRelation})`
+                                : ""}
+                            </p>
+                          ) : null}
                           <p
                             dir="ltr"
                             className="text-[0.65rem] tabular-nums text-muted-foreground"
@@ -899,6 +915,17 @@ export function CourseAttendancePage({
                           <p className="text-sm font-bold text-foreground">
                             {e.name}
                           </p>
+                          {e.registeredBy ? (
+                            <p
+                              className="text-[0.6rem] font-bold leading-4 text-muted-foreground"
+                              title={`ثبت‌نام توسط: ${e.registeredBy}${e.attendeeRelation ? ` (${e.attendeeRelation})` : ""}`}
+                            >
+                              توسط: {e.registeredBy}
+                              {e.attendeeRelation
+                                ? ` (${e.attendeeRelation})`
+                                : ""}
+                            </p>
+                          ) : null}
                           <p
                             dir="ltr"
                             className="text-[0.65rem] tabular-nums text-muted-foreground"

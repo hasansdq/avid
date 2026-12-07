@@ -56,14 +56,29 @@ export async function getGroupEnrolledCounts(): Promise<Map<string, number>> {
 }
 
 /**
- * تعداد «اشغالگرهای سیستم» به تفکیک عنوان دوره — فراگیرانی که
- * چک‌باکس «در کلاس از لپتاپ خودم استفاده می‌کنم» را نزده‌اند و هر کدام
- * یک جایگاه از سیستم‌های آموزشگاه را اشغال می‌کنند.
+ * تعداد «انتخاب‌های گزینه‌ی (خیر – لپتاپ ندارم)» به تفکیک عنوان دوره —
+ * همه‌ی ثبت‌نام‌های بایگانی‌نشده (پیش‌ثبت‌نامِ پرداخت‌نشده و فراگیر) که
+ * گزینه‌ی «خیر» را انتخاب کرده‌اند و هر کدام یک جایگاه از سیستم‌های
+ * موجود آموزشگاه را اشغال می‌کنند (هم‌تراز با فیلد «تعداد سیستم‌های
+ * موجود» دوره در پنل مدیریت).
+ *
+ * excludeUserId → رکوردهای خودِ کاربرِ درخواست‌کننده کنار گذاشته می‌شود
+ * (کاربری که از قبل جایگاه سیستم گرفته، با ثبت‌نام مجدد خودش را مسدود
+ * نکند — هماهنگ با اعمال نهایی /api/enroll که رکورد خودِ کاربر را
+ * نمی‌شمارد؛ userId قدیمیِ null همیشه شمرده می‌شود).
  */
-export async function getSystemUsersCounts(): Promise<Map<string, number>> {
+export async function getSystemUsersCounts(
+  excludeUserId?: string
+): Promise<Map<string, number>> {
   const rows = await db.enrollment.groupBy({
     by: ["course"],
-    where: { ...LEARNER_COUNT_WHERE, bringsLaptop: false },
+    where: {
+      status: { not: "archived" },
+      bringsLaptop: false,
+      ...(excludeUserId
+        ? { OR: [{ userId: null }, { userId: { not: excludeUserId } }] }
+        : {}),
+    },
     _count: { _all: true },
   });
   return new Map(rows.map((r) => [r.course, r._count._all]));
@@ -136,8 +151,16 @@ export async function getGroupsWithAvailability(
   );
 }
 
-/** نقشه‌ی ظرفیت دوره‌های منتشرشده — برای فرانت سایت */
-export async function getPublicAvailability(): Promise<AvailabilityMap> {
+/**
+ * نقشه‌ی ظرفیت دوره‌های منتشرشده — برای فرانت سایت.
+ *
+ * excludeUserId (اختیاری) → جاگاه سیستمِ خودِ کاربرِ درخواست‌کننده از
+ * شمارش «تکمیل ظرفیت سیستم‌های موجود» کنار گذاشته می‌شود تا ثبت‌نام
+ * مجدد خودش مسدود نشود (اعمال نهایی همیشه با /api/enroll است).
+ */
+export async function getPublicAvailability(
+  excludeUserId?: string
+): Promise<AvailabilityMap> {
   const [courses, counts, groupCounts, systemCounts] = await Promise.all([
     db.course.findMany({
       where: { published: true },
@@ -149,7 +172,7 @@ export async function getPublicAvailability(): Promise<AvailabilityMap> {
     }),
     getEnrolledCounts(),
     getGroupEnrolledCounts(),
-    getSystemUsersCounts(),
+    getSystemUsersCounts(excludeUserId),
   ]);
 
   const map: AvailabilityMap = {};
@@ -182,9 +205,14 @@ export async function getPublicAvailability(): Promise<AvailabilityMap> {
   return map;
 }
 
+/** پیام یکسان «تکمیل ظرفیت سیستم‌های موجود» — در فرم ثبت‌نام (کادر قرمز
+ * زیر سوال لپ‌تاپ) و خطاهای سرور (ثبت‌نام/پرداخت) عیناً همین متن است. */
+export const SYSTEMS_FULL_ERROR =
+  "ظرفیت سیستم های موجود در آموزشگاه تکمیل شده. درصورتی که لپ‌تاپ داشته باشید، می توانید ثبتنام کنید.";
+
 /** بررسی ظرفیت پیش از پرداخت یک پیش‌ثبت‌نام؛ فراگیر قبلاً صندلی دارد. */
 export async function checkPaymentCapacity(
-  enrollment: Pick<Enrollment, "course" | "groupId" | "learnerList" | "bringsLaptop">,
+  enrollment: Pick<Enrollment, "id" | "course" | "groupId" | "learnerList" | "bringsLaptop">,
   course: Pick<Course, "id" | "title" | "capacity" | "systemCapacity" | "type">,
   client: Prisma.TransactionClient = db
 ) {
@@ -213,12 +241,21 @@ export async function checkPaymentCapacity(
     }
   }
 
+  // — ظرفیت سیستم‌های موجود — شمارش «همه‌ی» انتخاب‌های بایگانی‌نشده‌ی
+  // «خیر – لپتاپ ندارم» (پیش‌ثبت‌نام و فراگیر)؛ رکورد خودِ همین ثبت‌نام
+  // کنار گذاشته می‌شود تا پرداخت‌کننده‌ای که از قبل جایگاه سیستم گرفته
+  // خودش را مسدود نکند.
   if (!enrollment.bringsLaptop && course.systemCapacity > 0) {
     const occupied = await client.enrollment.count({
-      where: { ...LEARNER_COUNT_WHERE, course: course.title, bringsLaptop: false },
+      where: {
+        status: { not: "archived" },
+        course: course.title,
+        bringsLaptop: false,
+        id: { not: enrollment.id },
+      },
     });
     if (isSystemsFull(course, occupied)) {
-      return { error: "ظرفیت سیستم‌های آموزشگاه تکمیل شده است.", systemsFull: true };
+      return { error: SYSTEMS_FULL_ERROR, systemsFull: true };
     }
   }
   return null;

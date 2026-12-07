@@ -1,10 +1,14 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   User,
   UserRoundPlus,
+  UserRoundCheck,
+  UserRound,
   Phone,
   Loader2,
   Send,
@@ -38,6 +42,9 @@ import type { Course } from "@prisma/client";
 import { useEnrollStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { faDigits } from "@/lib/fa";
+import { ageFromBirthDate, ageRangeLabel, birthDateError, isAgeInRange } from "@/lib/age";
+import { JalaliBirthField } from "@/components/ui/jalali-birth-field";
+import { courseGenderLabel, coursePrereqList } from "@/lib/course-public";
 import type {
   PublicAvailabilityMap,
   PublicCourseAvailability,
@@ -84,6 +91,10 @@ interface SessionUser {
   firstName: string;
   lastName: string;
   phone: string;
+  /** جنسیت کاربر — "male" | "female" | null (نامشخص) */
+  gender: string | null;
+  /** تاریخ تولد (YYYY-MM-DD میلادی) — null یعنی ثبت نشده */
+  birthDate: string | null;
 }
 
 /** پاسخ POST /api/user/phone/request */
@@ -163,27 +174,32 @@ type PayMethod = "cash" | "installment";
  * مرحله‌ی جاری:
  *  ۱ = تایید شماره موبایل (کد پیامکی)
  *  ۲ = ثبت‌نام — فقط برای شماره‌های ثبت‌نشده (نام، نام خانوادگی)
- *  ۳ = انتخاب دوره (الزامی)
- *  ۴ = تایید قوانین
- *  ۵ = پرداخت و تکمیل
+ *  ۳ = انتخاب دوره (الزامی — فقط فرم کلاسیک؛ در حالت مستقیم دوره از قبل انتخاب شده)
+ *  ۴ = تایید ثبت‌نام (چه کسی ثبت‌نام می‌شود + لپ‌تاپ)
+ *  ۵ = تایید قوانین
+ *  ۶ = پرداخت و تکمیل
  */
-type Stage = 1 | 2 | 3 | 4 | 5;
+type Stage = 1 | 2 | 3 | 4 | 5 | 6;
 
 /**
- * EnrollForm — فرم پنج‌مرحله‌ای پیش‌ثبت‌نام دوره‌ها
+ * EnrollForm — فرم شش‌مرحله‌ای پیش‌ثبت‌نام دوره‌ها
  *
  *  • مرحله‌ی ۱: تایید شماره موبایل با کد پیامکی — اگر شماره از قبل ثبت
- *    شده باشد، پس از تایید مستقیم وارد مرحله‌ی ۳ (انتخاب دوره) می‌شود؛
- *    در غیر این صورت به مرحله‌ی ۲ (ثبت‌نام) می‌رود.
+ *    شده باشد، پس از تایید به مرحله‌ی بعدی معتبر می‌رود؛ در غیر این
+ *    صورت به مرحله‌ی ۲ (ثبت‌نام) می‌رود.
  *  • مرحله‌ی ۲: ثبت‌نام — دریافت مشخصات (نام، نام خانوادگی)
  *    با توکنِ صادرشده پس از تایید شماره (بدون کد دوباره).
- *  • مرحله‌ی ۳: انتخاب دوره — الزامی؛ لیست تک‌انتخابی (عنوان، شهریه،
- *    حضوری/آنلاین، زمان برگزاری کلاس) + گروه زمانی برای دوره‌های گروه‌دار.
- *  • مرحله‌ی ۴: تایید قوانین و مقررات (متن قابل ویرایش با مداد مدیر).
- *  • مرحله‌ی ۵: پرداخت وجه پیش‌ثبت‌نام (نقدی/اقساطی و انتقال به درگاه).
+ *  • مرحله‌ی ۳: انتخاب دوره — الزامی (فقط فرم کلاسیک)؛ لیست تک‌انتخابی
+ *    (عنوان، شهریه، حضوری/آنلاین، زمان برگزاری کلاس) + گروه زمانی برای
+ *    دوره‌های گروه‌دار.
+ *  • مرحله‌ی ۴: تایید ثبت‌نام — دو سوال تک‌انتخابی: «چه کسی را در این
+ *    دوره ثبت نام می کنید؟» (خودم / شخص دیگر + فیلدهای مشخصات فرد) و
+ *    «در کلاس از لپتاپ خودتان استفاده می‌کنید؟» (بله / خیر).
+ *  • مرحله‌ی ۵: تایید قوانین و مقررات (متن قابل ویرایش با مداد مدیر).
+ *  • مرحله‌ی ۶: پرداخت وجه پیش‌ثبت‌نام (نقدی/اقساطی و انتقال به درگاه).
  *
  * اگر کاربر از قبل وارد حساب کاربری شده باشد (کوکی نشست)، مرحله‌های ۱ و ۲
- * نمایش داده نمی‌شوند و فرم مستقیماً از مرحله‌ی ۳ آغاز می‌شود؛ عبور از
+ * نمایش داده نمی‌شوند و فرم مستقیماً از مرحله‌ی بعدی آغاز می‌شود؛ عبور از
  * مرحله‌های ۱ و ۲ برای کاربر واردنشده الزامی است (API هم بدون نشست ثبت‌نام
  * نمی‌پذیرد). ثبت‌نام مستقل در سایت (بدون انتخاب دوره) از دکمه‌ی
  * «ورود / ثبت‌نام» هدر و پنل کاربر انجام می‌شود.
@@ -194,10 +210,22 @@ type Stage = 1 | 2 | 3 | 4 | 5;
 export function EnrollForm({
   courses,
   preselectFromUrl = false,
+  mode = "full",
 }: {
   courses: PublicCourse[];
   preselectFromUrl?: boolean;
+  /**
+   * full   = فرم کلاسیک شش‌مرحله‌ای (بخش «ثبت‌نام» صفحه‌ی اول)
+   * direct = دوره از قبل انتخاب‌شده (از صفحه‌ی تکی دوره) — بدون مرحله‌ی
+   *          «انتخاب دوره»: پس از تایید شماره/ثبت‌نام، مستقیم «تایید ثبت‌نام»
+   *          (گروه زمانی، چه کسی ثبت‌نام می‌کند، لپ‌تاپ)، سپس «تایید قوانین»
+   *          و در پایان «پرداخت» (روش پرداخت، کد تخفیف، مبلغ و ثبت نهایی).
+   *          کاربرِ واردشده مستقیم به تایید ثبت‌نام می‌رود.
+   */
+  mode?: "full" | "direct";
 }) {
+  const router = useRouter();
+  const direct = mode === "direct";
   const selectedCourse = useEnrollStore((s) => s.selectedCourse);
 
   // — مرحله —
@@ -225,16 +253,25 @@ export function EnrollForm({
   const [pendingToken, setPendingToken] = React.useState("");
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
+  /** جنسیت — "male" | "female" | "" (انتخاب‌نشده)؛ برای محدودکردن دوره‌های تک‌جنس */
+  const [gender, setGender] = React.useState<"" | "male" | "female">("");
+  /** تاریخ تولد (YYYY-MM-DD میلادی از تقویم جلالی) — در ثبت‌نام دوره‌ها الزامی است */
+  const [birthDate, setBirthDate] = React.useState("");
   const [registering, setRegistering] = React.useState(false);
+
+  // — تکمیل پروفایل کاربرِ واردشده‌ی فاقد جنسیت/تاریخ تولد (حساب‌های قدیمی) —
+  const [profileGender, setProfileGender] = React.useState<"" | "male" | "female">("");
+  const [profileBirthDate, setProfileBirthDate] = React.useState("");
+  const [savingGender, setSavingGender] = React.useState(false);
 
   // — مرحله‌ی ۳: دوره —
   const [course, setCourse] = React.useState("");
   const [groupId, setGroupId] = React.useState("");
 
-  // — مرحله‌ی ۴: قوانین —
+  // — مرحله‌ی ۵: قوانین —
   const [termsAccepted, setTermsAccepted] = React.useState(false);
 
-  // — مرحله‌ی ۵: پرداخت —
+  // — مرحله‌ی ۶: پرداخت —
   const [loading, setLoading] = React.useState(false);
   const [done, setDone] = React.useState(false);
   const [payConfig, setPayConfig] = React.useState<PaymentConfig | null>(null);
@@ -249,9 +286,23 @@ export function EnrollForm({
   const [discountInfo, setDiscountInfo] = React.useState<DiscountValidation | null>(null);
   const [discountError, setDiscountError] = React.useState<string | null>(null);
 
-  // — «در کلاس از لپتاپ خودم استفاده می‌کنم» — چک‌باکس اختیاری فرم؛
-  // وقتی ظرفیت سیستم‌های آموزشگاهِ دوره پر شده باشد، تیک زدنش الزامی می‌شود
-  const [bringsLaptop, setBringsLaptop] = React.useState(false);
+  // — مرحله‌ی ۴: تایید ثبت‌نام — سوال ۱: چه کسی در دوره ثبت‌نام می‌شود؟ —
+  const [registrantType, setRegistrantType] = React.useState<
+    "self" | "other" | ""
+  >("");
+  // مشخصات «شخص دیگر» (مثلاً فرزند) که در کلاس حاضر می‌شود
+  const [attFirstName, setAttFirstName] = React.useState("");
+  const [attLastName, setAttLastName] = React.useState("");
+  const [attGender, setAttGender] = React.useState<"" | "male" | "female">("");
+  // تاریخ تولد فرد ثبت‌نام‌شونده (YYYY-MM-DD) — سن دقیق از همین محاسبه می‌شود
+  const [attBirthDate, setAttBirthDate] = React.useState("");
+  const [attRelation, setAttRelation] = React.useState("");
+
+  // — مرحله‌ی ۴: تایید ثبت‌نام — سوال ۲: «در کلاس از لپتاپ خودتان استفاده
+  // می‌کنید؟» — پاسخ الزامی بله/خیر؛ وقتی ظرفیت سیستم‌های آموزشگاهِ دوره
+  // پر شده باشد، فقط پاسخ «بله» (لپ‌تاپ شخصی) پذیرفته می‌شود
+  const [laptopAnswer, setLaptopAnswer] = React.useState<"yes" | "no" | "">("");
+  const bringsLaptop = laptopAnswer === "yes";
 
   // — ظرفیت دوره‌ها و گروه‌ها (وضعیت تکمیل از سرور — اعداد باقیمانده به کاربر نمایش داده نمی‌شوند) —
   const [availability, setAvailability] =
@@ -284,7 +335,8 @@ export function EnrollForm({
       .then((data: { user: SessionUser | null } | null) => {
         if (data?.user) {
           setUser(data.user);
-          setStage(3);
+          // کاربرِ واردشده: در حالت مستقیم، مستقیم به تایید ثبت‌نام
+          setStage(direct ? 4 : 3);
           setHideAuthSteps(true);
         }
       })
@@ -338,6 +390,9 @@ export function EnrollForm({
 
   const payEnabled = !!payConfig?.enabled;
 
+  // The participant can be someone other than the account owner.
+  const visibleCourses = courses;
+
   // — دوره‌ی انتخاب‌شده —
   const selected = React.useMemo(
     () => courses.find((c) => c.title === course) ?? null,
@@ -347,6 +402,10 @@ export function EnrollForm({
   // — وضعیت ظرفیت دوره‌ی انتخاب‌شده (فقط پرچمِ «تکمیل» — باقیمانده نمایش داده نمی‌شود) —
   const selectedAvail = availability?.[course];
   const courseFull = !!selectedAvail?.full;
+  const participantGender = registrantType === "other" ? attGender : user?.gender;
+  const genderMismatch = !!registrantType && !!participantGender &&
+    (selected?.gender === "female" || selected?.gender === "male") &&
+    selected.gender !== participantGender;
   const hasGroups = !!selectedAvail?.groups?.length;
   const groups: PublicGroupAvailability[] = selectedAvail?.groups ?? [];
   // گروه‌های زمانی برای دوره‌ی گروه‌دار (حضوری یا ترکیبی) دارای گروه
@@ -402,6 +461,58 @@ export function EnrollForm({
 
   // — گروه الزامی است اما انتخاب نشده (فقط نمایشی؛ دکمه غیرفعال می‌شود) —
   const groupMissing = showGroups && !selectedGroup;
+
+  // — اعتبار مشخصات «شخص دیگر» (مرحله‌ی تایید ثبت‌نام) —
+  // تاریخ تولد از تقویم جلالی انتخاب می‌شود؛ سن دقیق از همان محاسبه می‌شود
+  const attendeeValid =
+    attFirstName.trim().length >= 2 &&
+    attLastName.trim().length >= 2 &&
+    (attGender === "male" || attGender === "female") &&
+    !!attBirthDate &&
+    birthDateError(attBirthDate) === null &&
+    attRelation.trim().length >= 2;
+
+  // — نام‌نویس‌شونده‌ی دوره (مرحله‌ی تایید ثبت‌نام) —
+  // «آقا / خانم x در این دوره نام نویسی می شود.» — x = نام و نام خانوادگیِ
+  // خودِ کاربر (خودم) یا شخص دیگری که در حال ثبت‌نام شدن است (شخص دیگر)
+  const registrantTitle = (g: string | null | undefined) =>
+    g === "male" ? "آقا" : g === "female" ? "خانم" : "";
+  const selfName = `${user?.firstName ?? ""} ${user?.lastName ?? ""}`.trim();
+  const selfTitle = registrantTitle(user?.gender);
+  const attendeeName = `${attFirstName.trim()} ${attLastName.trim()}`.trim();
+  const registrantName =
+    registrantType === "other" && attendeeValid
+      ? `${registrantTitle(attGender)} ${attendeeName}`.trim()
+      : registrantType === "self" && selfName
+        ? `${selfTitle ? `${selfTitle} ` : ""}${selfName}`
+        : "";
+  const registrantLine = registrantName
+    ? `${registrantName} در این دوره نام نویسی می شود.`
+    : "";
+
+  // — محدودیت سنی دوره روی نام‌نویس‌شونده (اعمال نهایی هم با سرور) —
+  // self → تاریخ تولد حساب خود کاربر؛ other → تاریخ تولد شخص دیگر.
+  // سنِ نامشخص یعنی هنوز نمی‌توان تایید کرد (تا تکمیل، دکمه قفل می‌ماند).
+  const selectedAgeRange = selected
+    ? ageRangeLabel(selected.ageMin, selected.ageMax)
+    : "";
+  const selectedHasAgeLimit =
+    !!selected && (selected.ageMin != null || selected.ageMax != null);
+  const registrantAge =
+    registrantType === "other"
+      ? ageFromBirthDate(attBirthDate)
+      : user?.birthDate
+        ? ageFromBirthDate(user.birthDate)
+        : null;
+  // فقط وقتی محدودیت سنی دوره فعال است بررسی می‌شود:
+  //  • سن مشخص و خارج از بازه → «این دوره مناسب سن شما نیست» (قفل ادامه)
+  //  • سن نامشخص → کاربر ابتدا تاریخ تولد را کامل می‌کند
+  const ageBlocked =
+    selectedHasAgeLimit &&
+    registrantAge != null &&
+    !isAgeInRange(registrantAge, selected?.ageMin ?? null, selected?.ageMax ?? null);
+  const ageUnknown =
+    selectedHasAgeLimit && registrantAge == null;
 
   /* ————————————————— مرحله‌ی ۱: ارسال کد ————————————————— */
 
@@ -480,13 +591,15 @@ export function EnrollForm({
       const data = (await res.json().catch(() => ({}))) as PhoneVerifyResult;
       if (!res.ok) throw new Error(data.error || "خطا در تایید کد");
 
-      // — شماره از قبل ثبت شده → ورود و مستقیم به مرحله‌ی ۳ (انتخاب دوره) —
+      // — شماره از قبل ثبت شده → ورود و ادامه (انتخاب دوره / تایید ثبت‌نام) —
       if (data.user) {
         setUser(data.user);
-        setStage(3);
+        setStage(direct ? 4 : 3);
         setDevCode(null);
         toast.success("خوش آمدید! ورود با موفقیت انجام شد.", {
-          description: "اکنون دوره‌ی مورد نظر خود را انتخاب کنید.",
+          description: direct
+            ? "اکنون مشخصات ثبت‌نام در دوره‌ی انتخابی را تایید کنید."
+            : "اکنون دوره‌ی مورد نظر خود را انتخاب کنید.",
         });
         return;
       }
@@ -522,6 +635,16 @@ export function EnrollForm({
       toast.error("لطفاً نام خانوادگی خود را کامل وارد کنید.");
       return;
     }
+    if (gender !== "male" && gender !== "female") {
+      toast.error("لطفاً جنسیت خود را انتخاب کنید (خانم / آقا).");
+      return;
+    }
+    // تاریخ تولد — در ثبت‌نام دوره‌ها الزامی است (اعمال محدودیت سنی دوره‌ها)
+    const birthErr = birthDateError(birthDate);
+    if (!birthDate || birthErr) {
+      toast.error(birthErr || "تاریخ تولد خود را از تقویم انتخاب کنید.");
+      return;
+    }
 
     setRegistering(true);
     try {
@@ -532,6 +655,8 @@ export function EnrollForm({
           pendingToken,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
+          gender,
+          birthDate,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as PhoneRegisterResult;
@@ -549,9 +674,11 @@ export function EnrollForm({
 
       setUser(data.user ?? null);
       setPendingToken("");
-      setStage(3);
+      setStage(direct ? 4 : 3);
       toast.success("ثبت‌نام شما تکمیل شد؛ خوش آمدید!", {
-        description: "اکنون دوره‌ی مورد نظر خود را انتخاب کنید.",
+        description: direct
+          ? "اکنون مشخصات ثبت‌نام در دوره‌ی انتخابی را تایید کنید."
+          : "اکنون دوره‌ی مورد نظر خود را انتخاب کنید.",
       });
     } catch (err) {
       toast.error(
@@ -588,14 +715,21 @@ export function EnrollForm({
     setOtpCode("");
     setDevCode(null);
     setNotRobot(false);
+    setRegistrantType("");
+    setAttFirstName("");
+    setAttLastName("");
+    setAttGender("");
+    setAttBirthDate("");
+    setAttRelation("");
+    setLaptopAnswer("");
     setTermsAccepted(false);
     toast.info("از حساب خود خارج شدید؛ برای ادامه دوباره تایید شماره را انجام دهید.");
   }
 
   /* ————————————————— مرحله‌ی ۳ → ۴: تایید انتخاب دوره ————————————————— */
 
-  /** اعتبارسنجی انتخاب دوره و رفتن به مرحله‌ی تایید قوانین */
-  function handleGoToTerms() {
+  /** اعتبارسنجی انتخاب دوره و رفتن به مرحله‌ی تایید ثبت‌نام */
+  function handleGoToConfirm() {
     if (!user) {
       // نباید رخ دهد (مرحله‌ی ۳ فقط با حساب نمایش داده می‌شود)
       setStage(1);
@@ -622,29 +756,71 @@ export function EnrollForm({
       );
       return;
     }
-    // — ظرفیت سیستم‌های آموزشگاه پر شده: تیک «لپتاپ می‌آورم» الزامی است —
-    if (systemsFull && !bringsLaptop) {
-      toast.error(
-        "ظرفیت سیستم‌های آموزشگاه پر شده. فقط در صورتی که لپتاپ می‌آورید می‌توانید ثبت‌نام کنید."
-      );
-      return;
-    }
     setStage(4);
   }
 
-  /* ————————————————— مرحله‌ی ۴ → ۵: پذیرش قوانین ————————————————— */
+  /* ————————————————— مرحله‌ی ۴ → ۵: تایید پاسخ‌های ثبت‌نام ————————————————— */
 
   /**
-   * گذار از قوانین به پرداخت.
+   * گذار از «تایید ثبت‌نام» به «تایید قوانین».
    *
    * نکته‌ی ظریف و مهم: preventDefault روی رویداد کلیک الزامی است — React
-   * پس از setStage(5) همان گره‌ی DOM دکمه را در جایگاه دکمه‌ی «ثبت نهایی»
-   * بازاستفاده می‌کند و type آن به «submit» تغییر می‌کند؛ مرورگر رفتار
-   * پیش‌فرض فعال‌سازی دکمه را «پس از پایان dispatch رویداد کلیک» اجرا می‌کند —
-   * یعنی فرم ناخواسته ارسال و کاربر پیش از دیدن مرحله‌ی پرداخت و کد تخفیف
-   * مستقیم به درگاه ریدایرکت می‌شد (با preventDefault + کلیدهای یکتای دکمه‌های
-   * دو مرحله، هر دو مسیر این رفتار ناخواسته بسته می‌شود).
+   * پس از setStage گره‌ی DOM دکمه را در جایگاه دکمه‌ی مرحله‌ی بعد
+   * بازاستفاده می‌کند و مرورگر رفتار پیش‌فرض فعال‌سازی دکمه را «پس از پایان
+   * dispatch رویداد کلیک» اجرا می‌کند — یعنی فرم ناخواسته ارسال می‌شود
+   * (با preventDefault + کلیدهای یکتای دکمه‌های هر مرحله، این رفتار بسته می‌شود).
    */
+  function handleGoToTerms(e?: React.MouseEvent) {
+    e?.preventDefault();
+    if (!registrantType) {
+      toast.error("لطفاً مشخص کنید چه کسی را در این دوره ثبت نام می‌کنید.");
+      return;
+    }
+    if (registrantType === "other" && !attendeeValid) {
+      toast.error(
+        "مشخصات فرد ثبت‌نام‌شونده (نام، نام خانوادگی، آقا/خانم، تاریخ تولد و نسبت) را کامل کنید."
+      );
+      return;
+    }
+    // — محدودیت سنی دوره روی نام‌نویس‌شونده (پیش‌نمایش؛ اعمال نهایی با سرور) —
+    if (genderMismatch) {
+      toast.error("این دوره ویژه‌ی " + courseGenderLabel(selected?.gender) + " است.");
+      return;
+    }
+    if (ageUnknown) {
+      toast.error(
+        registrantType === "other"
+          ? "تاریخ تولد فرد ثبت‌نام‌شونده را برای بررسی محدودیت سنی دوره انتخاب کنید."
+          : "تاریخ تولد شما برای بررسی محدودیت سنی دوره ثبت نشده است؛ آن را تکمیل کنید."
+      );
+      return;
+    }
+    if (ageBlocked) {
+      toast.error(
+        registrantType === "other"
+          ? "این دوره مناسب سن فرد ثبت‌نام‌شونده نیست."
+          : "این دوره مناسب سن شما نیست."
+      );
+      return;
+    }
+    if (!laptopAnswer) {
+      toast.error("لطفاً به سوال لپ‌تاپ پاسخ دهید (بله / خیر، لپتاپ ندارم).");
+      return;
+    }
+    // — ظرفیت سیستم‌های موجود آموزشگاه تکمیل شده: فقط با لپ‌تاپ شخصی می‌توان ادامه داد —
+    // (متن عیناً همان پیام کادر قرمز زیر سوال لپ‌تاپ است)
+    if (systemsFull && laptopAnswer !== "yes") {
+      toast.error(
+        "ظرفیت سیستم های موجود در آموزشگاه تکمیل شده. درصورتی که لپ‌تاپ داشته باشید، می توانید ثبتنام کنید."
+      );
+      return;
+    }
+    setStage(5);
+  }
+
+  /* ————————————————— مرحله‌ی ۵ → ۶: پذیرش قوانین ————————————————— */
+
+  /** گذار از قوانین به پرداخت (نیز به دلیل بازاستفاده‌ی گره‌ی DOM دکمه، preventDefault الزامی است) */
   function handleGoToPayment(e?: React.MouseEvent) {
     e?.preventDefault();
     if (!termsAccepted) {
@@ -652,7 +828,7 @@ export function EnrollForm({
       return;
     }
     setDone(false);
-    setStage(5);
+    setStage(6);
   }
 
   /* ————————————————— بررسی کد تخفیف ————————————————— */
@@ -694,7 +870,7 @@ export function EnrollForm({
     }
   }
 
-  /* ————————————————— مرحله‌ی ۵: ثبت نهایی و پرداخت ————————————————— */
+  /* ————————————————— مرحله‌ی ۶: ثبت نهایی و پرداخت ————————————————— */
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -710,10 +886,14 @@ export function EnrollForm({
       return;
     }
     if (stage === 3) {
-      handleGoToTerms();
+      handleGoToConfirm();
       return;
     }
     if (stage === 4) {
+      handleGoToTerms();
+      return;
+    }
+    if (stage === 5) {
       handleGoToPayment();
       return;
     }
@@ -729,25 +909,47 @@ export function EnrollForm({
       return;
     }
     if (courseFull || groupFull) {
-      setStage(3);
+      setStage(direct ? 4 : 3);
       toast.error("ظرفیت دوره/گروه انتخابی تکمیل شده است؛ لطفاً انتخاب خود را تغییر دهید.");
       return;
     }
+    // — پاسخ‌های مرحله‌ی «تایید ثبت‌نام» باید کامل باشند —
+    if (
+      !registrantType ||
+      !laptopAnswer ||
+      (registrantType === "other" && !attendeeValid)
+    ) {
+      setStage(4);
+      toast.error("ابتدا مرحله‌ی تایید ثبت‌نام را کامل کنید.");
+      return;
+    }
     if (systemsFull && !bringsLaptop) {
-      setStage(3);
+      setStage(4);
       toast.error(
-        "ظرفیت سیستم‌های آموزشگاه پر شده؛ برای ادامه باید «در کلاس از لپتاپ خودم استفاده می‌کنم» را تیک بزنید."
+        "ظرفیت سیستم های موجود در آموزشگاه تکمیل شده. درصورتی که لپ‌تاپ داشته باشید، می توانید ثبتنام کنید."
       );
       return;
     }
     if (showGroups && !selectedGroup) {
-      setStage(3);
+      setStage(direct ? 4 : 3);
       toast.error("لطفاً گروه زمانی مورد نظر خود را انتخاب کنید.");
+      return;
+    }
+    if (!termsAccepted) {
+      setStage(5);
+      toast.error("برای ادامه، قوانین و مقررات ثبت‌نام را مطالعه و بپذیرید.");
       return;
     }
 
     setLoading(true);
     try {
+      if (!payConfig) {
+        const response = await fetch("/api/payment/config", { cache: "no-store" });
+        if (!response.ok) throw new Error("دریافت تنظیمات پرداخت ناموفق بود. دوباره تلاش کنید.");
+        setPayConfig(await response.json());
+        toast.info("تنظیمات پرداخت به‌روز شد. مبلغ و روش پرداخت را بررسی و دوباره تأیید کنید.");
+        return;
+      }
       const res = await fetch("/api/enroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -757,6 +959,17 @@ export function EnrollForm({
             ? { groupId: selectedGroup.id }
             : {}),
           bringsLaptop,
+          // — پاسخ‌های مرحله‌ی «تایید ثبت‌نام» —
+          registrantType: registrantType === "other" ? "other" : "self",
+          ...(registrantType === "other"
+            ? {
+                attendeeFirstName: attFirstName.trim(),
+                attendeeLastName: attLastName.trim(),
+                attendeeGender: attGender,
+                attendeeBirthDate: attBirthDate,
+                attendeeRelation: attRelation.trim(),
+              }
+            : {}),
           ...(payEnabled ? { paymentMethod: payMethod } : {}),
           ...(payEnabled && discountInfo?.code
             ? { discountCode: discountInfo.code }
@@ -769,16 +982,18 @@ export function EnrollForm({
         setStage(1);
         throw new Error(data.error || "ابتدا ثبت‌نام خود را کامل کنید.");
       }
+      // در حالت مستقیم دوره ثابت است؛ خطاهای ظرفیت در مرحله‌ی تایید ثبت‌نام می‌مانند
+      const courseStage = direct ? 4 : 3;
 
       // — ظرفیت سیستم‌های آموزشگاه همین حالا پر شد —
-      // کاربر بدون تیک لپ‌تاپ رفته بود و آخرین جایگاه سیستم همین حالا اشغال شد؛
-      // به مرحله‌ی انتخاب دوره برمی‌گردد و چک‌باکس لپ‌تاپ برایش الزامی می‌شود.
+      // کاربر بدون لپ‌تاپ رفته بود و آخرین جایگاه سیستم همین حالا اشغال شد؛
+      // به مرحله‌ی تایید ثبت‌نام برمی‌گردد و پاسخ «بله» به سوال لپ‌تاپ برایش الزامی می‌شود.
       if (res.status === 409 && data.systemsFull) {
-        setStage(3);
+        setStage(courseStage);
         void refreshAvailability();
         toast.error(
           data.error ||
-            "ظرفیت سیستم‌های آموزشگاه پر شده. فقط در صورتی که لپتاپ می‌آورید می‌توانید ثبت‌نام کنید."
+            "ظرفیت سیستم های موجود در آموزشگاه تکمیل شده. درصورتی که لپ‌تاپ داشته باشید، می توانید ثبتنام کنید."
         );
         return; // در finally قفل ارسال باز می‌شود
       }
@@ -788,7 +1003,7 @@ export function EnrollForm({
       // گرفته شد؛ به‌جای پیام موفقیت، پیام «متاسفم...» می‌بیند و به
       // مرحله‌ی انتخاب دوره برمی‌گردد تا گروه/دوره‌ی دیگری انتخاب کند.
       if (res.status === 409 && data.full) {
-        setStage(3);
+        setStage(courseStage);
         // تازه‌سازی ظرفیت‌ها — گروه/دوره‌ی پرشده با برچسب «تکمیل ظرفیت» دیده می‌شود
         void refreshAvailability();
         toast.error(
@@ -797,11 +1012,20 @@ export function EnrollForm({
         return; // در finally قفل ارسال باز می‌شود
       }
 
+      // — محدودیت جنسیت/سنی دوره (403) — نام‌نویس‌شونده با دوره هم‌خوان نیست —
+      // needBirthDate → کاربر به مرحله‌ی قبل برمی‌گردد و جعبه‌ی «تکمیل اطلاعات»
+      // (تاریخ تولد/جنسیت) برایش نمایان می‌شود تا کامل کند.
+      if (res.status === 403 && (data.needBirthDate || data.ageMismatch || data.genderMismatch)) {
+        setStage(4);
+        toast.error(data.error || "این دوره مناسب شما نیست.");
+        return;
+      }
+
       if (!res.ok) throw new Error(data.error || "خطا در ثبت درخواست");
 
       // — پرداخت فعال است و دوره‌ی انتخابی شهریه دارد: انتقال به درگاه —
-      if (payNeeded) {
-        toast.success("درخواست ثبت شد؛ در حال انتقال به درگاه پرداخت...");
+      if (payEnabled) {
+        toast.success(payNeeded ? "درخواست ثبت شد؛ در حال انتقال به درگاه پرداخت..." : "در حال تأیید ثبت‌نام رایگان…");
         try {
           const payRes = await fetch("/api/payment/start", {
             method: "POST",
@@ -819,13 +1043,15 @@ export function EnrollForm({
           return; // در حال ریدایرکت — فرم پاک نمی‌شود
         } catch (payErr) {
           // ثبت‌نام ذخیره شده ولی درگاه در دسترس نیست
-          setDone(true);
-          toast.warning("ثبت‌نام ذخیره شد، اما انتقال به درگاه ناموفق بود.", {
+          setDone(false);
+          toast.warning("درخواست ذخیره شد، اما پرداخت تأیید نشد. دوباره تلاش کنید.", {
             description:
               payErr instanceof Error
                 ? payErr.message
                 : "کارشناسان ما برای پرداخت با شما تماس می‌گیرند.",
           });
+          void refreshAvailability();
+          return;
         }
       } else {
         setDone(true);
@@ -847,16 +1073,348 @@ export function EnrollForm({
     }
   };
 
-  /** ثبت‌نام جدید بعد از موفقیت → بازگشت به مرحله‌ی انتخاب دوره */
+  /** ثبت‌نام جدید بعد از موفقیت → بازگشت به مرحله‌ی انتخاب دوره (در حالت مستقیم: فهرست دوره‌ها) */
   function handleNewEnrollment() {
+    if (direct) {
+      useEnrollStore.getState().setSelectedCourse("");
+      router.push("/register");
+      return;
+    }
     setDone(false);
     setCourse("");
     setGroupId("");
-    setBringsLaptop(false);
+    setRegistrantType("");
+    setAttFirstName("");
+    setAttLastName("");
+    setAttGender("");
+    setAttBirthDate("");
+    setAttRelation("");
+    setLaptopAnswer("");
     setTermsAccepted(false);
     useEnrollStore.getState().setSelectedCourse("");
     setStage(3);
   }
+
+  /**
+   * تکمیل پروفایل کاربرِ واردشده‌ی فاقد جنسیت یا تاریخ تولد (حساب‌های قدیمی) —
+   * جنسیت برای محدودیت دوره‌های تک‌جنس و تاریخ تولد برای محدودیت سنی دوره‌ها
+   * لازم است؛ فقط فیلدهای ناقص نمایش داده می‌شوند و هر دو با یک دکمه ذخیره
+   * می‌شوند (POST /api/user/profile).
+   */
+  const missingProfileGender = !user?.gender;
+  const missingProfileBirth = !user?.birthDate;
+  const profileBox =
+    missingProfileGender || missingProfileBirth ? (
+    <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] p-4 dark:border-amber-400/25 dark:bg-amber-400/[0.06]">
+      <Label className="text-sm font-bold text-foreground">
+        اطلاعات حساب خود را تکمیل کنید
+        <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
+          (برای اعمال محدودیت جنسیت و سنی دوره‌ها لازم است)
+        </span>
+      </Label>
+
+      {missingProfileGender ? (
+        <>
+          <p className="mt-2.5 text-xs font-black text-foreground/85">جنسیت</p>
+          <div className="mt-2 grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="انتخاب جنسیت">
+            {(
+              [
+                { value: "female", label: "خانم" },
+                { value: "male", label: "آقا" },
+              ] as const
+            ).map((opt) => {
+              const active = profileGender === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={savingGender}
+                  onClick={() => setProfileGender(opt.value)}
+                  className={cn(
+                    "flex h-11 select-none items-center justify-center gap-2 rounded-xl border text-sm font-black transition-all disabled:opacity-60",
+                    active
+                      ? "border-amber-500/60 bg-amber-500/15 text-amber-800 dark:border-amber-400/60 dark:bg-amber-400/15 dark:text-amber-300"
+                      : "border-foreground/[0.12] bg-foreground/[0.02] text-muted-foreground hover:border-amber-500/35 hover:text-foreground dark:border-white/10 dark:bg-white/[0.04]"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex size-4.5 items-center justify-center rounded-full border-2",
+                      active ? "border-amber-500 dark:border-amber-400" : "border-foreground/30 dark:border-white/30"
+                    )}
+                  >
+                    {active ? <Check className="size-2.5 text-amber-700 dark:text-amber-300" strokeWidth={3.5} /> : null}
+                  </span>
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
+
+      {missingProfileBirth ? (
+        <div className="mt-3.5 space-y-2">
+          <p className="text-xs font-black text-foreground/85">
+            تاریخ تولد
+            <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
+              (از تقویم جلالی — سن دقیق از همین محاسبه می‌شود)
+            </span>
+          </p>
+          <JalaliBirthField
+            id="profile-birth-date"
+            value={profileBirthDate}
+            onChange={setProfileBirthDate}
+            ariaLabel="تاریخ تولد خود را انتخاب کنید"
+          />
+        </div>
+      ) : null}
+
+      <Button
+        type="button"
+        disabled={
+          savingGender ||
+          (missingProfileGender && !profileGender) ||
+          (missingProfileBirth && birthDateError(profileBirthDate) !== null)
+        }
+        onClick={async () => {
+          if (missingProfileGender && !profileGender) return;
+          const birthErr = missingProfileBirth
+            ? birthDateError(profileBirthDate)
+            : null;
+          if (birthErr) {
+            toast.error(birthErr);
+            return;
+          }
+          setSavingGender(true);
+          try {
+            const res = await fetch("/api/user/profile", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                ...(missingProfileGender ? { gender: profileGender } : {}),
+                ...(missingProfileBirth ? { birthDate: profileBirthDate } : {}),
+              }),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+              user?: SessionUser;
+              error?: string;
+            };
+            if (!res.ok || !data.user) {
+              throw new Error(data.error || "خطا در ذخیره‌ی اطلاعات حساب");
+            }
+            setUser(data.user);
+            toast.success("اطلاعات حساب شما ذخیره شد.");
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "خطا در ذخیره‌ی اطلاعات حساب.");
+          } finally {
+            setSavingGender(false);
+          }
+        }}
+        className="mt-3 h-10 w-full rounded-xl bg-amber-500 text-[0.8rem] font-black text-white shadow-md shadow-amber-500/20 hover:bg-amber-600 disabled:opacity-60"
+      >
+        {savingGender ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          "ذخیره و ادامه"
+        )}
+      </Button>
+    </div>
+
+  ) : null;
+
+  /** گروه‌های زمانی دوره‌ی حضوریِ گروه‌دار (فرم کلاسیک: مرحله‌ی انتخاب دوره؛ حالت مستقیم: مرحله‌ی تایید ثبت‌نام) */
+  const groupsBlock = showGroups && !courseFull ? (
+    <div className="space-y-3 rounded-2xl border border-violet-500/25 bg-violet-500/[0.04] p-4 dark:border-violet-400/20 dark:bg-violet-400/[0.04]">
+      <div className="flex items-center justify-between gap-2">
+        <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
+          <CalendarClock className="size-4 text-violet-600 dark:text-violet-300" />
+          انتخاب گروه زمانی
+        </Label>
+        <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+          {faDigits(groups.length)} گروه
+        </span>
+      </div>
+
+      <div className="space-y-2.5">
+        {groups.map((g) => {
+          const active = groupId === g.id;
+          return (
+            <label
+              key={g.id}
+              className={cn(
+                "flex select-none cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition-all duration-300 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50",
+                g.full
+                  ? "cursor-not-allowed border-foreground/[0.08] bg-foreground/[0.02] opacity-55 dark:border-white/[0.08] dark:bg-white/[0.02]"
+                  : active
+                    ? "border-violet-500/50 bg-violet-500/[0.08] shadow-sm shadow-violet-500/10 dark:border-violet-400/50 dark:bg-violet-400/[0.07]"
+                    : "border-foreground/[0.12] bg-foreground/[0.03] hover:border-violet-500/35 dark:border-white/[0.12] dark:bg-white/[0.03] dark:hover:border-violet-400/35"
+              )}
+            >
+              <input
+                type="radio"
+                name="group-choice"
+                value={g.id}
+                checked={active}
+                disabled={g.full}
+                onChange={() => setGroupId(g.id)}
+                className="sr-only"
+              />
+              <span
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300",
+                  active
+                    ? "border-violet-500 bg-gradient-to-br from-violet-400 to-fuchsia-500 shadow-sm shadow-violet-500/30 dark:border-violet-400"
+                    : "border-foreground/30 bg-card dark:border-white/30 dark:bg-white/[0.04]"
+                )}
+              >
+                {active ? (
+                  <Check
+                    className="size-3 text-white"
+                    strokeWidth={3.5}
+                  />
+                ) : null}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-black text-foreground">
+                    {g.title}
+                  </span>
+                  {g.schedule ? (
+                    <span className="text-[0.65rem] font-semibold leading-5 text-muted-foreground">
+                      {g.schedule}
+                    </span>
+                  ) : null}
+                </span>
+                <span
+                  className={cn(
+                    "mt-1 flex select-none items-center gap-1.5 text-[0.65rem] font-bold leading-5",
+                    g.full
+                      ? "text-red-600 dark:text-red-300"
+                      : "text-muted-foreground"
+                  )}
+                >
+                  <UsersRound
+                    className={cn(
+                      "size-3.5 shrink-0",
+                      g.full
+                        ? "text-red-500"
+                        : "text-violet-500/80 dark:text-violet-300/80"
+                    )}
+                  />
+                  {g.full
+                    ? "ظرفیت این گروه تکمیل است"
+                    : "ثبت‌نام این گروه فعال است"}
+                </span>
+              </span>
+              {g.full ? (
+                <span className="shrink-0 rounded-full bg-red-500/15 px-2 py-0.5 text-[0.55rem] font-black text-red-700 dark:bg-red-400/15 dark:text-red-300">
+                  تکمیل ظرفیت
+                </span>
+              ) : null}
+            </label>
+          );
+        })}
+      </div>
+
+      {groupFull ? (
+        <p
+          className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-3 text-[0.7rem] font-bold leading-5 text-red-700 dark:border-red-400/25 dark:bg-red-400/10 dark:text-red-300"
+          role="alert"
+        >
+          <XCircle className="size-4 shrink-0" />
+          ظرفیت این گروه تکمیل است؛ گروه دیگری انتخاب کنید.
+        </p>
+      ) : null}
+    </div>
+
+  ) : null;
+
+  /** کارت قوانین و مقررات ثبت‌نام + پذیرش (مرحله‌ی پنجم: تایید قوانین) */
+  const termsBox = (
+  <div className="space-y-3 rounded-2xl border border-foreground/[0.09] bg-foreground/[0.02] p-4 dark:border-white/[0.09] dark:bg-white/[0.02]">
+    <div className="flex items-center justify-between gap-2">
+      <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
+        <ScrollText className="size-4 text-violet-600 dark:text-violet-300" />
+        <EditableText k="enrollTerms.title">
+          قوانین و مقررات ثبت‌نام دوره‌ها
+        </EditableText>
+      </Label>
+      <span className="select-none shrink-0 rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+        الزامی
+      </span>
+    </div>
+
+    {/* متن قوانین — قابل ویرایش با مداد مدیر؛ هر خط یک ماده */}
+    <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-foreground/[0.07] bg-background/60 p-3.5 text-[0.7rem] font-semibold text-foreground/85 dark:border-white/[0.07] dark:bg-white/[0.03] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-foreground/15 [&::-webkit-scrollbar-thumb]:dark:bg-white/15 [&::-webkit-scrollbar]:w-1.5">
+      <EditableText
+        k="enrollTerms.body"
+        renderText={renderTermsBody}
+      >
+        {DEFAULT_ENROLL_TERMS.map((item, i) => (
+          <span key={i} className="block leading-6">
+            {item}
+          </span>
+        ))}
+      </EditableText>
+    </div>
+
+    {/* پذیرش قوانین — سبک تأیید امنیتی */}
+    <div
+      className={cn(
+        "flex items-center justify-between gap-3 rounded-xl border p-4 transition-all duration-300",
+        termsAccepted
+          ? "border-teal-500/45 bg-teal-500/[0.07] shadow-sm shadow-teal-500/10 dark:border-teal-400/45 dark:bg-teal-400/[0.06]"
+          : "border-foreground/[0.12] bg-foreground/[0.03] dark:border-white/[0.12] dark:bg-white/[0.03]"
+      )}
+    >
+      <label
+        htmlFor="terms-accepted"
+        className="flex cursor-pointer select-none items-center gap-3"
+      >
+        <span
+          className={cn(
+            "flex size-6 shrink-0 items-center justify-center rounded-[7px] border-2 transition-all duration-300 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50",
+            termsAccepted
+              ? "scale-105 border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 shadow-sm shadow-teal-500/30 dark:border-teal-400"
+              : "border-foreground/30 bg-card hover:border-teal-500/50 dark:border-white/30 dark:bg-white/[0.04]"
+          )}
+        >
+          {termsAccepted ? (
+            <Check
+              className="size-4 text-teal-950"
+              strokeWidth={3.2}
+            />
+          ) : null}
+        </span>
+        <input
+          id="terms-accepted"
+          type="checkbox"
+          checked={termsAccepted}
+          onChange={(e) => setTermsAccepted(e.target.checked)}
+          className="sr-only"
+          aria-required="true"
+        />
+        <span className="text-sm font-bold text-foreground/90">
+          {termsAccepted
+            ? "قوانین پذیرفته شد — متوجه هستم"
+            : "قوانین بالا را مطالعه کردم و می‌پذیرم"}
+        </span>
+      </label>
+
+      <ShieldCheck
+        className={cn(
+          "size-5 shrink-0 transition-colors duration-300",
+          termsAccepted
+            ? "text-teal-600 dark:text-teal-300"
+            : "text-muted-foreground"
+        )}
+      />
+    </div>
+  </div>
+  );
 
   /* ————————————————— رندر ————————————————— */
 
@@ -868,8 +1426,12 @@ export function EnrollForm({
         : stage === 3
           ? "مرحله‌ی سوم: انتخاب دوره (الزامی)"
           : stage === 4
-            ? "مرحله‌ی چهارم: تایید قوانین"
-            : "مرحله‌ی پنجم: پرداخت و تکمیل ثبت‌نام";
+            ? "مرحله‌ی چهارم: تایید ثبت‌نام"
+            : stage === 5
+              ? "مرحله‌ی پنجم: تایید قوانین"
+              : direct
+                ? "پرداخت و تکمیل ثبت‌نام دوره‌ی انتخاب‌شده"
+                : "مرحله‌ی ششم: پرداخت و تکمیل ثبت‌نام";
 
   return (
     <form
@@ -913,13 +1475,34 @@ export function EnrollForm({
           <GraduationCap className="size-6 text-teal-950" />
         </span>
         <div>
-          <h4 className="text-lg font-black text-foreground">فرم ثبت‌نام</h4>
+          <h4 className="text-lg font-black text-foreground">
+            {direct ? "ثبت‌نام و پرداخت دوره" : "فرم ثبت‌نام"}
+          </h4>
           <p className="text-xs text-muted-foreground">{stageSubtitle}</p>
         </div>
         <Sparkles className="mr-auto size-5 text-violet-600 dark:text-violet-300" />
       </div>
 
-      {/* — نشان مراحل پنج‌گانه (۱ و ۲ برای کاربرِ واردشده نمایش داده نمی‌شوند) — */}
+      {/* — نشان مراحل (۱ و ۲ برای کاربرِ واردشده نمایش داده نمی‌شوند) —
+          در حالت مستقیم، مرحله‌ی «انتخاب دوره» حذف است: تایید شماره → ثبت‌نام →
+          تایید ثبت‌نام → تایید قوانین → پرداخت — */}
+      {direct ? (
+        <ol className="relative mt-5 flex items-center gap-1.5" aria-label="مراحل ثبت‌نام">
+          {!hideAuthSteps ? (
+            <>
+              <StageStep index={1} label="تایید شماره" state={stage === 1 ? "current" : "done"} />
+              <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+              <StageStep index={2} label="ثبت‌نام" state={stage === 2 ? "current" : stage > 2 ? "done" : "todo"} />
+              <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+            </>
+          ) : null}
+          <StageStep index={hideAuthSteps ? 1 : 3} label="تایید ثبت‌نام" state={stage === 4 ? "current" : stage > 4 ? "done" : "todo"} />
+          <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+          <StageStep index={hideAuthSteps ? 2 : 4} label="تایید قوانین" state={stage === 5 ? "current" : stage > 5 ? "done" : "todo"} />
+          <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+          <StageStep index={hideAuthSteps ? 3 : 5} label="پرداخت" state={stage === 6 ? "current" : "todo"} />
+        </ol>
+      ) : (
       <ol className="relative mt-5 flex items-center gap-1.5" aria-label="مراحل ثبت‌نام">
         {!hideAuthSteps ? (
           <>
@@ -928,7 +1511,7 @@ export function EnrollForm({
               label="تایید شماره"
               state={stage === 1 ? "current" : "done"}
             />
-            <span className="h-px min-w-3 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+            <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
             <StageStep
               index={2}
               label="ثبت‌نام"
@@ -936,27 +1519,34 @@ export function EnrollForm({
                 stage === 2 ? "current" : stage > 2 ? "done" : "todo"
               }
             />
-            <span className="h-px min-w-3 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+            <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
           </>
         ) : null}
         <StageStep
-          index={3}
+          index={hideAuthSteps ? 1 : 3}
           label="انتخاب دوره"
           state={stage === 3 ? "current" : stage > 3 ? "done" : "todo"}
         />
-        <span className="h-px min-w-3 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+        <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
         <StageStep
-          index={4}
-          label="تایید قوانین"
+          index={hideAuthSteps ? 2 : 4}
+          label="تایید ثبت‌نام"
           state={stage === 4 ? "current" : stage > 4 ? "done" : "todo"}
         />
-        <span className="h-px min-w-3 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+        <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
         <StageStep
-          index={5}
+          index={hideAuthSteps ? 3 : 5}
+          label="تایید قوانین"
+          state={stage === 5 ? "current" : stage > 5 ? "done" : "todo"}
+        />
+        <span className="h-px min-w-2 flex-1 bg-foreground/[0.1] dark:bg-white/[0.1]" />
+        <StageStep
+          index={hideAuthSteps ? 4 : 6}
           label="پرداخت"
-          state={stage === 5 ? "current" : "todo"}
+          state={stage === 6 ? "current" : "todo"}
         />
       </ol>
+      )}
 
       {/* ————————————————— مرحله‌ی ۱: تایید شماره موبایل ————————————————— */}
       {stage === 1 ? (
@@ -1014,11 +1604,15 @@ export function EnrollForm({
               />
             </div>
             <p className="select-none text-[0.65rem] font-semibold leading-5 text-muted-foreground">
-              {otpSent
+                {otpSent
                 ? phoneExists
-                  ? "این شماره در آوید ثبت شده — پس از تایید کد مستقیم به انتخاب دوره می‌روید."
+                  ? direct
+                    ? "این شماره در آوید ثبت شده — پس از تایید کد مستقیم به تایید ثبت‌نام دوره‌ی انتخابی می‌روید."
+                    : "این شماره در آوید ثبت شده — پس از تایید کد مستقیم به انتخاب دوره می‌روید."
                   : "شماره جدید — پس از تایید کد، مشخصات شما برای ثبت‌نام گرفته می‌شود."
-                : "شماره شما با کد پیامکی تایید می‌شود؛ اگر از قبل ثبت شده باشید مستقیم وارد مرحله‌ی انتخاب دوره می‌شوید."}
+                : direct
+                  ? "شماره شما با کد پیامکی تایید می‌شود و سپس ثبت‌نام در دوره‌ی انتخابی را تایید می‌کنید."
+                  : "شماره شما با کد پیامکی تایید می‌شود؛ اگر از قبل ثبت شده باشید مستقیم وارد مرحله‌ی انتخاب دوره می‌شوید."}
             </p>
           </div>
 
@@ -1274,6 +1868,77 @@ export function EnrollForm({
                 </div>
               </div>
 
+              {/* جنسیت — خانم / آقا (برای دوره‌های تک‌جنس) */}
+              <div className="space-y-2">
+                <Label className="text-sm font-bold text-foreground/90">
+                  جنسیت
+                  <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
+                    (برای انتخاب دوره‌های ویژه‌ی خانم‌ها/آقایان لازم است)
+                  </span>
+                </Label>
+                <div
+                  className="grid grid-cols-2 gap-2.5"
+                  role="radiogroup"
+                  aria-label="انتخاب جنسیت"
+                >
+                  {(
+                    [
+                      { value: "female", label: "خانم" },
+                      { value: "male", label: "آقا" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = gender === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={registering}
+                        onClick={() => setGender(opt.value)}
+                        className={cn(
+                          "flex h-12 select-none items-center justify-center gap-2 rounded-xl border text-sm font-black transition-all duration-200 disabled:opacity-60",
+                          active
+                            ? "border-teal-500/60 bg-teal-500/10 text-teal-700 shadow-sm shadow-teal-500/10 dark:border-teal-400/60 dark:bg-teal-400/10 dark:text-teal-300"
+                            : "border-foreground/[0.12] bg-foreground/[0.02] text-muted-foreground hover:border-teal-500/35 hover:text-foreground dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-teal-400/35"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "flex size-5 items-center justify-center rounded-full border-2 transition-all",
+                            active
+                              ? "border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 dark:border-teal-400"
+                              : "border-foreground/30 dark:border-white/30"
+                          )}
+                        >
+                          {active ? (
+                            <Check className="size-3 text-teal-950" strokeWidth={3.5} />
+                          ) : null}
+                        </span>
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* تاریخ تولد — تقویم جلالی (الزامی؛ برای اعمال محدودیت سنی دوره‌ها) */}
+              <div className="space-y-2">
+                <Label htmlFor="birth-date" className="text-sm font-bold text-foreground/90">
+                  تاریخ تولد
+                  <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
+                    (از تقویم جلالی — سن دقیق از همین محاسبه می‌شود)
+                  </span>
+                </Label>
+                <JalaliBirthField
+                  id="birth-date"
+                  value={birthDate}
+                  onChange={setBirthDate}
+                  disabled={registering}
+                  ariaLabel="تاریخ تولد خود را از تقویم انتخاب کنید"
+                />
+              </div>
+
               <Button
                 type="button"
                 onClick={handleRegister}
@@ -1324,9 +1989,11 @@ export function EnrollForm({
                 </button>
               </div>
 
-              {stage === 3 ? (
+              {stage === 3 && !direct ? (
                 /* ————————————————— مرحله‌ی ۳: انتخاب دوره ————————————————— */
                 <>
+                  {profileBox}
+
                   {/* لیست تک‌انتخابی دوره‌ها — عنوان، شهریه، حضوری/آنلاین، زمان برگزاری */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -1334,7 +2001,7 @@ export function EnrollForm({
                         انتخاب دوره
                       </Label>
                       <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                        {faDigits(courses.length)} دوره فعال · تک‌انتخابی
+                        {faDigits(visibleCourses.length)} دوره فعال · تک‌انتخابی
                       </span>
                     </div>
 
@@ -1343,7 +2010,7 @@ export function EnrollForm({
                       role="radiogroup"
                       aria-label="انتخاب دوره"
                     >
-                      {courses.map((c) => {
+                      {visibleCourses.map((c) => {
                         const itemAvail = availability?.[c.title];
                         const itemFull = !!itemAvail?.full;
                         const active = course === c.title;
@@ -1384,7 +2051,7 @@ export function EnrollForm({
                               onChange={() => {
                                 setCourse(c.title);
                                 setGroupId("");
-                                setBringsLaptop(false);
+                                setLaptopAnswer("");
                               }}
                               className="sr-only"
                             />
@@ -1420,6 +2087,11 @@ export function EnrollForm({
                                     تکمیل ظرفیت
                                   </span>
                                 ) : null}
+                                {(c.gender === "female" || c.gender === "male") ? (
+                                  <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[0.55rem] font-black text-violet-700 dark:bg-violet-400/15 dark:text-violet-300">
+                                    ویژه‌ی {courseGenderLabel(c.gender)}
+                                  </span>
+                                ) : null}
                               </span>
 
                               {/* گروه سنی دوره — نمایش درشت و برجسته */}
@@ -1427,6 +2099,32 @@ export function EnrollForm({
                                 <span className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-xl bg-teal-500/15 px-3 py-1.5 text-[0.95rem] font-black leading-7 text-teal-700 dark:bg-teal-400/15 dark:text-teal-200">
                                   <UsersRound className="size-4 shrink-0" />
                                   گروه سنی: {c.ageGroup}
+                                </span>
+                              ) : null}
+
+                              {/* تاریخ شروع دوره — متن آزاد مدیر (بدون تقویم) */}
+                              {c.startDate ? (
+                                <span className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-[0.75rem] font-black leading-7 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300">
+                                  <CalendarClock className="size-4 shrink-0" />
+                                  شروع دوره: {c.startDate}
+                                </span>
+                              ) : null}
+
+                              {/* پیش‌نیازهای دوره — فهرست قابل گسترش مدیر */}
+                              {coursePrereqList(c.prerequisites).length > 0 ? (
+                                <span className="mt-2 flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-foreground/[0.05] px-2 py-1 text-[0.6rem] font-black text-muted-foreground dark:bg-white/[0.06]">
+                                    <ScrollText className="size-3 shrink-0" />
+                                    پیش‌نیازها:
+                                  </span>
+                                  {coursePrereqList(c.prerequisites).map((p) => (
+                                    <span
+                                      key={p}
+                                      className="inline-flex items-center rounded-lg border border-foreground/10 bg-foreground/[0.03] px-2 py-1 text-[0.6rem] font-bold text-foreground/80 dark:border-white/10 dark:bg-white/[0.04] dark:text-foreground/85"
+                                    >
+                                      {p}
+                                    </span>
+                                  ))}
                                 </span>
                               ) : null}
 
@@ -1478,202 +2176,17 @@ export function EnrollForm({
                     </div>
                   ) : null}
 
-                  {/* — گروه‌های زمانی (دوره‌ی حضوریِ گروه‌دار) — */}
-                  {showGroups && !courseFull ? (
-                    <div className="space-y-3 rounded-2xl border border-violet-500/25 bg-violet-500/[0.04] p-4 dark:border-violet-400/20 dark:bg-violet-400/[0.04]">
-                      <div className="flex items-center justify-between gap-2">
-                        <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
-                          <CalendarClock className="size-4 text-violet-600 dark:text-violet-300" />
-                          انتخاب گروه زمانی
-                        </Label>
-                        <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                          {faDigits(groups.length)} گروه
-                        </span>
-                      </div>
+                  {groupsBlock}
 
-                      <div className="space-y-2.5">
-                        {groups.map((g) => {
-                          const active = groupId === g.id;
-                          return (
-                            <label
-                              key={g.id}
-                              className={cn(
-                                "flex select-none cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition-all duration-300 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50",
-                                g.full
-                                  ? "cursor-not-allowed border-foreground/[0.08] bg-foreground/[0.02] opacity-55 dark:border-white/[0.08] dark:bg-white/[0.02]"
-                                  : active
-                                    ? "border-violet-500/50 bg-violet-500/[0.08] shadow-sm shadow-violet-500/10 dark:border-violet-400/50 dark:bg-violet-400/[0.07]"
-                                    : "border-foreground/[0.12] bg-foreground/[0.03] hover:border-violet-500/35 dark:border-white/[0.12] dark:bg-white/[0.03] dark:hover:border-violet-400/35"
-                              )}
-                            >
-                              <input
-                                type="radio"
-                                name="group-choice"
-                                value={g.id}
-                                checked={active}
-                                disabled={g.full}
-                                onChange={() => setGroupId(g.id)}
-                                className="sr-only"
-                              />
-                              <span
-                                className={cn(
-                                  "flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300",
-                                  active
-                                    ? "border-violet-500 bg-gradient-to-br from-violet-400 to-fuchsia-500 shadow-sm shadow-violet-500/30 dark:border-violet-400"
-                                    : "border-foreground/30 bg-card dark:border-white/30 dark:bg-white/[0.04]"
-                                )}
-                              >
-                                {active ? (
-                                  <Check
-                                    className="size-3 text-white"
-                                    strokeWidth={3.5}
-                                  />
-                                ) : null}
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="flex flex-wrap items-center gap-2">
-                                  <span className="text-xs font-black text-foreground">
-                                    {g.title}
-                                  </span>
-                                  {g.schedule ? (
-                                    <span className="text-[0.65rem] font-semibold leading-5 text-muted-foreground">
-                                      {g.schedule}
-                                    </span>
-                                  ) : null}
-                                </span>
-                                <span
-                                  className={cn(
-                                    "mt-1 flex select-none items-center gap-1.5 text-[0.65rem] font-bold leading-5",
-                                    g.full
-                                      ? "text-red-600 dark:text-red-300"
-                                      : "text-muted-foreground"
-                                  )}
-                                >
-                                  <UsersRound
-                                    className={cn(
-                                      "size-3.5 shrink-0",
-                                      g.full
-                                        ? "text-red-500"
-                                        : "text-violet-500/80 dark:text-violet-300/80"
-                                    )}
-                                  />
-                                  {g.full
-                                    ? "ظرفیت این گروه تکمیل است"
-                                    : "ثبت‌نام این گروه فعال است"}
-                                </span>
-                              </span>
-                              {g.full ? (
-                                <span className="shrink-0 rounded-full bg-red-500/15 px-2 py-0.5 text-[0.55rem] font-black text-red-700 dark:bg-red-400/15 dark:text-red-300">
-                                  تکمیل ظرفیت
-                                </span>
-                              ) : null}
-                            </label>
-                          );
-                        })}
-                      </div>
-
-                      {groupFull ? (
-                        <p
-                          className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-3 text-[0.7rem] font-bold leading-5 text-red-700 dark:border-red-400/25 dark:bg-red-400/10 dark:text-red-300"
-                          role="alert"
-                        >
-                          <XCircle className="size-4 shrink-0" />
-                          ظرفیت این گروه تکمیل است؛ گروه دیگری انتخاب کنید.
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {/* — جداکننده‌ی لیست دوره از چک‌باکس لپتاپ — */}
-                  {course && !courseFull ? (
-                    <div
-                      className="mt-6 mb-2 h-px w-full bg-foreground/[0.08] dark:bg-white/[0.08]"
-                      aria-hidden
-                    />
-                  ) : null}
-
-                  {/* — چک‌باکس «در کلاس از لپتاپ خودم استفاده می‌کنم» — اختیاری؛
-                      با پر شدن ظرفیت سیستم‌های آموزشگاه، تیک زدنش الزامی می‌شود — */}
-                  {course && !courseFull ? (
-                    <div
-                      className={cn(
-                        "space-y-2.5 rounded-2xl border p-4 transition-colors duration-300",
-                        systemsFull
-                          ? "border-amber-500/40 bg-amber-500/[0.06] dark:border-amber-400/30 dark:bg-amber-400/[0.06]"
-                          : "border-foreground/[0.08] bg-foreground/[0.02] dark:border-white/[0.08] dark:bg-white/[0.02]"
-                      )}
-                    >
-                      <label className="flex cursor-pointer select-none items-start gap-3">
-                        <input
-                          type="checkbox"
-                          checked={bringsLaptop}
-                          onChange={(e) => setBringsLaptop(e.target.checked)}
-                          className="sr-only"
-                        />
-                        <span
-                          className={cn(
-                            "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border-2 transition-all duration-300",
-                            bringsLaptop
-                              ? "border-emerald-500 bg-gradient-to-br from-emerald-400 to-teal-500 shadow-sm shadow-emerald-500/30 dark:border-emerald-400"
-                              : systemsFull
-                                ? "border-amber-500/70 dark:border-amber-400/70"
-                                : "border-foreground/30 dark:border-white/30"
-                          )}
-                        >
-                          {bringsLaptop ? (
-                            <Check className="size-3 text-white" strokeWidth={3.5} />
-                          ) : null}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-bold text-foreground">
-                              در کلاس از لپتاپ خودم استفاده می‌کنم
-                            </span>
-                            {systemsFull ? (
-                              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.55rem] font-black text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
-                                الزامی
-                              </span>
-                            ) : (
-                              <span className="rounded-full border border-foreground/10 bg-foreground/[0.04] px-2 py-0.5 text-[0.55rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                                اختیاری
-                              </span>
-                            )}
-                          </span>
-                          <span className="mt-1 block text-[0.7rem] font-semibold leading-5 text-muted-foreground">
-                            اگه میخوای از لپ‌تاپ خودت استفاده کنی، همینجا کلیک کن تا تیک فعال بشه.
-                          </span>
-                        </span>
-                        <Laptop
-                          className={cn(
-                            "size-5 shrink-0 self-center",
-                            bringsLaptop
-                              ? "text-emerald-600 dark:text-emerald-300"
-                              : "text-muted-foreground/50"
-                          )}
-                        />
-                      </label>
-                      {systemsFull ? (
-                        <p
-                          className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[0.7rem] font-bold leading-5 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300"
-                          role="alert"
-                        >
-                          <TriangleAlert className="size-4 shrink-0" />
-                          ظرفیت سیستم‌های آموزشگاه پر شده. فقط در صورتی که لپتاپ می‌آورید می‌توانید ثبت‌نام کنید.
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {/* — ادامه به مرحله‌ی تایید قوانین — */}
+                  {/* — ادامه به مرحله‌ی تایید ثبت‌نام — */}
                   <Button
                     type="button"
-                    onClick={handleGoToTerms}
+                    onClick={handleGoToConfirm}
                     disabled={
                       !course ||
                       courseFull ||
                       groupFull ||
-                      groupMissing ||
-                      (systemsFull && !bringsLaptop)
+                      groupMissing
                     }
                     className="h-13 w-full rounded-2xl bg-gradient-to-l from-teal-400 to-emerald-500 py-3.5 text-base font-black text-teal-950 shadow-xl shadow-teal-500/30 transition-all hover:scale-[1.01] hover:shadow-teal-400/40 disabled:opacity-60"
                   >
@@ -1687,11 +2200,6 @@ export function EnrollForm({
                         <CalendarClock className="size-5" />
                         ابتدا گروه زمانی را انتخاب کنید
                       </>
-                    ) : systemsFull && !bringsLaptop ? (
-                      <>
-                        <Laptop className="size-5" />
-                        برای ادامه تیک «لپتاپ می‌آورم» را بزنید
-                      </>
                     ) : !course ? (
                       <>
                         <GraduationCap className="size-5" />
@@ -1699,7 +2207,7 @@ export function EnrollForm({
                       </>
                     ) : (
                       <>
-                        ادامه به مرحله‌ی تایید قوانین
+                        ادامه به مرحله‌ی تایید ثبت‌نام
                         <ChevronLeft className="size-5" />
                       </>
                     )}
@@ -1712,7 +2220,615 @@ export function EnrollForm({
                   </p>
                 </>
               ) : stage === 4 ? (
-                /* ————————————————— مرحله‌ی ۴: تایید قوانین ————————————————— */
+                /* ————————————————— مرحله‌ی ۴: تایید ثبت‌نام ————————————————— */
+                <>
+                  {/* خلاصه‌ی دوره‌ی انتخاب‌شده */}
+                  {selected ? (
+                    <div className="space-y-2 rounded-2xl border border-teal-500/25 bg-foreground/[0.02] p-4 dark:border-teal-400/20 dark:bg-white/[0.02]">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
+                          <GraduationCap className="size-4 text-teal-600 dark:text-teal-300" />
+                          دوره‌ی انتخاب‌شده
+                        </Label>
+                        {direct ? (
+                          <Link
+                            href="/register"
+                            className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
+                          >
+                            <ArrowRight className="size-3.5" />
+                            تغییر دوره
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setStage(3)}
+                            className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
+                          >
+                            <ArrowRight className="size-3.5" />
+                            ویرایش انتخاب دوره
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-black text-foreground">
+                          {selected.title}
+                        </span>
+                        <span className="flex select-none items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-1 text-[0.6rem] font-black text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300">
+                          {selected.type === "online" ? (
+                            <Globe className="size-3" />
+                          ) : selected.type === "hybrid" ? (
+                            <Layers className="size-3" />
+                          ) : (
+                            <MapPin className="size-3" />
+                          )}
+                          {courseTypeLabel(selected.type)}
+                        </span>
+                      </div>
+                      {selectedGroup ? (
+                        <p className="flex select-none items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-violet-700 dark:border-violet-400/20 dark:bg-violet-400/[0.05] dark:text-violet-300">
+                          <CalendarClock className="size-3.5 shrink-0" />
+                          گروه زمانی: {selectedGroup.title}
+                          {selectedGroup.schedule
+                            ? ` — ${selectedGroup.schedule}`
+                            : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* حالت مستقیم: هشدارهای ظرفیت/جنسیت + انتخاب جنسیت و گروه زمانی */}
+                  {direct ? (
+                    <>
+                      {courseFull ? (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-3 text-[0.7rem] font-bold leading-5 text-red-700 dark:border-red-400/25 dark:bg-red-400/10 dark:text-red-300" role="alert">
+                          <XCircle className="size-4 shrink-0" />
+                          <p>
+                            ظرفیت این دوره تکمیل شده است؛ پیش‌ثبت‌نام و پرداخت برای آن
+                            امکان‌پذیر نیست.{" "}
+                            <Link href="/register" className="underline underline-offset-4">
+                              دوره‌ی دیگری انتخاب کنید
+                            </Link>
+                            .
+                          </p>
+                        </div>
+                      ) : null}
+
+                      {genderMismatch ? (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3.5 py-3 text-[0.7rem] font-bold leading-5 text-violet-800 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-200" role="alert">
+                          <UsersRound className="size-4 shrink-0" />
+                          <p>
+                            این دوره ویژه‌ی {courseGenderLabel(selected?.gender)} است و ثبت‌نام
+                            آن فقط برای {courseGenderLabel(selected?.gender)} امکان‌پذیر است.{" "}
+                            <Link href="/register" className="underline underline-offset-4">
+                              دوره‌ی دیگری انتخاب کنید
+                            </Link>
+                            .
+                          </p>
+                        </div>
+                      ) : null}
+
+                      {profileBox}
+                      {groupsBlock}
+                    </>
+                  ) : null}
+
+                  {/* — سوال ۱: چه کسی را در این دوره ثبت نام می کنید؟ — */}
+                  <div className="space-y-3 rounded-2xl border border-foreground/[0.09] bg-foreground/[0.02] p-4 dark:border-white/[0.09] dark:bg-white/[0.02]">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
+                        <UserRoundPlus className="size-4 text-teal-600 dark:text-teal-300" />
+                        چه کسی را در این دوره ثبت نام می کنید؟
+                      </Label>
+                      <span className="select-none shrink-0 rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+                        تک‌انتخابی · الزامی
+                      </span>
+                    </div>
+
+                    <div
+                      className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                      role="radiogroup"
+                      aria-label="چه کسی را در این دوره ثبت نام می کنید؟"
+                    >
+                      {(
+                        [
+                          {
+                            value: "self" as const,
+                            icon: UserRound,
+                            title: "خودم",
+                            desc: selfName || "حساب کاربری خودتان",
+                          },
+                          {
+                            value: "other" as const,
+                            icon: UserRoundPlus,
+                            title: "شخص دیگر",
+                            desc: "مثلا فرزندتان",
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = registrantType === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() =>
+                              setRegistrantType((prev) =>
+                                prev === opt.value ? prev : opt.value
+                              )
+                            }
+                            className={cn(
+                              "flex min-h-14 select-none items-center gap-3 rounded-xl border p-3.5 text-right transition-all duration-300",
+                              active
+                                ? "border-teal-500/50 bg-teal-500/[0.07] shadow-sm shadow-teal-500/10 dark:border-teal-400/50 dark:bg-teal-400/[0.06]"
+                                : "border-foreground/[0.12] bg-foreground/[0.03] hover:border-teal-500/35 dark:border-white/[0.12] dark:bg-white/[0.03] dark:hover:border-teal-400/35"
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300",
+                                active
+                                  ? "border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 shadow-sm shadow-teal-500/30 dark:border-teal-400"
+                                  : "border-foreground/30 dark:border-white/30"
+                              )}
+                            >
+                              {active ? (
+                                <Check
+                                  className="size-3 text-teal-950"
+                                  strokeWidth={3.5}
+                                />
+                              ) : null}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm font-black text-foreground">
+                                {opt.title}
+                              </span>
+                              <span className="mt-0.5 block text-[0.65rem] font-semibold leading-5 text-muted-foreground">
+                                {opt.desc}
+                              </span>
+                            </span>
+                            <opt.icon
+                              className={cn(
+                                "size-5 shrink-0",
+                                active
+                                  ? "text-teal-600 dark:text-teal-300"
+                                  : "text-muted-foreground/60"
+                              )}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* خودم → تایید نام‌نویسی خودِ کاربر */}
+                    {registrantType === "self" && registrantLine ? (
+                      <p
+                        className="flex select-none items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] px-3.5 py-3 text-[0.75rem] font-black leading-6 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/[0.07] dark:text-emerald-300"
+                        role="status"
+                      >
+                        <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+                        {registrantLine}
+                      </p>
+                    ) : null}
+
+                    {/* شخص دیگر → فیلدهای مشخصات فرد ثبت‌نام‌شونده */}
+                    {registrantType === "other" ? (
+                      <div className="space-y-3.5 rounded-xl border border-teal-500/25 bg-teal-500/[0.04] p-3.5 dark:border-teal-400/20 dark:bg-teal-400/[0.04]">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          {/* نام */}
+                          <div className="space-y-2">
+                            <Label htmlFor="att-first-name" className="text-xs font-bold text-foreground/85">
+                              نام
+                            </Label>
+                            <div className="relative">
+                              <User className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                              <Input
+                                id="att-first-name"
+                                value={attFirstName}
+                                onChange={(e) => setAttFirstName(e.target.value)}
+                                placeholder="مثلاً: علی"
+                                className="h-11 rounded-xl border-foreground/[0.09] bg-foreground/[0.02] pr-10 text-right placeholder:text-muted-foreground/50 focus-visible:ring-teal-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:focus-visible:ring-teal-400/40"
+                              />
+                            </div>
+                          </div>
+
+                          {/* نام خانوادگی */}
+                          <div className="space-y-2">
+                            <Label htmlFor="att-last-name" className="text-xs font-bold text-foreground/85">
+                              نام خانوادگی
+                            </Label>
+                            <div className="relative">
+                              <User className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                              <Input
+                                id="att-last-name"
+                                value={attLastName}
+                                onChange={(e) => setAttLastName(e.target.value)}
+                                placeholder="مثلاً: محمدی"
+                                className="h-11 rounded-xl border-foreground/[0.09] bg-foreground/[0.02] pr-10 text-right placeholder:text-muted-foreground/50 focus-visible:ring-teal-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:focus-visible:ring-teal-400/40"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* آقا / خانم */}
+                        <div className="space-y-2">
+                          <Label className="text-xs font-bold text-foreground/85">آقا / خانم</Label>
+                          <div
+                            className="grid grid-cols-2 gap-2.5"
+                            role="radiogroup"
+                            aria-label="جنسیت فرد ثبت‌نام‌شونده"
+                          >
+                            {(
+                              [
+                                { value: "male", label: "آقا" },
+                                { value: "female", label: "خانم" },
+                              ] as const
+                            ).map((opt) => {
+                              const active = attGender === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  onClick={() => setAttGender(opt.value)}
+                                  className={cn(
+                                    "flex h-11 select-none items-center justify-center gap-2 rounded-xl border text-sm font-black transition-all duration-200",
+                                    active
+                                      ? "border-teal-500/60 bg-teal-500/10 text-teal-700 shadow-sm shadow-teal-500/10 dark:border-teal-400/60 dark:bg-teal-400/10 dark:text-teal-300"
+                                      : "border-foreground/[0.12] bg-foreground/[0.02] text-muted-foreground hover:border-teal-500/35 hover:text-foreground dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-teal-400/35"
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      "flex size-4.5 items-center justify-center rounded-full border-2",
+                                      active
+                                        ? "border-teal-500 dark:border-teal-400"
+                                        : "border-foreground/30 dark:border-white/30"
+                                    )}
+                                  >
+                                    {active ? (
+                                      <Check className="size-2.5 text-teal-700 dark:text-teal-300" strokeWidth={3.5} />
+                                    ) : null}
+                                  </span>
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          {/* تاریخ تولد — تقویم جلالی؛ سن دقیق از همین محاسبه می‌شود */}
+                          <div className="space-y-2">
+                            <Label htmlFor="att-birth-date" className="text-xs font-bold text-foreground/85">
+                              تاریخ تولد
+                              <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
+                                (تقویم جلالی)
+                              </span>
+                            </Label>
+                            <JalaliBirthField
+                              id="att-birth-date"
+                              value={attBirthDate}
+                              onChange={setAttBirthDate}
+                              ariaLabel="تاریخ تولد فرد ثبت‌نام‌شونده را از تقویم انتخاب کنید"
+                            />
+                          </div>
+
+                          {/* نسبت با شما */}
+                          <div className="space-y-2">
+                            <Label htmlFor="att-relation" className="text-xs font-bold text-foreground/85">
+                              نسبت با شما
+                            </Label>
+                            <div className="relative">
+                              <UserRound className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                              <Input
+                                id="att-relation"
+                                value={attRelation}
+                                onChange={(e) => setAttRelation(e.target.value)}
+                                placeholder="مثلاً: فرزندم"
+                                className="h-11 rounded-xl border-foreground/[0.09] bg-foreground/[0.02] pr-10 text-right placeholder:text-muted-foreground/50 focus-visible:ring-teal-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:focus-visible:ring-teal-400/40"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* تایید نام‌نویسی فرد دیگر (پس از تکمیل مشخصات) */}
+                        {registrantLine ? (
+                          <p
+                            className="flex select-none items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] px-3.5 py-3 text-[0.75rem] font-black leading-6 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/[0.07] dark:text-emerald-300"
+                            role="status"
+                          >
+                            <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+                            {registrantLine}
+                          </p>
+                        ) : (
+                          <p className="select-none text-[0.65rem] font-semibold leading-5 text-muted-foreground">
+                            پس از تکمیل مشخصات، تایید نام‌نویسی نمایش داده می‌شود.
+                          </p>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {/* — سوال ۲: در کلاس از لپتاپ خودتان استفاده می‌کنید؟ — */}
+                  <div
+                    className={cn(
+                      "space-y-3 rounded-2xl border p-4 transition-colors duration-300",
+                      systemsFull
+                        ? "border-amber-500/40 bg-amber-500/[0.06] dark:border-amber-400/30 dark:bg-amber-400/[0.06]"
+                        : "border-foreground/[0.08] bg-foreground/[0.02] dark:border-white/[0.08] dark:bg-white/[0.02]"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
+                        <Laptop className="size-4 text-teal-600 dark:text-teal-300" />
+                        در کلاس از لپتاپ خودتان استفاده می‌کنید؟
+                      </Label>
+                      {systemsFull ? (
+                        <span className="select-none shrink-0 rounded-full bg-amber-500/15 px-2.5 py-1 text-[0.6rem] font-black text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                          فقط با لپ‌تاپ
+                        </span>
+                      ) : (
+                        <span className="select-none shrink-0 rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+                          تک‌انتخابی · الزامی
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                      role="radiogroup"
+                      aria-label="در کلاس از لپتاپ خودتان استفاده می‌کنید؟"
+                    >
+                      {(
+                        [
+                          {
+                            value: "yes" as const,
+                            title: "بله",
+                            desc: "با لپ‌تاپ شخصی خودم می‌آیم",
+                          },
+                          {
+                            value: "no" as const,
+                            title: "خیر، لپتاپ ندارم",
+                            desc: "به سیستم آموزشگاه نیاز دارم",
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = laptopAnswer === opt.value;
+                        const blocked = systemsFull && opt.value === "no";
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() =>
+                              setLaptopAnswer((prev) =>
+                                prev === opt.value ? prev : opt.value
+                              )
+                            }
+                            className={cn(
+                              "flex min-h-14 select-none items-center gap-3 rounded-xl border p-3.5 text-right transition-all duration-300",
+                              blocked && !active
+                                ? "border-foreground/[0.08] bg-foreground/[0.02] opacity-55 dark:border-white/[0.08] dark:bg-white/[0.02]"
+                                : active
+                                  ? "border-teal-500/50 bg-teal-500/[0.07] shadow-sm shadow-teal-500/10 dark:border-teal-400/50 dark:bg-teal-400/[0.06]"
+                                  : "border-foreground/[0.12] bg-foreground/[0.03] hover:border-teal-500/35 dark:border-white/[0.12] dark:bg-white/[0.03] dark:hover:border-teal-400/35"
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300",
+                                active
+                                  ? "border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 shadow-sm shadow-teal-500/30 dark:border-teal-400"
+                                  : "border-foreground/30 dark:border-white/30"
+                              )}
+                            >
+                              {active ? (
+                                <Check
+                                  className="size-3 text-teal-950"
+                                  strokeWidth={3.5}
+                                />
+                              ) : null}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm font-black text-foreground">
+                                {opt.title}
+                              </span>
+                              <span className="mt-0.5 block text-[0.65rem] font-semibold leading-5 text-muted-foreground">
+                                {blocked
+                                  ? "ظرفیت سیستم‌های موجود آموزشگاه تکمیل شده است"
+                                  : opt.desc}
+                              </span>
+                            </span>
+                            <Laptop
+                              className={cn(
+                                "size-5 shrink-0",
+                                active
+                                  ? "text-teal-600 dark:text-teal-300"
+                                  : "text-muted-foreground/60"
+                              )}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {laptopAnswer === "yes" ? (
+                      <p
+                        className="flex select-none items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/[0.05] dark:text-emerald-300"
+                        role="status"
+                      >
+                        <CheckCircle2 className="size-3.5 shrink-0" />
+                        از لپ‌تاپ شخصی خودتان در کلاس استفاده می‌کنید.
+                      </p>
+                    ) : laptopAnswer === "no" ? (
+                      <p className="flex select-none items-center gap-2 text-[0.65rem] font-semibold leading-5 text-muted-foreground">
+                        <CheckCircle2 className="size-3.5 shrink-0 text-muted-foreground/70" />
+                        سیستم آموزشگاه برای شما در نظر گرفته می‌شود.
+                      </p>
+                    ) : null}
+
+                    {/* — کادر قرمز «تکمیل ظرفیت سیستم‌های موجود» —
+                        ظرفیت سیستم‌های موجودِ آموزشگاه (فیلد «تعداد سیستم‌های
+                        موجود» دوره در پنل مدیریت) با انتخاب‌های «خیر – لپتاپ
+                        ندارم» پر شده است؛ تا وقتی پاسخ «بله» (لپ‌تاپ شخصی)
+                        انتخاب نشود، ادامه به مرحله‌ی بعد قفل می‌ماند — */}
+                    {systemsFull && laptopAnswer !== "yes" ? (
+                      <div
+                        className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-[0.7rem] font-black leading-6 text-red-700 dark:border-red-400/35 dark:bg-red-400/10 dark:text-red-300"
+                        role="alert"
+                      >
+                        <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                        <p>
+                          ظرفیت سیستم های موجود در آموزشگاه تکمیل شده. درصورتی که لپ‌تاپ داشته باشید، می توانید ثبتنام کنید.
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {/* — محدودیت سنی دوره روی نام‌نویس‌شونده — اعمال نهایی با سرور — */}
+                  {selectedHasAgeLimit && registrantType ? (
+                    ageBlocked ? (
+                      <div
+                        className="flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-3 text-[0.7rem] font-bold leading-5 text-red-700 dark:border-red-400/25 dark:bg-red-400/10 dark:text-red-300"
+                        role="alert"
+                      >
+                        <XCircle className="size-4 shrink-0" />
+                        <p>
+                          {registrantType === "other"
+                            ? "این دوره مناسب سن فرد ثبت‌نام‌شونده نیست"
+                            : "این دوره مناسب سن شما نیست"}{" "}
+                          (محدوده‌ی سنی دوره: {selectedAgeRange})؛{" "}
+                          {direct ? (
+                            <Link href="/register" className="underline underline-offset-4">
+                              دوره‌ی دیگری انتخاب کنید
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setStage(3)}
+                              className="underline underline-offset-4"
+                            >
+                              دوره‌ی دیگری انتخاب کنید
+                            </button>
+                          )}
+                          .
+                        </p>
+                      </div>
+                    ) : ageUnknown ? (
+                      <div
+                        className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[0.7rem] font-bold leading-5 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300"
+                        role="alert"
+                      >
+                        <TriangleAlert className="size-4 shrink-0" />
+                        <p>
+                          این دوره ویژه‌ی {selectedAgeRange} است؛{" "}
+                          {registrantType === "other"
+                            ? "تاریخ تولد فرد ثبت‌نام‌شونده را از تقویم انتخاب کنید تا سن او بررسی شود."
+                            : "تاریخ تولد شما ثبت نشده است؛ با گزینه‌ی «خودم» ابتدا آن را از طریق جعبه‌ی تکمیل اطلاعات وارد کنید."}
+                        </p>
+                      </div>
+                    ) : (
+                      <p
+                        className="flex select-none items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/[0.05] dark:text-emerald-300"
+                        role="status"
+                      >
+                        <CheckCircle2 className="size-3.5 shrink-0" />
+                        محدوده‌ی سنی دوره ({selectedAgeRange}) با سن نام‌نویس‌شونده ({faDigits(registrantAge ?? 0)} سال) هم‌خوانی دارد.
+                      </p>
+                    )
+                  ) : null}
+
+                  {/* — ادامه به مرحله‌ی تایید قوانین — */}
+                  <Button
+                    key="stage-4-continue"
+                    type="button"
+                    onClick={(e) => handleGoToTerms(e)}
+                    disabled={
+                      (direct && (courseFull || groupFull || groupMissing)) ||
+                      !registrantType ||
+                      (registrantType === "other" && !attendeeValid) ||
+                      ageBlocked ||
+                      (selectedHasAgeLimit && registrantType === "self" && !user?.birthDate) ||
+                      !laptopAnswer ||
+                      (systemsFull && laptopAnswer !== "yes")
+                    }
+                    className="h-13 w-full rounded-2xl bg-gradient-to-l from-teal-400 to-emerald-500 py-3.5 text-base font-black text-teal-950 shadow-xl shadow-teal-500/30 transition-all hover:scale-[1.01] hover:shadow-teal-400/40 disabled:opacity-60"
+                  >
+                    {direct && (courseFull || groupFull) ? (
+                      <>
+                        <XCircle className="size-5" />
+                        {groupFull ? "ظرفیت این گروه تکمیل شده است" : "ظرفیت این دوره تکمیل شده است"}
+                      </>
+                    ) : direct && groupMissing ? (
+                      <>
+                        <CalendarClock className="size-5" />
+                        ابتدا گروه زمانی را انتخاب کنید
+                      </>
+                    ) : !registrantType ? (
+                      <>
+                        <UserRoundPlus className="size-5" />
+                        ابتدا مشخص کنید چه کسی ثبت نام می‌شود
+                      </>
+                    ) : registrantType === "other" && !attendeeValid ? (
+                      <>
+                        <UserRoundPlus className="size-5" />
+                        مشخصات فرد ثبت‌نام‌شونده را کامل کنید
+                      </>
+                    ) : ageBlocked ? (
+                      <>
+                        <XCircle className="size-5" />
+                        {registrantType === "other"
+                          ? "این دوره مناسب سن فرد ثبت‌نام‌شونده نیست"
+                          : "این دوره مناسب سن شما نیست"}
+                      </>
+                    ) : selectedHasAgeLimit && registrantType === "self" && !user?.birthDate ? (
+                      <>
+                        <TriangleAlert className="size-5" />
+                        ابتدا تاریخ تولد خود را تکمیل کنید
+                      </>
+                    ) : !laptopAnswer ? (
+                      <>
+                        <Laptop className="size-5" />
+                        به سوال لپ‌تاپ پاسخ دهید
+                      </>
+                    ) : systemsFull && laptopAnswer !== "yes" ? (
+                      <>
+                        <TriangleAlert className="size-5" />
+                        برای ادامه باید لپ‌تاپ داشته باشید
+                      </>
+                    ) : (
+                      <>
+                        ادامه به مرحله‌ی تایید قوانین
+                        <ChevronLeft className="size-5" />
+                      </>
+                    )}
+                  </Button>
+
+                  {/* بازگشت — فرم کلاسیک: به انتخاب دوره؛ حالت مستقیم: به صفحه‌ی دوره */}
+                  {direct ? (
+                    <Link
+                      href={selected ? `/course/${selected.id}` : "/register"}
+                      className="flex w-full select-none items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+                    >
+                      <ArrowRight className="size-3.5" />
+                      بازگشت به صفحه‌ی دوره
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setStage(3)}
+                      className="flex w-full select-none items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+                    >
+                      <ArrowRight className="size-3.5" />
+                      بازگشت به مرحله‌ی انتخاب دوره
+                    </button>
+                  )}
+                </>
+              ) : stage === 5 ? (
+                /* ————————————————— مرحله‌ی ۵: تایید قوانین ————————————————— */
                 <>
                   {/* خلاصه‌ی انتخاب تا این مرحله */}
                   {selected ? (
@@ -1722,14 +2838,24 @@ export function EnrollForm({
                           <GraduationCap className="size-4 text-teal-600 dark:text-teal-300" />
                           انتخاب شما
                         </Label>
-                        <button
-                          type="button"
-                          onClick={() => setStage(3)}
-                          className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
-                        >
-                          <ArrowRight className="size-3.5" />
-                          ویرایش انتخاب دوره
-                        </button>
+                        {direct ? (
+                          <Link
+                            href="/register"
+                            className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
+                          >
+                            <ArrowRight className="size-3.5" />
+                            تغییر دوره
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setStage(3)}
+                            className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
+                          >
+                            <ArrowRight className="size-3.5" />
+                            ویرایش انتخاب دوره
+                          </button>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-black text-foreground">
@@ -1770,94 +2896,23 @@ export function EnrollForm({
                             : ""}
                         </p>
                       ) : null}
+                      {registrantName ? (
+                        <p className="flex select-none flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-teal-500/25 bg-teal-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-teal-700 dark:border-teal-400/20 dark:bg-teal-400/[0.05] dark:text-teal-300">
+                          <UserRoundCheck className="size-3.5 shrink-0" />
+                          نام‌نویس‌شونده: {registrantName}
+                          <span className="font-semibold text-muted-foreground">
+                            · لپ‌تاپ شخصی: {bringsLaptop ? "دارد" : "ندارد"}
+                          </span>
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
 
-                  {/* — قوانین و مقررات — */}
-                  <div className="space-y-3 rounded-2xl border border-foreground/[0.09] bg-foreground/[0.02] p-4 dark:border-white/[0.09] dark:bg-white/[0.02]">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
-                        <ScrollText className="size-4 text-violet-600 dark:text-violet-300" />
-                        <EditableText k="enrollTerms.title">
-                          قوانین و مقررات ثبت‌نام دوره‌ها
-                        </EditableText>
-                      </Label>
-                      <span className="select-none shrink-0 rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                        الزامی
-                      </span>
-                    </div>
-
-                    {/* متن قوانین — قابل ویرایش با مداد مدیر؛ هر خط یک ماده */}
-                    <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-foreground/[0.07] bg-background/60 p-3.5 text-[0.7rem] font-semibold text-foreground/85 dark:border-white/[0.07] dark:bg-white/[0.03] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-foreground/15 [&::-webkit-scrollbar-thumb]:dark:bg-white/15 [&::-webkit-scrollbar]:w-1.5">
-                      <EditableText
-                        k="enrollTerms.body"
-                        renderText={renderTermsBody}
-                      >
-                        {DEFAULT_ENROLL_TERMS.map((item, i) => (
-                          <span key={i} className="block leading-6">
-                            {item}
-                          </span>
-                        ))}
-                      </EditableText>
-                    </div>
-
-                    {/* پذیرش قوانین — سبک تأیید امنیتی */}
-                    <div
-                      className={cn(
-                        "flex items-center justify-between gap-3 rounded-xl border p-4 transition-all duration-300",
-                        termsAccepted
-                          ? "border-teal-500/45 bg-teal-500/[0.07] shadow-sm shadow-teal-500/10 dark:border-teal-400/45 dark:bg-teal-400/[0.06]"
-                          : "border-foreground/[0.12] bg-foreground/[0.03] dark:border-white/[0.12] dark:bg-white/[0.03]"
-                      )}
-                    >
-                      <label
-                        htmlFor="terms-accepted"
-                        className="flex cursor-pointer select-none items-center gap-3"
-                      >
-                        <span
-                          className={cn(
-                            "flex size-6 shrink-0 items-center justify-center rounded-[7px] border-2 transition-all duration-300 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50",
-                            termsAccepted
-                              ? "scale-105 border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 shadow-sm shadow-teal-500/30 dark:border-teal-400"
-                              : "border-foreground/30 bg-card hover:border-teal-500/50 dark:border-white/30 dark:bg-white/[0.04]"
-                          )}
-                        >
-                          {termsAccepted ? (
-                            <Check
-                              className="size-4 text-teal-950"
-                              strokeWidth={3.2}
-                            />
-                          ) : null}
-                        </span>
-                        <input
-                          id="terms-accepted"
-                          type="checkbox"
-                          checked={termsAccepted}
-                          onChange={(e) => setTermsAccepted(e.target.checked)}
-                          className="sr-only"
-                          aria-required="true"
-                        />
-                        <span className="text-sm font-bold text-foreground/90">
-                          {termsAccepted
-                            ? "قوانین پذیرفته شد — متوجه هستم"
-                            : "قوانین بالا را مطالعه کردم و می‌پذیرم"}
-                        </span>
-                      </label>
-
-                      <ShieldCheck
-                        className={cn(
-                          "size-5 shrink-0 transition-colors duration-300",
-                          termsAccepted
-                            ? "text-teal-600 dark:text-teal-300"
-                            : "text-muted-foreground"
-                        )}
-                      />
-                    </div>
-                  </div>
+                  {termsBox}
 
                   {/* — ادامه به مرحله‌ی پرداخت — */}
                   <Button
-                    key="stage-4-continue"
+                    key="stage-5-continue"
                     type="button"
                     onClick={(e) => handleGoToPayment(e)}
                     disabled={!termsAccepted}
@@ -1876,18 +2931,18 @@ export function EnrollForm({
                     )}
                   </Button>
 
-                  {/* بازگشت به مرحله‌ی ۳ */}
+                  {/* بازگشت به مرحله‌ی تایید ثبت‌نام */}
                   <button
                     type="button"
-                    onClick={() => setStage(3)}
+                    onClick={() => setStage(4)}
                     className="flex w-full select-none items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
                   >
                     <ArrowRight className="size-3.5" />
-                    بازگشت به مرحله‌ی انتخاب دوره
+                    بازگشت به مرحله‌ی تایید ثبت‌نام
                   </button>
                 </>
               ) : (
-                /* ————————————————— مرحله‌ی ۵: پرداخت ————————————————— */
+                /* ————————————————— مرحله‌ی ۶: پرداخت ————————————————— */
                 <>
                   {done ? (
                     /* — ثبت موفق — */
@@ -1924,14 +2979,25 @@ export function EnrollForm({
                               <GraduationCap className="size-4 text-teal-600 dark:text-teal-300" />
                               دوره‌ی انتخاب‌شده
                             </Label>
-                            <button
-                              type="button"
-                              onClick={() => setStage(3)}
-                              className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
-                            >
-                              <ArrowRight className="size-3.5" />
-                              ویرایش انتخاب دوره
-                            </button>
+                            {direct ? (
+                              /* حالت صفحه‌ی پرداخت دوره‌ی انتخاب‌شده: تغییر دوره از فهرست دوره‌ها */
+                              <Link
+                                href="/register"
+                                className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
+                              >
+                                <ArrowRight className="size-3.5" />
+                                تغییر دوره
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setStage(3)}
+                                className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
+                              >
+                                <ArrowRight className="size-3.5" />
+                                ویرایش انتخاب دوره
+                              </button>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
@@ -1985,18 +3051,29 @@ export function EnrollForm({
                             </p>
                           ) : null}
 
-                          {/* تیک پذیرش قوانین در این مرحله */}
-                          <p className="flex select-none items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/[0.05] dark:text-emerald-300">
-                            <CheckCircle2 className="size-3.5 shrink-0" />
-                            قوانین و مقررات ثبت‌نام پذیرفته شد
-                            <button
-                              type="button"
-                              onClick={() => setStage(4)}
-                              className="ml-auto rounded-lg px-2 py-1 text-[0.65rem] font-bold text-emerald-700 underline-offset-4 transition-colors hover:bg-emerald-500/10 hover:underline dark:text-emerald-300 dark:hover:bg-emerald-400/10"
-                            >
-                              مشاهده / تغییر
-                            </button>
-                          </p>
+                          {/* تیک پذیرش قوانین در این مرحله (قوانین در مرحله‌ی پنجم پذیرفته شده است) */}
+                          {termsAccepted ? (
+                            <p className="flex select-none items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/[0.05] dark:text-emerald-300">
+                              <CheckCircle2 className="size-3.5 shrink-0" />
+                              قوانین و مقررات ثبت‌نام پذیرفته شد
+                              <button
+                                type="button"
+                                onClick={() => setStage(5)}
+                                className="ml-auto rounded-lg px-2 py-1 text-[0.65rem] font-bold text-emerald-700 underline-offset-4 transition-colors hover:bg-emerald-500/10 hover:underline dark:text-emerald-300 dark:hover:bg-emerald-400/10"
+                              >
+                                مشاهده / تغییر
+                              </button>
+                            </p>
+                          ) : null}
+                          {registrantName ? (
+                            <p className="flex select-none flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-teal-500/25 bg-teal-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-teal-700 dark:border-teal-400/20 dark:bg-teal-400/[0.05] dark:text-teal-300">
+                              <UserRoundCheck className="size-3.5 shrink-0" />
+                              نام‌نویس‌شونده: {registrantName}
+                              <span className="font-semibold text-muted-foreground">
+                                · لپ‌تاپ شخصی: {bringsLaptop ? "دارد" : "ندارد"}
+                              </span>
+                            </p>
+                          ) : null}
                         </div>
                       ) : null}
 
@@ -2258,9 +3335,17 @@ export function EnrollForm({
 
                       {/* — ثبت نهایی — */}
                       <Button
-                        key="stage-5-submit"
+                        key="stage-6-submit"
                         type="submit"
-                        disabled={loading || courseFull || groupFull || groupMissing || !course}
+                        disabled={
+                          loading ||
+                          courseFull ||
+                          groupFull ||
+                          groupMissing ||
+                          !course ||
+                          genderMismatch ||
+                          !termsAccepted
+                        }
                         className="h-13 w-full rounded-2xl bg-gradient-to-l from-teal-400 to-emerald-500 py-3.5 text-base font-black text-teal-950 shadow-xl shadow-teal-500/30 transition-all hover:scale-[1.01] hover:shadow-teal-400/40 disabled:opacity-60"
                       >
                         {loading ? (
@@ -2272,6 +3357,16 @@ export function EnrollForm({
                           <>
                             <XCircle className="size-5" />
                             {groupFull ? "ظرفیت این گروه تکمیل شده است" : "ظرفیت این دوره تکمیل شده است"}
+                          </>
+                        ) : genderMismatch ? (
+                          <>
+                            <UsersRound className="size-5" />
+                            این دوره برای جنسیت شما مجاز نیست
+                          </>
+                        ) : !termsAccepted ? (
+                          <>
+                            <ScrollText className="size-5" />
+                            ابتدا قوانین را مطالعه و بپذیرید
                           </>
                         ) : groupMissing || !course ? (
                           <>
@@ -2290,15 +3385,15 @@ export function EnrollForm({
                         )}
                       </Button>
 
-                      {/* بازگشت به مرحله‌ی ۳ */}
+                      {/* بازگشت — به مرحله‌ی تایید قوانین */}
                       <button
                         type="button"
-                        onClick={() => setStage(3)}
+                        onClick={() => setStage(5)}
                         disabled={loading}
                         className="flex w-full select-none items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline disabled:opacity-50"
                       >
                         <ArrowRight className="size-3.5" />
-                        بازگشت به مرحله‌ی انتخاب دوره
+                        بازگشت به مرحله‌ی تایید قوانین
                       </button>
                     </>
                   )}
@@ -2314,7 +3409,7 @@ export function EnrollForm({
 
 /* ————————————————— اجزای کمکی ————————————————— */
 
-/** گام‌نمای مراحل پنج‌مرحله‌ای */
+/** گام‌نمای مراحل شش‌مرحله‌ای */
 function StageStep({
   index,
   label,

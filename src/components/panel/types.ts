@@ -56,6 +56,13 @@ export interface PanelEnrollment {
   /** شناسه‌ی دوره‌ی متناظر (با تطبیق عنوان) — null یعنی دوره حذف/یافت نشد */
   courseId: string | null;
   status: string; // new | contacted | enrolled | archived
+  /** چه کسی در دوره ثبت‌نام شده؟ — self = خودِ کاربر | other = شخص دیگر (مثلاً فرزند) */
+  registrantType: string;
+  /** نام فرد حاضر در کلاس (y) — فقط وقتی registrantType=other */
+  attendeeFirstName: string | null;
+  attendeeLastName: string | null;
+  /** نسبت فرد ثبت‌نام‌شونده با ثبت‌نام‌کننده (مثلاً: فرزندم) */
+  attendeeRelation: string | null;
   /** عضویت در «لیست فراگیران» دوره — true یعنی پرداخت انجام شده (نقدی/اقساطی) یا مدیر افزوده است؛ فقط فراگیران دوره را در پنل می‌بینند */
   learnerList: boolean;
   groupTitle: string | null;
@@ -109,6 +116,8 @@ export interface PanelCertificate {
   code: string;
   /** عنوان دوره (تصویر لحظه‌ای) */
   courseTitle: string;
+  /** نام فرد حاضر در کلاس (y) — فقط وقتی گواهینامه برای «شخص دیگر» صادر شده (ثبت‌نام توسط این کاربر) */
+  attendeeName: string | null;
   /** معدل ثبت‌شده هنگام صدور (۰ تا ۱۰۰) */
   grade: number | null;
   /** توضیح/عنوان اختیاری روی گواهینامه */

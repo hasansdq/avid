@@ -425,6 +425,63 @@ export interface BackupPayload {
 }
 
 /**
+ * هرس ردیف‌های یتیم از خروجی بکاپ — ردیف فرزندی که به والدی اشاره می‌کند
+ * که «در همان بکاپ» نیست، در زمان بازیابی به‌هرحان قابل درج نیست (قید
+ * کلید خارجی) و کل بکاپ را غیرقابل بازیابی می‌کند. چنین ردیف‌هایی در
+ * دیتابیس زنده فقط از شکست تاریخی قیدها (بازسازی جدول‌ها در تحول
+ * اسکیما) باقی می‌مانده‌اند و از دید سایت هم مرده‌اند (والدشان نیست).
+ *
+ * قاعده: فقط یال‌هایی هرس می‌شوند که والد «در همین بکاپ» است — والدِ
+ * بیرون از بخش (مثل کلاسِ آزمون در بکاپ «دوره‌ها») به دیتابیس مقصد در
+ * زمان بازیابی ارجاع می‌شود و این‌جا نباید قضاوت شود.
+ */
+function pruneOrphanRows(tables: BackupPayload["tables"]): void {
+  const included = new Set(
+    Object.keys(tables) as BackupTableKey[]
+  );
+  // چند گذر تا نقطه‌ی تثبیت — حذف یک والد (مثلاً کلاسِ بدون استاد) ممکن
+  // است فرزندانش (آزمون‌های همان کلاس) را هم یتیم کند؛ ترتیب یال‌ها در
+  // RELATIONS تضمین‌شده توپولوژیکی نیست، پس تا وقتی ردیفی حذف می‌شود
+  // گذر تکرار می‌شود.
+  let droppedTotal = 0;
+  let pass = 0;
+  let changed = true;
+  while (changed) {
+    pass += 1;
+    changed = false;
+    for (const edge of RELATIONS) {
+      if (!included.has(edge.child) || !included.has(edge.parent)) continue;
+      const rows = tables[edge.child];
+      if (!rows || rows.length === 0) continue;
+      const parentPk = primaryKeyOf(edge.parent);
+      const parentIds = new Set(
+        (tables[edge.parent] ?? []).map((row) => String(row[parentPk] ?? ""))
+      );
+      const kept = rows.filter((row) => {
+        const value = row[edge.field];
+        if (value === null || value === undefined || value === "") return true;
+        return parentIds.has(String(value));
+      });
+      if (kept.length !== rows.length) {
+        const dropped = rows.length - kept.length;
+        droppedTotal += dropped;
+        console.warn(
+          `[backup] ${dropped} ردیف یتیم از جدول «${edge.child}» (فیلد ${edge.field} بدون والد) در خروجی بکاپ هرس شد`
+        );
+        tables[edge.child] = kept;
+        changed = true;
+      }
+    }
+    if (pass > 16) break; // گارد امنیتی — گراف کم‌عمق است و هرگز نباید رد شود
+  }
+  if (droppedTotal > 0) {
+    console.warn(
+      `[backup] در مجموع ${droppedTotal} ردیف ارجاع‌شکسته از خروجی بکاپ حذف شد (در ${pass} گذر)`
+    );
+  }
+}
+
+/**
  * خواندن جدول‌های بکاپ — بدون بخش (یا "full") کل سایت؛
  * با بخش مشخص، فقط جدول‌های همان بخش (حتی اگر خالی باشند، تا بازیابی
  * بخش، آن بخش را «کامل» جایگزین کند).
@@ -446,6 +503,8 @@ export async function buildBackupPayload(
     ).findMany();
     tables[key] = rows;
   }
+  // بکاپِ سالم = بکاپِ قابل بازیابی — ردیف‌های ارجاع‌شکسته حذف می‌شوند
+  pruneOrphanRows(tables);
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -557,6 +616,8 @@ export interface ImportSummary {
   labels: Partial<Record<BackupTableKey, string>>;
   /** بخشی که عملاً بازیابی شد (بخش انتخابی یا نشانگر خود فایل) */
   section?: BackupSectionKey;
+  /** ردیف‌های ناقص فایل که بازیابی نشدند — ارجاعشان به والدِ ناموجود بود */
+  skipped?: Partial<Record<BackupTableKey, number>>;
 }
 
 /** یک مورد «از دست رفتن داده‌ی فعلی» در صورت بازیابی بکاپ قدیمی */
@@ -803,21 +864,30 @@ async function materializeDataLosses(
 /* ------------------------------------------------------------------ */
 
 /**
- * پیش از هر تغییری: فیلدهای کلید خارجیِ «جدول‌های در حال بازیابی» باید به
- * والد‌های موجود اشاره کنند — والد در فایل (اگر خودش هم بازیابی می‌شود)،
- * وگرنه والد در سایتِ فعلی؛ اگر والد با همین بازیابی آبشاری حذف می‌شود،
- * هیچ مقداری مرجعِ معتبر نیست. خنثی‌بودن (null) فقط در فیلدهای nullable
- * مجاز است.
+ * پیش از هر تغییری، سیاست کلیدهای خارجیِ «جدول‌های در حال بازیابی» اعمال
+ * می‌شود — سه حالت برحسب منبع والدِ مورد اشاره:
+ *
+ *  • والد در فایل (file): ردیفی که به والدی خارج از فایل اشاره می‌کند «یتیمِ
+ *    درون‌فایلی» است — درج‌شدنی نیست و کل بازیابی را می‌بندد. چنین ردیف‌هایی
+ *    حذف و شمارشان در گزارش بازیابی می‌آید (بقیه‌ی داده سالم برمی‌گردد).
+ *  • والد با همین بازیابی آبشاری حذف می‌شود (wiped): مثل بالا — هیچ
+ *    مقدار مرجعِ معتبری وجود ندارد؛ ردیف‌ها حذف و گزارش می‌شوند.
+ *  • والد بازیابی نمی‌شود و در سایت فعلی است (db): رکوردهای فایل باید به
+ *    والدِ موجودِ سایت اشاره کنند؛ بی‌مرجع‌ها خطای قطعی با راهنمای
+ *    «ابتدا بکاپ والد را بازیابی کنید» هستند (حفظ رفتار پیشین برای
+ *    بازیابی‌های بخشی).
+ *
+ * حذف یتیم‌ها با چند گذر تا نقطه‌ی تثبیت انجام می‌شود — حذف یک والد در
+ * گذار قبل ممکن است فرزند جدول دیگری را هم یتیم کند.
  */
-async function checkForeignKeys(
+async function enforceForeignKeys(
   payload: BackupPayload,
   restoreSet: Set<BackupTableKey>,
   cascadeDeleted: Set<BackupTableKey>
-): Promise<void> {
+): Promise<Partial<Record<BackupTableKey, number>>> {
   const entries = RELATIONS.filter((e) => restoreSet.has(e.child));
-  if (entries.length === 0) return;
+  if (entries.length === 0) return {};
 
-  const issues: BackupForeignKeyIssue[] = [];
   const dbIdsCache = new Map<BackupTableKey, Set<string>>();
 
   const parentIdsOf = async (
@@ -845,10 +915,52 @@ async function checkForeignKeys(
     return { ids, source: "db" };
   };
 
+  /** آیا مقدار فیلد «بی‌ارتباط مجاز» است؟ (null روی ستون nullable) */
+  const isNeutral = (
+    value: unknown,
+    nullable: boolean
+  ): boolean =>
+    (value === null || value === undefined) && nullable;
+
+  const skipped: Partial<Record<BackupTableKey, number>> = {};
+
+  // ————— گذرهای تثبیت: حذف یتیم‌های file/wiped —————
+  let pass = 0;
+  let changed = true;
+  while (changed) {
+    pass += 1;
+    changed = false;
+    for (const edge of entries) {
+      const rows = payload.tables[edge.child];
+      if (!rows || rows.length === 0) continue;
+      const { ids, source } = await parentIdsOf(edge.parent);
+      if (source === "db") continue; // بررسی سخت — پس از تثبیت
+      const kept = rows.filter((row) => {
+        const value = row[edge.field];
+        if (isNeutral(value, edge.nullable)) return true;
+        if (value === null || value === undefined) return false; // ستون اجباری با مقدار خالی
+        return typeof value === "string" && value !== "" && ids.has(value);
+      });
+      if (kept.length !== rows.length) {
+        const dropped = rows.length - kept.length;
+        skipped[edge.child] = (skipped[edge.child] ?? 0) + dropped;
+        console.warn(
+          `[backup] ${dropped} ردیف از «${edge.child}» (ارجاع ${edge.field} به ${edge.parent}ِ ناموجود) از بازیابی حذف شد`
+        );
+        payload.tables[edge.child] = kept;
+        changed = true;
+      }
+    }
+    if (pass > 16) break; // گارد — عمق گراف بسیار کمتر از این است
+  }
+
+  // ————— بررسی سختِ والد‌های بیرون از فایل (db) —————
+  const hardIssues: BackupForeignKeyIssue[] = [];
   for (const edge of entries) {
-    const rows = payload.tables[edge.child] ?? [];
-    if (rows.length === 0) continue;
+    const rows = payload.tables[edge.child];
+    if (!rows || rows.length === 0) continue;
     const { ids, source } = await parentIdsOf(edge.parent);
+    if (source !== "db") continue;
     let missing = 0;
     for (const row of rows) {
       const value = row[edge.field];
@@ -862,7 +974,7 @@ async function checkForeignKeys(
       }
     }
     if (missing > 0) {
-      issues.push({
+      hardIssues.push({
         table: edge.child,
         field: edge.field,
         referenced: edge.parent,
@@ -872,10 +984,11 @@ async function checkForeignKeys(
       });
     }
   }
-
-  if (issues.length > 0) {
-    throw new BackupForeignKeyError(issues);
+  if (hardIssues.length > 0) {
+    throw new BackupForeignKeyError(hardIssues);
   }
+
+  return skipped;
 }
 
 /* ------------------------------------------------------------------ */
@@ -994,7 +1107,7 @@ export async function importBackup(
   //    می‌شوند؛ ارجاع به والدِ بیرون از فایلِ ناموجود، خطای قطعی است
   //    (بدون امکان دور زدن — ۴۰۰)
   const risks = computeCascadeRisks(restoreSet);
-  await checkForeignKeys(effective, restoreSet, risks.deleted);
+  const skipped = await enforceForeignKeys(effective, restoreSet, risks.deleted);
 
   // ۲) بستار آبشاری — بدون force، داده‌ی فعلیِ در معرض خطر → ۴۰۹
   const losses = await materializeDataLosses(risks);
@@ -1030,5 +1143,5 @@ export async function importBackup(
     { timeout: 300_000, maxWait: 20_000 }
   );
 
-  return { restored, labels, section: sectionEcho };
+  return { restored, labels, section: sectionEcho, skipped };
 }

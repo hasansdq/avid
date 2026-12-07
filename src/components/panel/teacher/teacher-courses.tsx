@@ -57,6 +57,7 @@ import {
   type CourseType,
 } from "@/lib/course-theme";
 import { faDigits, faDate } from "@/lib/fa";
+import { ageRangeLabel } from "@/lib/age";
 import { toEnDigits } from "@/lib/national-id";
 import { cn } from "@/lib/utils";
 
@@ -80,8 +81,18 @@ export interface TeacherCourseRow {
   category: string;
   type: string;
   level: string;
-  /** گروه سنی مخاطبان دوره (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی = بدون نمایش در فرم سایت */
+  /** گروه سنی مخاطبان دوره (متن نمایشی ساخته‌شده از بازه‌ی سنی)؛ خالی = بدون نمایش در فرم سایت */
   ageGroup?: string;
+  /** حداقل سن مجاز ثبت‌نام (سال) — null = بدون محدودیت */
+  ageMin?: number | null;
+  /** حداکثر سن مجاز ثبت‌نام (سال) — null = بدون محدودیت */
+  ageMax?: number | null;
+  /** جنسیت مخاطبان دوره — mixed | female | male */
+  gender?: string;
+  /** تاریخ شروع دوره — متن آزاد (بدون تقویم) */
+  startDate?: string;
+  /** پیش‌نیازهای دوره — JSON آرایه‌ی رشته‌ها */
+  prerequisites?: string;
   instructor: string;
   hours: number;
   sessions: number;
@@ -111,7 +122,23 @@ export interface TeacherEnrolleeRow {
   groupTitle: string | null;
   paymentStatus: string;
   createdAt: string;
+  /** «شخص دیگر» = ثبت‌نام برای فرد دیگری (مثلاً فرزند) */
+  registrantType?: string;
+  /** نام فرد حاضر در کلاس (y) — فقط وقتی «شخص دیگر» است */
+  attendeeFirstName?: string | null;
+  attendeeLastName?: string | null;
+  /** نسبت فرد ثبت‌نام‌شونده با ثبت‌نام‌کننده (مثلاً: فرزندم) */
+  attendeeRelation?: string | null;
   user: { nationalId: string | null } | null;
+}
+
+/** نام نمایشی ثبت‌نام — برای «شخص دیگر»، نام همان فرد (y) است */
+function enrolleeDisplayName(e: TeacherEnrolleeRow): string {
+  if (e.registrantType === "other") {
+    const attendee = `${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim();
+    if (attendee) return attendee;
+  }
+  return `${e.firstName} ${e.lastName}`.trim();
 }
 
 /* ————————————————— ثابت‌ها و ابزارهای محلی ————————————————— */
@@ -145,6 +172,35 @@ const DEFAULT_CAPACITY: Record<CourseType, string> = {
 
 /** عنوان گروه بعدی بر اساس شمارش موجود */
 const faGroupTitle = (n: number) => `گروه ${faDigits(n)}`;
+
+/** گزینه‌های جنسیت مخاطبان دوره */
+const COURSE_GENDERS: { value: "mixed" | "female" | "male"; label: string }[] = [
+  { value: "mixed", label: "مختلط (همه)" },
+  { value: "female", label: "خانم‌ها" },
+  { value: "male", label: "آقایان" },
+];
+
+/** مقدار جنسیت دوره از دیتابیس — ناشناخته = مختلط */
+function courseGenderValue(v: string | null | undefined): "mixed" | "female" | "male" {
+  return v === "female" || v === "male" ? v : "mixed";
+}
+
+/** پیش‌نیازهای دوره از ستون JSON دیتابیس — به آرایه‌ی رشته‌ها */
+function parsePrereqColumn(raw: string | null | undefined): string[] {
+  if (!raw || typeof raw !== "string" || raw.trim() === "") return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is string => typeof item === "string" && item.trim() !== ""
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** حداکثر تعداد پیش‌نیازهای هر دوره (هماهنگ با parseCourse سرور) */
+const PREREQ_MAX = 10;
 
 /** پیش‌فرض تعداد اقساط دوره (طرح سه‌قسطی سایت) */
 const DEFAULT_INSTALLMENT_COUNT = 3;
@@ -206,8 +262,18 @@ interface CourseFormDraft {
   category: string;
   type: CourseType;
   level: string;
-  /** گروه سنی مخاطبان دوره (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی = بدون نمایش در فرم سایت */
-  ageGroup: string;
+  /**
+   * گروه سنی مخاطبان دوره — دو فیلد عددی «از سن» و «تا سن» (سال).
+   * سنِ نام‌نویس‌شونده باید داخل همین بازه باشد؛ خالی/صفر = بدون محدودیت.
+   */
+  ageMin: string;
+  ageMax: string;
+  /** جنسیت مخاطبان دوره — mixed | female | male */
+  gender: "mixed" | "female" | "male";
+  /** تاریخ شروع دوره — متن آزاد (بدون تقویم)؛ مثلاً «هفته اول تیر ماه» */
+  startDate: string;
+  /** پیش‌نیازهای دوره — فهرست قابل گسترش از متن‌های کوتاه */
+  prerequisites: string[];
   instructor: string;
   hours: string;
   sessions: string;
@@ -312,7 +378,11 @@ export function TeacherCoursesSection() {
       category: "",
       type: "online",
       level: COURSE_LEVELS[0],
-      ageGroup: "",
+      ageMin: "",
+      ageMax: "",
+      gender: "mixed",
+      startDate: "",
+      prerequisites: [],
       instructor: "",
       hours: "0",
       sessions: "0",
@@ -341,7 +411,11 @@ export function TeacherCoursesSection() {
       category: course.category,
       type: isCourseType(course.type) ? course.type : "online",
       level: course.level,
-      ageGroup: course.ageGroup ?? "",
+      ageMin: course.ageMin != null ? String(course.ageMin) : "",
+      ageMax: course.ageMax != null ? String(course.ageMax) : "",
+      gender: courseGenderValue(course.gender),
+      startDate: course.startDate ?? "",
+      prerequisites: parsePrereqColumn(course.prerequisites),
       instructor: course.instructor,
       hours: String(course.hours),
       sessions: String(course.sessions),
@@ -525,6 +599,19 @@ export function TeacherCoursesSection() {
       toast.error("مقادیر عددی نمی‌توانند منفی باشند.");
       return;
     }
+
+    // — بازه‌ی سنی مجاز ثبت‌نام — ۰ تا ۱۲۰ سال؛ «از» نمی‌تواند از «تا» بیشتر باشد —
+    const ageMin = toInt(form.ageMin);
+    const ageMax = toInt(form.ageMax);
+    if (ageMin < 0 || ageMin > 120 || ageMax < 0 || ageMax > 120) {
+      toast.error("سنین دوره باید بین ۰ تا ۱۲۰ سال باشند.");
+      return;
+    }
+    if (ageMin > 0 && ageMax > 0 && ageMin > ageMax) {
+      toast.error("حداقل سن دوره نمی‌تواند از حداکثر سن بیشتر باشد.");
+      return;
+    }
+
     // صفر = بدون گزینه اقساطی؛ مقدار مثبت نمی‌تواند کمتر از نقدی باشد
     if (numbers.installmentTuition > 0 && numbers.installmentTuition < numbers.cashTuition) {
       toast.error(
@@ -561,7 +648,15 @@ export function TeacherCoursesSection() {
       category: form.category.trim() || "عمومی",
       type: form.type,
       level: form.level,
-      ageGroup: form.ageGroup.trim(),
+      // بازه‌ی سنی مجاز ثبت‌نام — صفر/خالی = بدون محدودیت از آن سمت
+      ageMin,
+      ageMax,
+      gender: form.gender,
+      startDate: form.startDate.trim(),
+      prerequisites: form.prerequisites
+        .map((p) => p.trim())
+        .filter((p, i, arr) => p !== "" && arr.indexOf(p) === i)
+        .slice(0, PREREQ_MAX),
       instructor: form.instructor.trim(),
       ...numbers,
       schedule: form.schedule.trim(),
@@ -799,18 +894,163 @@ export function TeacherCoursesSection() {
                 />
               </Field>
               <Field
-                label="گروه سنی (اختیاری)"
-                htmlFor="tc-ageGroup"
-                hint="مخاطبان هدف دوره — با فونت درشت در مرحله‌ی انتخاب دوره‌ی فرم پیش‌ثبت‌نام نمایش داده می‌شود"
+                label="گروه سنی (سال)"
+                htmlFor="tc-age-min"
+                hint="محدوده‌ی سنی مجاز ثبت‌نام — سنِ نام‌نویس‌شونده باید داخل این بازه باشد؛ مثلاً از ۱۳ تا ۱۸ سال. خالی = بدون محدودیت سنی"
+              >
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="tc-age-min"
+                    type="number"
+                    min={0}
+                    max={120}
+                    inputMode="numeric"
+                    value={form.ageMin}
+                    onChange={(e) =>
+                      set(
+                        "ageMin",
+                        e.target.value.replace(/[^\d]/g, "").slice(0, 3)
+                      )
+                    }
+                    placeholder="از (مثلاً ۱۳)"
+                    className="h-10 text-center tabular-nums"
+                  />
+                  <span className="shrink-0 select-none text-xs font-black text-muted-foreground">
+                    تا
+                  </span>
+                  <Input
+                    id="tc-age-max"
+                    type="number"
+                    min={0}
+                    max={120}
+                    inputMode="numeric"
+                    value={form.ageMax}
+                    onChange={(e) =>
+                      set(
+                        "ageMax",
+                        e.target.value.replace(/[^\d]/g, "").slice(0, 3)
+                      )
+                    }
+                    placeholder="تا (مثلاً ۱۸)"
+                    className="h-10 text-center tabular-nums"
+                  />
+                  <span className="shrink-0 select-none text-xs font-black text-muted-foreground">
+                    سال
+                  </span>
+                </div>
+                {form.ageMin || form.ageMax ? (
+                  <p className="mt-1.5 text-[0.65rem] font-bold leading-5 text-teal-700 dark:text-teal-300">
+                    نمایش در سایت:{" "}
+                    {ageRangeLabel(
+                      toInt(form.ageMin) || null,
+                      toInt(form.ageMax) || null
+                    ) || "—"}
+                  </p>
+                ) : null}
+              </Field>
+              <Field
+                label="جنسیت مخاطبان دوره"
+                htmlFor="tc-gender"
+                hint="کاربر فقط در دوره‌ی هم‌جنس خودش و مختلط می‌تواند ثبت‌نام کند"
+              >
+                <Select
+                  value={form.gender}
+                  onValueChange={(v) =>
+                    set("gender", v as CourseFormDraft["gender"])
+                  }
+                >
+                  <SelectTrigger id="tc-gender" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {COURSE_GENDERS.map((g) => (
+                      <SelectItem key={g.value} value={g.value}>
+                        {g.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field
+                label="تاریخ شروع دوره (اختیاری)"
+                htmlFor="tc-startDate"
+                hint="متن آزاد — بدون تقویم؛ در کارت دوره و فرم انتخاب دوره نمایش داده می‌شود"
               >
                 <Input
-                  id="tc-ageGroup"
-                  value={form.ageGroup}
-                  onChange={(e) => set("ageGroup", e.target.value)}
-                  placeholder="مثلاً: ۱۳ تا ۱۸ سال"
-                  maxLength={60}
+                  id="tc-startDate"
+                  value={form.startDate}
+                  onChange={(e) => set("startDate", e.target.value)}
+                  placeholder="مثلاً: هفته اول تیر ماه"
+                  maxLength={80}
                 />
               </Field>
+
+              {/* پیش‌نیازهای دوره — فهرست قابل گسترش (حداکثر ۱۰ مورد) */}
+              <div className="space-y-3 rounded-xl border border-teal-500/25 bg-teal-500/[0.04] p-4 sm:col-span-2 dark:border-teal-400/20 dark:bg-teal-400/[0.04]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-black text-foreground">
+                    پیش‌نیازهای دوره (اختیاری)
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={form.prerequisites.length >= PREREQ_MAX}
+                    onClick={() =>
+                      set("prerequisites", [...form.prerequisites, ""])
+                    }
+                    className="h-8 rounded-lg border-teal-500/30 px-2.5 text-[0.65rem] font-black text-teal-700 hover:bg-teal-500/10 disabled:opacity-50 dark:border-teal-400/30 dark:text-teal-300 dark:hover:bg-teal-400/10"
+                  >
+                    <Plus className="size-3.5" />
+                    افزودن پیش‌نیاز
+                  </Button>
+                </div>
+                {form.prerequisites.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-foreground/20 bg-foreground/[0.02] px-3.5 py-3 text-[0.65rem] font-semibold leading-5 text-muted-foreground dark:border-white/20 dark:bg-white/[0.02]">
+                    هنوز پیش‌نیازی تعریف نشده است؛ با دکمه‌ی «افزودن پیش‌نیاز»
+                    مورد اول را اضافه کنید (مثلاً «آشنایی مقدماتی با کامپیوتر»).
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {form.prerequisites.map((p, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <span className="flex size-7 shrink-0 select-none items-center justify-center rounded-lg bg-foreground/[0.05] text-[0.65rem] font-black text-muted-foreground dark:bg-white/[0.06]">
+                          {faDigits(i + 1)}
+                        </span>
+                        <Input
+                          value={p}
+                          onChange={(e) =>
+                            set(
+                              "prerequisites",
+                              form.prerequisites.map((item, idx) =>
+                                idx === i ? e.target.value : item
+                              )
+                            )
+                          }
+                          placeholder="مثلاً: آشنایی مقدماتی با کامپیوتر"
+                          maxLength={120}
+                          className="h-9"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          aria-label={`حذف پیش‌نیاز ${faDigits(i + 1)}`}
+                          onClick={() =>
+                            set(
+                              "prerequisites",
+                              form.prerequisites.filter((_, idx) => idx !== i)
+                            )
+                          }
+                          className="size-9 shrink-0 rounded-lg text-red-600 hover:bg-red-500/10 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-400/10"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <Field label="زمان‌بندی" htmlFor="tc-schedule">
                 <Input
                   id="tc-schedule"
@@ -1315,12 +1555,21 @@ export function TeacherCoursesSection() {
                     className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-emerald-600 text-sm font-black text-teal-950"
                     aria-hidden
                   >
-                    {e.firstName.charAt(0) || "؟"}
+                    {enrolleeDisplayName(e).charAt(0) || "؟"}
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-foreground">
-                      {e.firstName} {e.lastName}
+                      {enrolleeDisplayName(e)}
                     </p>
+                    {e.registrantType === "other" ? (
+                      <p
+                        className="truncate text-[0.6rem] font-bold leading-4 text-muted-foreground"
+                        title={`ثبت‌نام توسط: ${e.firstName} ${e.lastName}${e.attendeeRelation ? ` (${e.attendeeRelation})` : ""}`}
+                      >
+                        توسط: {e.firstName} {e.lastName}
+                        {e.attendeeRelation ? ` (${e.attendeeRelation})` : ""}
+                      </p>
+                    ) : null}
                     <p className="truncate text-xs text-muted-foreground">
                       <span dir="ltr" className="tabular-nums">
                         {faDigits(e.phone)}

@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { VideoSourcePlayer } from "@/components/site/video-source-player";
+import { useVideoViews } from "@/components/site/use-video-views";
 import { resolveVideoSource } from "@/lib/video";
 
 /** استایل اسکرول‌بار نازک برای صف پخش */
@@ -105,6 +106,9 @@ export function Videos({
   /** لیست‌های پخش — ساختار کامل در ماژول ویدئوها مدیریت می‌شود */
   playlists?: Playlist[];
 }) {
+  // شمارنده‌ی بازدید واقعی — هر پخش یک بار ثبت می‌شود و عدد همان لحظه جلو می‌رود
+  const { registerView, viewsOf } = useVideoViews();
+
   // ویدئوی فعال دیالوگ تکی
   const [active, setActive] = React.useState<Video | null>(null);
   // منبع پخش ویدئوی فعال — فایل محلی/لینک مستقیم/iframe و…
@@ -148,6 +152,8 @@ export function Videos({
   function openPlaylist(group: { playlist: Playlist; items: Video[] }) {
     setOpenGroup(group);
     setActiveVideoId(group.items[0]?.id ?? null);
+    // پخش اولین ویدئوی لیست آغاز می‌شود → یک بازدید واقعی
+    registerView(group.items[0]?.id);
   }
 
   /** پخش خودکار ویدئوی بعدی لیست پس از پایان ویدئوی جاری */
@@ -155,7 +161,10 @@ export function Videos({
     if (!openGroup) return;
     const next =
       activeItemIndex >= 0 ? openGroup.items[activeItemIndex + 1] : undefined;
-    if (next) setActiveVideoId(next.id);
+    if (next) {
+      setActiveVideoId(next.id);
+      registerView(next.id);
+    }
   }
 
   return (
@@ -282,7 +291,10 @@ export function Videos({
                 {standalone.map((video, i) => (
                   <Reveal key={video.id} delay={i * 0.12}>
                     <article
-                      onClick={() => setActive(video)}
+                      onClick={() => {
+                        setActive(video);
+                        registerView(video.id);
+                      }}
                       className="group glass cursor-pointer overflow-hidden rounded-3xl transition-all duration-300 hover:-translate-y-2 hover:border-foreground/20 hover:shadow-2xl hover:shadow-teal-500/10 dark:hover:border-white/20"
                     >
                       {/* thumbnail */}
@@ -300,7 +312,7 @@ export function Videos({
                         {/* badges */}
                         <span className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1 text-[0.65rem] font-bold text-white backdrop-blur-md">
                           <Eye className="size-3" />
-                          {faDigits(video.views.toLocaleString("en-US"))} بازدید
+                          {faDigits(viewsOf(video).toLocaleString("en-US"))} بازدید
                         </span>
                         {video.duration ? (
                           <span className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1 text-[0.65rem] font-bold text-white backdrop-blur-md">
@@ -429,7 +441,7 @@ export function Videos({
                     </span>
                     <span className="flex items-center gap-1 text-[0.6rem] font-bold text-muted-foreground">
                       <Eye className="size-3" />
-                      {faDigits(activeItem.views.toLocaleString("en-US"))} بازدید
+                      {faDigits(viewsOf(activeItem).toLocaleString("en-US"))} بازدید
                     </span>
                     <span className="flex items-center gap-1.5 text-[0.6rem] font-bold text-muted-foreground">
                       <ListVideo className="size-3" />
@@ -489,7 +501,10 @@ export function Videos({
                       <button
                         key={video.id}
                         type="button"
-                        onClick={() => setActiveVideoId(video.id)}
+                        onClick={() => {
+                          setActiveVideoId(video.id);
+                          registerView(video.id);
+                        }}
                         aria-current={isActive ? "true" : undefined}
                         className={cn(
                           "flex w-full items-center gap-2.5 border-b border-border/60 p-2.5 text-right transition-colors",

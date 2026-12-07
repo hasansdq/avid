@@ -39,24 +39,48 @@ export function JalaliCalendar({
   value,
   onChange,
   className,
+  min,
+  max,
+  view: viewProp,
+  onViewChange,
 }: {
   /** تاریخ انتخاب‌شده (میلادی در Date) */
   value: Date;
   /** انتخاب روز جدید — نیمه‌شب همان روز */
   onChange: (date: Date) => void;
   className?: string;
+  /** قدیمی‌ترین روز قابل انتخاب (مثلاً برای تاریخ تولد) — خالی = بدون محدودیت */
+  min?: Date;
+  /** جدیدترین روز قابل انتخاب (مثلاً «امروز» برای تاریخ تولد) — خالی = بدون محدودیت */
+  max?: Date;
+  /** ماهِ در حال نمایش (جلالی) — کنترل‌شده از بیرون؛ خالی = داخلی و هم‌گام با مقدار */
+  view?: JalaliDate;
+  /** تغییر نمای ماه (جلالی) — همراه view برای کنترل از بیرون */
+  onViewChange?: (view: JalaliDate) => void;
 }) {
   const selected = toJalali(value);
   const today = toJalali(new Date());
+  // محدوده‌ی مجاز به جلالی — مقایسه‌ی عددی سال/ماه/روز
+  const minJ = min ? toJalali(min) : null;
+  const maxJ = max ? toJalali(max) : null;
+  const jnum = (d: JalaliDate) => d.jy * 10000 + d.jm * 100 + d.jd;
 
-  // ماه در حال نمایش — با تغییر مقدار انتخابی هم‌گام می‌ماند
-  const [view, setView] = React.useState<JalaliDate>(() => ({ ...selected }));
+  // ماه در حال نمایش — داخلی (هم‌گام با مقدار انتخابی) یا کنترل‌شده از بیرون
+  const [internalView, setInternalView] = React.useState<JalaliDate>(() => ({
+    ...selected,
+  }));
+  const view = viewProp ?? internalView;
+  const setView = (next: JalaliDate) => {
+    if (onViewChange) onViewChange(next);
+    else setInternalView(next);
+  };
 
   React.useEffect(() => {
-    setView((prev) =>
+    if (viewProp) return; // نمای کنترل‌شده از بیرون — هم‌گام‌سازی داخلی غیرفعال است
+    setInternalView((prev) =>
       prev.jy === selected.jy && prev.jm === selected.jm ? prev : { ...selected }
     );
-  }, [selected.jy, selected.jm]);
+  }, [selected.jy, selected.jm, viewProp]);
 
   const daysInMonth = jalaliMonthLength(view.jy, view.jm);
   /** ستون روز هفته‌ی روز اول ماه (۰=شنبه) */
@@ -80,20 +104,28 @@ export function JalaliCalendar({
   }, [cells]);
 
   function goMonth(dir: 1 | -1) {
-    setView((prev) =>
+    setView(
       dir === 1
-        ? nextJalaliMonth(prev.jy, prev.jm)
-        : prevJalaliMonth(prev.jy, prev.jm)
+        ? nextJalaliMonth(view.jy, view.jm)
+        : prevJalaliMonth(view.jy, view.jm)
     );
   }
 
   function goYear(dir: 1 | -1) {
-    setView((prev) => ({ ...prev, jy: prev.jy + dir }));
+    setView({ ...view, jy: view.jy + dir });
   }
 
   /** روز جلالی را به Date میلادیِ نیمه‌شب تبدیل و اعلام می‌کند */
   function pick(jy: number, jm: number, jd: number) {
     onChange(toGregorian(jy, jm, jd));
+  }
+
+  /** آیا این روز جلالی داخل بازه‌ی مجاز است؟ */
+  function inRange(jy: number, jm: number, jd: number): boolean {
+    const n = jy * 10000 + jm * 100 + jd;
+    if (minJ && n < jnum(minJ)) return false;
+    if (maxJ && n > jnum(maxJ)) return false;
+    return true;
   }
 
   const isToday = (jd: number) =>
@@ -197,23 +229,28 @@ export function JalaliCalendar({
               const isSel = isSelected(jd);
               const isTod = isToday(jd);
               const isFriday = ci === 6;
+              const allowed = inRange(view.jy, view.jm, jd);
               return (
                 <button
                   key={`${ri}-${ci}`}
                   type="button"
                   role="gridcell"
                   aria-selected={isSel}
+                  aria-disabled={!allowed || undefined}
                   aria-label={`${faDigits(jd)} ${jalaliMonthName(view.jm)} ${faDigits(view.jy)}`}
-                  onClick={() => pick(view.jy, view.jm, jd)}
+                  onClick={() => allowed && pick(view.jy, view.jm, jd)}
+                  disabled={!allowed}
                   className={cn(
                     "size-9 rounded-lg text-xs font-bold tabular-nums transition-colors",
-                    isSel
-                      ? "bg-teal-600 text-white shadow-md shadow-teal-600/25 hover:bg-teal-700 dark:bg-teal-500 dark:text-teal-950 dark:hover:bg-teal-400"
-                      : isTod
-                        ? "border border-teal-500/50 text-teal-700 hover:bg-teal-500/10 dark:border-teal-400/50 dark:text-teal-300 dark:hover:bg-teal-400/10"
-                        : isFriday
-                          ? "text-rose-600/90 hover:bg-foreground/[0.06] dark:text-rose-300/80 dark:hover:bg-foreground/[0.06]"
-                          : "text-foreground/85 hover:bg-foreground/[0.06]"
+                    !allowed
+                      ? "cursor-not-allowed text-muted-foreground/25 dark:text-white/20"
+                      : isSel
+                        ? "bg-teal-600 text-white shadow-md shadow-teal-600/25 hover:bg-teal-700 dark:bg-teal-500 dark:text-teal-950 dark:hover:bg-teal-400"
+                        : isTod
+                          ? "border border-teal-500/50 text-teal-700 hover:bg-teal-500/10 dark:border-teal-400/50 dark:text-teal-300 dark:hover:bg-teal-400/10"
+                          : isFriday
+                            ? "text-rose-600/90 hover:bg-foreground/[0.06] dark:text-rose-300/80 dark:hover:bg-foreground/[0.06]"
+                            : "text-foreground/85 hover:bg-foreground/[0.06]"
                   )}
                 >
                   {faDigits(jd)}
