@@ -186,6 +186,7 @@ export type ModuleKey =
   | "fonts"
   | "headerFooter"
   | "registerPage"
+  | "mobileNav"
   | "gallery"
   | "backup"
   | "account";

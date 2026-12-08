@@ -58,6 +58,7 @@ interface StatsChartsData {
     revenue: number;
   }[];
   onlineNow: number;
+  onlineLoggedIn: number;
   onlineByHourToday: number[];
   onlineUsers: {
     userId: string;
@@ -246,7 +247,7 @@ export function StatsModule() {
     try {
       currentHour = Number(
         new Intl.DateTimeFormat("en-GB", {
-          timeZone: "Asia/Tehran",
+          timeZone: "Asia/Baku",
           hour: "2-digit",
           hour12: false,
         }).format(new Date())
@@ -300,7 +301,9 @@ export function StatsModule() {
           icon={Users}
           label="کاربران آنلاین (۵ دقیقه‌ی اخیر)"
           value={faDigits(data?.onlineNow ?? 0)}
-          hint="نوسازی خودکار هر ۶۰ ثانیه"
+          hint={`واردشده: ${faDigits(data?.onlineLoggedIn ?? 0)} · مهمان: ${faDigits(
+            Math.max((data?.onlineNow ?? 0) - (data?.onlineLoggedIn ?? 0), 0)
+          )}`}
           tone="teal"
         />
         <SummaryCard
@@ -388,6 +391,9 @@ export function StatsModule() {
                 <span className="font-black text-teal-700 dark:text-teal-300">
                   {faDigits(data?.onlineNow ?? 0)}
                 </span>
+                <span className="text-muted-foreground/70">
+                  {" "}(واردشده: {faDigits(data?.onlineLoggedIn ?? 0)})
+                </span>
               </span>
             </div>
 
@@ -459,16 +465,21 @@ export function StatsModule() {
             </ChartContainer>
           </section>
 
-          {/* فهرست کاربران آنلاین */}
+          {/* فهرست کاربران واردشده‌ی آنلاین */}
           <section className="glass space-y-3 rounded-2xl p-4 sm:p-6">
-            <h2 className="flex items-center gap-2 text-sm font-black text-foreground">
-              <Activity className="size-4 text-teal-600 dark:text-teal-300" />
-              فهرست کاربران آنلاین
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-black text-foreground">
+                <Activity className="size-4 text-teal-600 dark:text-teal-300" />
+                فهرست کاربران واردشده‌ی آنلاین
+              </h2>
+              <span className="rounded-lg bg-foreground/[0.04] px-2.5 py-1 text-[0.65rem] font-bold text-muted-foreground">
+                مهمان‌ها بی‌نام‌اند و فقط در شمار بالا حساب می‌شوند
+              </span>
+            </div>
             {(data?.onlineUsers ?? []).length === 0 ? (
               <p className="rounded-xl bg-foreground/[0.03] px-4 py-6 text-center text-sm text-muted-foreground dark:bg-white/[0.03]">
-                در ۵ دقیقه‌ی اخیر کاربر آنلاینی دیده نشده است. کاربرانِ واردشده
-                با باز کردن صفحات سایت، همین‌جا ظاهر می‌شوند.
+                در ۵ دقیقه‌ی اخیر کاربر واردشده‌ای آنلاین نبوده است؛
+                بازدیدکنندگان مهمان در شمار «آنلاین همین حالا» حساب می‌شوند.
               </p>
             ) : (
               <div className="max-h-72 overflow-y-auto rounded-xl border border-border/60">

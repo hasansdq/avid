@@ -8,9 +8,11 @@ import {
   CheckCircle2,
   ClipboardList,
   Inbox,
+  Laptop,
   Phone,
   TicketPercent,
   Trash2,
+  UserRoundCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -353,7 +355,41 @@ export function EnrollmentsModule() {
                   return (
                     <TableRow key={e.id}>
                       <TableCell className="max-w-40 font-bold">
-                        <span className="truncate">{e.name}</span>
+                        <span className="block truncate" title={e.name}>
+                          {e.name}
+                        </span>
+                        {/* — چه کسی در کلاس حاضر می‌شود؟ (مرحله‌ی تایید ثبت‌نام) — */}
+                        {e.registrantType === "other" ? (
+                          <span
+                            className="mt-1 flex items-start gap-1 text-[0.6rem] font-bold leading-4 text-violet-600 dark:text-violet-300"
+                            title="مشخصات فرد حاضر در کلاس (ثبت‌نام برای شخص دیگر)"
+                          >
+                            <UserRoundCheck className="mt-0.5 size-3 shrink-0" />
+                            <span className="min-w-0">
+                              حاضر در کلاس:{" "}
+                              {e.attendeeGender === "male"
+                                ? "آقا"
+                                : e.attendeeGender === "female"
+                                  ? "خانم"
+                                  : ""}{" "}
+                              {[e.attendeeFirstName, e.attendeeLastName]
+                                .filter(Boolean)
+                                .join(" ")}
+                              {e.attendeeRelation
+                                ? ` (${e.attendeeRelation})`
+                                : ""}
+                              {e.attendeeAge
+                                ? ` · ${faDigits(e.attendeeAge)} ساله`
+                                : ""}
+                            </span>
+                          </span>
+                        ) : null}
+                        {e.bringsLaptop ? (
+                          <Badge className="mt-1.5 rounded-full border-0 bg-emerald-500/15 px-2 py-0.5 text-[0.55rem] font-black text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300" title="از لپ‌تاپ شخصی خودش در کلاس استفاده می‌کند">
+                            <Laptop className="me-1 size-3" />
+                            لپ‌تاپ شخصی
+                          </Badge>
+                        ) : null}
                       </TableCell>
                       <TableCell dir="ltr" className="text-left">
                         <a

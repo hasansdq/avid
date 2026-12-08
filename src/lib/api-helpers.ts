@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ageRangeLabel } from "@/lib/age";
 import {
   isDiscountPaymentType,
   isDiscountValueType,
@@ -74,8 +75,18 @@ export interface CourseInput {
   category: string;
   type: string;
   level: string;
-  /** گروه سنی مخاطبان دوره (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی = بدون نمایش در فرم سایت */
+  /** گروه سنی مخاطبان دوره (متن نمایشی؛ مثلاً: ۱۳ تا ۱۸ سال) — از ageMin/ageMax ساخته می‌شود؛ خالی = بدون نمایش در فرم سایت */
   ageGroup: string;
+  /** حداقل سن مجاز ثبت‌نام (سال) — null = بدون محدودیت */
+  ageMin: number | null;
+  /** حداکثر سن مجاز ثبت‌نام (سال) — null = بدون محدودیت */
+  ageMax: number | null;
+  /** جنسیت مخاطبان دوره — mixed | female | male؛ مختلط = همه مجاز */
+  gender: string;
+  /** تاریخ شروع دوره — متن آزاد (بدون تقویم)؛ مثلاً «هفته اول تیر ماه»؛ خالی = بدون نمایش */
+  startDate: string;
+  /** پیش‌نیازهای دوره — JSON آرایه‌ی رشته‌ها؛ رشته‌ی خالی = بدون پیش‌نیاز */
+  prerequisites: string;
   hours: number;
   sessions: number;
   instructor: string;
@@ -176,6 +187,47 @@ function faGroupNo(i: number): string {
   return String(i + 1);
 }
 
+/** مقادیر مجاز جنسیت مخاطبان دوره — mixed یعنی مختلط (همه مجاز) */
+export const COURSE_GENDER_SET = new Set(["mixed", "female", "male"]);
+
+/** حداکثر تعداد پیش‌نیازهای هر دوره */
+export const COURSE_PREREQ_MAX = 10;
+
+/**
+ * اعتبارسنجی پیش‌نیازهای دوره — ورودی آرایه‌ی رشته‌ها یا رشته‌ی JSON؛
+ * خروجی: { ok: true, value } با رشته‌ی JSON (یا "" برای «بدون پیش‌نیاز»).
+ */
+function parsePrerequisites(
+  body: Record<string, unknown> | null
+): { ok: true; value: string } | { ok: false; error: string } {
+  const raw = body?.prerequisites;
+  let items: unknown[] | null = null;
+  if (Array.isArray(raw)) {
+    items = raw;
+  } else if (typeof raw === "string" && raw.trim() !== "") {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) items = parsed;
+    } catch {
+      return { ok: false, error: "ساختار پیش‌نیازهای دوره نامعتبر است." };
+    }
+  }
+  if (!items) return { ok: true, value: "" };
+  if (items.length > COURSE_PREREQ_MAX) {
+    return {
+      ok: false,
+      error: `حداکثر ${COURSE_PREREQ_MAX} پیش‌نیاز برای هر دوره می‌توان تعریف کرد.`,
+    };
+  }
+  const list: string[] = [];
+  for (const item of items) {
+    if (typeof item !== "string") continue;
+    const clean = item.trim().slice(0, 120);
+    if (clean && !list.includes(clean)) list.push(clean);
+  }
+  return { ok: true, value: list.length > 0 ? JSON.stringify(list) : "" };
+}
+
 export function parseCourse(body: Record<string, unknown> | null): CourseInput | string {
   if (!body) return "بدنه درخواست نامعتبر است.";
   const title = str(body.title);
@@ -206,6 +258,35 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
   const installments = parseInstallments(body, installmentTuition);
   if (typeof installments === "string") return installments;
 
+  // — جنسیت مخاطبان دوره — mixed (مختلط) | female (خانم‌ها) | male (آقایان) —
+  const gender = str(body.gender, "mixed");
+  if (!COURSE_GENDER_SET.has(gender)) {
+    return "جنسیت مخاطبان دوره باید یکی از مقادیر «مختلط»، «خانم‌ها» یا «آقایان» باشد.";
+  }
+
+  // — محدوده‌ی سنی مجاز ثبت‌نام (سال) — دو فیلد عددی «از سن» و «تا سن»؛
+  // خالی/صفر یعنی بدون محدودیت از آن سمت. سنِ نام‌نویس‌شونده (خودِ کاربر یا
+  // «شخص دیگر») باید داخل همین بازه باشد تا ثبت‌نام ممکن شود.
+  const rawAgeMin = int(body.ageMin, 0);
+  const rawAgeMax = int(body.ageMax, 0);
+  if (rawAgeMin < 0 || rawAgeMin > 120 || rawAgeMax < 0 || rawAgeMax > 120) {
+    return "سنین دوره باید بین ۰ تا ۱۲۰ سال باشند.";
+  }
+  if (rawAgeMin > 0 && rawAgeMax > 0 && rawAgeMin > rawAgeMax) {
+    return "حداقل سن دوره نمی‌تواند از حداکثر سن بیشتر باشد.";
+  }
+  const ageMin = rawAgeMin > 0 ? rawAgeMin : null;
+  const ageMax = rawAgeMax > 0 ? rawAgeMax : null;
+  // متن نمایشی گروه سنی از همین بازه ساخته می‌شود («۱۳ تا ۱۸ سال»)
+  const ageGroup = ageRangeLabel(ageMin, ageMax);
+
+  // — تاریخ شروع دوره — متن آزاد (بدون تقویم)؛ مثلاً «هفته اول تیر ماه» —
+  const startDate = str(body.startDate).slice(0, 80);
+
+  // — پیش‌نیازهای دوره — فهرست قابل گسترش از متن‌های کوتاه —
+  const prerequisites = parsePrerequisites(body);
+  if (!prerequisites.ok) return prerequisites.error;
+
   // ظرفیت دوره: برای دوره‌های گروه‌دارِ حضوری/ترکیبی = مجموع ظرفیت گروه‌ها
   const capacity =
     type !== "online" && groups.length > 0
@@ -228,8 +309,17 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
     category: str(body.category, "عمومی") || "عمومی",
     type,
     level: str(body.level, "مقدماتی") || "مقدماتی",
-    // گروه سنی — متن آزاد کوتاه (مثلاً: ۱۳ تا ۱۸ سال)؛ خالی یعنی بدون نمایش
-    ageGroup: str(body.ageGroup).slice(0, 60),
+    // گروه سنی — متن نمایشیِ ساخته‌شده از بازه‌ی سنی (۱۳ تا ۱۸ سال)؛ خالی یعنی بدون نمایش
+    ageGroup,
+    // بازه‌ی سنی مجاز ثبت‌نام — null یعنی بدون محدودیت از آن سمت
+    ageMin,
+    ageMax,
+    // جنسیت مخاطبان — mixed | female | male
+    gender,
+    // تاریخ شروع — متن آزاد؛ خالی یعنی بدون نمایش
+    startDate,
+    // پیش‌نیازها — JSON آرایه؛ "" یعنی بدون پیش‌نیاز
+    prerequisites: prerequisites.value,
     hours: int(body.hours, 0),
     sessions: int(body.sessions, 0),
     instructor: str(body.instructor),
@@ -434,7 +524,13 @@ export interface VideoInput {
   url: string;
   thumbnail: string;
   duration: string;
-  views: number;
+  /**
+   * شمارنده‌ی بازدید — فقط هنگام ارسال صریح مقدار می‌گیرد؛ در غیر این
+   * صورت undefined است تا در «ویرایش» شمارنده‌ی واقعی دست‌نخورده بماند
+   * و در «ایجاد» مقدار پیش‌فرض صفر اعمال شود. بازدیدها واقعی‌اند و
+   * از پنل مدیر قابل تنظیم نیستند.
+   */
+  views?: number;
   level: string;
   sortOrder: number;
   published: boolean;
@@ -454,13 +550,21 @@ export function parseVideo(body: Record<string, unknown> | null): VideoInput | s
     playlistId = rawPlaylist.trim().slice(0, 40);
   }
 
+  // بازدید فقط در صورت ارسال صریح مقدار می‌گیرد (عدد صحیح ≥ ۰)؛ وگرنه
+  // undefined → در ویرایش شمارنده‌ی واقعی بازنویسی نمی‌شود.
+  const rawViews = body.views;
+  const views =
+    typeof rawViews === "number" && Number.isFinite(rawViews) && rawViews >= 0
+      ? Math.min(Math.floor(rawViews), 100_000_000)
+      : undefined;
+
   return {
     title,
     description: str(body.description).slice(0, 600),
     url: str(body.url).slice(0, 500),
     thumbnail: str(body.thumbnail).slice(0, 500),
     duration: str(body.duration).slice(0, 20),
-    views: int(body.views, 0),
+    views,
     level: str(body.level, "مقدماتی") || "مقدماتی",
     sortOrder: int(body.sortOrder, 0),
     published: bool(body.published, true),

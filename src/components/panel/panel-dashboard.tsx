@@ -29,6 +29,7 @@ import {
   School,
   ShieldCheck,
   UserRound,
+  UsersRound,
   Wallet,
   X,
 } from "lucide-react";
@@ -1292,6 +1293,18 @@ function EnrollmentListRow({ enrollment: e }: { enrollment: PanelEnrollment }) {
           <h3 className="truncate text-sm font-black leading-6 text-foreground sm:text-base">
             {e.course}
           </h3>
+          {e.registrantType === "other" &&
+          `${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim() ? (
+            <span
+              title={`این دوره توسط شما برای ${`${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim()}${e.attendeeRelation ? ` (${e.attendeeRelation})` : ""} ثبت‌نام شده است`}
+            >
+              <Chip className="border-violet-500/30 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300">
+                <UsersRound className="size-3" aria-hidden />
+                ثبت‌نام برای:{" "}
+                {`${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim()}
+              </Chip>
+            </span>
+          ) : null}
           {e.courseFinished ? (
             <Chip className="border-transparent bg-foreground/[0.85] text-white dark:border-white/10 dark:bg-white/[0.9] dark:text-black">
               <Flag className="size-3" aria-hidden />
@@ -1391,9 +1404,28 @@ export function EnrollmentCard({
     <article className={CARD}>
       {/* عنوان دوره + وضعیت پایان دوره + وضعیت ثبت‌نام */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-3 dark:border-white/[0.07]">
-        <h3 className="text-base font-black leading-7 text-foreground sm:text-lg">
-          {e.course}
-        </h3>
+        <div className="min-w-0">
+          <h3 className="text-base font-black leading-7 text-foreground sm:text-lg">
+            {e.course}
+          </h3>
+          {e.registrantType === "other" &&
+          `${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim() ? (
+            <p
+              className="mt-1 text-[0.65rem] font-bold leading-5 text-violet-700 dark:text-violet-300"
+              title={`این دوره توسط شما برای ${`${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim()} ثبت‌نام شده است`}
+            >
+              <UsersRound className="me-1 inline size-3.5" aria-hidden />
+              ثبت‌نام برای:{" "}
+              {`${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim()}
+              {e.attendeeRelation ? (
+                <span className="font-semibold text-muted-foreground">
+                  {" "}
+                  ({e.attendeeRelation})
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {e.courseFinished ? (
             <Chip className="border-transparent bg-foreground/[0.85] text-white dark:border-white/10 dark:bg-white/[0.9] dark:text-black">

@@ -1,31 +1,43 @@
 "use client";
 
 import * as React from "react";
-import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
-  GraduationCap,
   ArrowRight,
+  Layers,
   Lock,
-  Sparkles,
-  Phone,
   Mail,
+  Phone,
+  Sparkles,
 } from "lucide-react";
 import type { SiteSettings } from "@prisma/client";
-import { EnrollForm, type PublicCourse } from "@/components/site/enroll-form";
-import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  COURSE_FILTERS,
+  CourseCard,
+  CourseListCard,
+  type CourseFilter,
+} from "@/components/site/course-card";
+import { MinimalHeader } from "@/components/site/minimal-header";
+import type { PublicCourse } from "@/components/site/enroll-form";
+import { Reveal } from "@/components/reveal";
 import { EditableText, renderGradientText } from "@/components/site/editable-texts";
 import { Button } from "@/components/ui/button";
 import { faDigits } from "@/lib/fa";
+import type { PublicAvailabilityMap } from "@/lib/availability";
+import { cn } from "@/lib/utils";
 
 /**
- * RegisterPage — برگه‌ی مستقل تمام‌صفحه‌ی «ثبت‌نام در دوره‌ها»
+ * RegisterPage — صفحه‌ی «ثبت‌نام در دوره‌ها» (/register)
  *
- * فقط فرم پیش‌ثبت‌نام را در مرکز صفحه نمایش می‌دهد؛
- * همراه با هدر مینیمال (لوگو + تم + بازگشت به سایت).
+ * دیگر فرم مرحله‌به‌مرحله نیست؛ فهرست دوره‌ها به‌صورت کارت نمایش داده می‌شود:
+ *  • دسکتاپ و تبلت: دقیقاً همان کارت‌های دوره‌ی صفحه‌ی اول (شبکه‌ی ۲ تا ۳ ستونه)
+ *  • موبایل: لیست تک‌ستونی از کارت‌های افقی (تصویر/آیکون راست، عنوان درشت و
+ *    ظرفیت/گروه سنی کوچک در سمت چپ)
+ * کلیک روی هر کارت → صفحه‌ی تکی همان دوره؛ دکمه‌ی «ثبت‌نام» کارت شبکه‌ای و
+ * دکمه‌ی ثبت‌نام صفحه‌ی تکی دوره → صفحه‌ی «ثبت‌نام و پرداخت» (/enroll).
  *
- * اگر مدیر صفحه را از پنل («صفحه ثبت نام در دوره‌ها») قفل کرده باشد،
- * به‌جای فرم، پیام قفل (مثلاً «فعلا دوره جدیدی برای ثبت نام وجود ندارد»)
- * در یک کارت برجسته نمایش داده می‌شود.
+ * آدرس قدیمی /register?course=عنوان (نشانک‌ها) به /enroll?course=عنوان هدایت می‌شود.
+ * اگر مدیر صفحه را قفل کرده باشد، به‌جای کارت‌ها پیام قفل نمایش داده می‌شود.
  */
 export function RegisterPage({
   courses,
@@ -34,13 +46,54 @@ export function RegisterPage({
   courses: PublicCourse[];
   settings: SiteSettings;
 }) {
-  const [logoFailed, setLogoFailed] = React.useState(false);
+  const router = useRouter();
+  const [filter, setFilter] = React.useState<CourseFilter>("all");
+  const [availability, setAvailability] =
+    React.useState<PublicAvailabilityMap | null>(null);
 
   // قفل مدیر — پیام قفل یا پیش‌فرض
   const locked = settings.registerLocked === true;
   const lockMessage =
     settings.registerLockMessage?.trim() ||
     "فعلا دوره جدیدی برای ثبت نام وجود ندارد";
+
+  // آدرس قدیمی ?course=عنوان → صفحه‌ی «ثبت‌نام و پرداخت» همان دوره
+  React.useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("course");
+    if (param) {
+      router.replace(`/enroll?course=${encodeURIComponent(param)}`);
+    }
+  }, [router]);
+
+  // وضعیت ظرفیت دوره‌ها — برای قفل‌کردن دوره‌های تکمیل‌شده روی کارت‌ها
+  React.useEffect(() => {
+    let cancelled = false;
+    fetch("/api/enroll/availability")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data)
+          setAvailability(data as PublicAvailabilityMap);
+      })
+      .catch(() => {
+        // اطلاعات نمایشی است؛ اعمال نهایی با سرور انجام می‌شود
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const counts = React.useMemo(
+    () => ({
+      all: courses.length,
+      online: courses.filter((c) => c.type === "online").length,
+      inperson: courses.filter((c) => c.type === "inperson").length,
+      hybrid: courses.filter((c) => c.type === "hybrid").length,
+    }),
+    [courses]
+  );
+
+  const filtered =
+    filter === "all" ? courses : courses.filter((c) => c.type === filter);
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-clip bg-background">
@@ -50,129 +103,146 @@ export function RegisterPage({
         <div className="absolute -bottom-40 left-1/4 size-[26rem] rounded-full bg-violet-500/[0.07] blur-[130px] dark:bg-violet-400/[0.05]" />
       </div>
 
-      {/* هدر مینیمال */}
-      <header className="px-4 pt-5">
-        <nav className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 rounded-2xl border border-foreground/[0.06] bg-foreground/[0.02] px-4 backdrop-blur-md md:px-6 dark:border-white/[0.06] dark:bg-white/[0.02]">
-          <a href="/" className="flex items-center gap-3" aria-label="بازگشت به صفحه اصلی">
-            {settings.logoUrl && !logoFailed ? (
-              <Image
-                src={settings.logoUrl}
-                alt={settings.siteName}
-                width={44}
-                height={44}
-                onError={() => setLogoFailed(true)}
-                className="size-11 rounded-2xl border border-foreground/10 bg-background object-cover shadow-lg"
-              />
-            ) : (
-              <span className="relative flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-lg shadow-teal-500/25">
-                <GraduationCap className="size-6 text-teal-950" strokeWidth={2.2} />
-                <span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-violet-400 shadow shadow-violet-500/40">
-                  <Sparkles className="size-2 text-violet-950" />
-                </span>
-              </span>
-            )}
-            <span className="leading-tight">
-              <span className="block text-lg font-black tracking-tight text-foreground">
-                {settings.siteName}
-              </span>
-              <span className="block text-[0.65rem] font-medium text-muted-foreground">
-                {settings.tagline}
-              </span>
-            </span>
-          </a>
+      <MinimalHeader settings={settings} />
 
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <Button
-              asChild
-              variant="outline"
-              className="hidden h-10 rounded-xl border-foreground/[0.12] bg-foreground/[0.04] px-4 text-sm font-bold text-foreground transition-colors hover:border-teal-500/40 hover:text-teal-700 sm:inline-flex dark:border-white/15 dark:bg-white/[0.04] dark:hover:border-teal-400/40 dark:hover:text-teal-200"
-            >
-              <a href="/">
-                <ArrowRight className="size-4" />
-                بازگشت به سایت
-              </a>
-            </Button>
-          </div>
-        </nav>
-      </header>
-
-      {/* فرم تمام‌صفحه — یا پیام قفل مدیر */}
-      <main className="flex flex-1 items-center justify-center px-4 pt-10 pb-36 md:py-14">
-        <div className="w-full max-w-xl">
+      <main className="flex-1 px-4 pb-36 pt-10 md:pb-24 md:pt-12">
+        <div className="mx-auto w-full max-w-6xl">
           {locked ? (
             /* ————————————————— حالت قفل ————————————————— */
-            <div
-              role="status"
-              className="gradient-border rounded-[1.75rem] bg-card/85 p-8 text-center shadow-2xl shadow-black/10 backdrop-blur-xl md:p-10 dark:bg-[#08110e]/80 dark:shadow-black/30"
-            >
-              <span className="mx-auto flex size-16 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/30">
-                <Lock className="size-8" strokeWidth={2.2} />
-              </span>
-              <p className="mt-6 text-2xl font-black leading-[1.5] tracking-tight text-foreground md:text-[1.7rem]">
-                {lockMessage}
-              </p>
-              <p className="mx-auto mt-4 max-w-md text-sm leading-7 text-muted-foreground">
-                برای اطلاع از شروع ثبت‌نام دوره‌های جدید، می‌توانید از طریق
-                شماره تماس یا ایمیل با ما در ارتباط باشید.
-              </p>
-              <Button
-                asChild
-                className="mt-7 h-12 rounded-2xl border-0 bg-gradient-to-l from-teal-400 to-emerald-600 px-6 text-sm font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:shadow-xl hover:shadow-teal-500/35 hover:brightness-110"
+            <div className="flex min-h-[50vh] items-center justify-center">
+              <div
+                role="status"
+                className="gradient-border w-full max-w-xl rounded-[1.75rem] bg-card/85 p-8 text-center shadow-2xl shadow-black/10 backdrop-blur-xl md:p-10 dark:bg-[#08110e]/80 dark:shadow-black/30"
               >
-                <a href="/">
-                  <ArrowRight className="size-4" />
-                  بازگشت به صفحه اصلی
-                </a>
-              </Button>
+                <span className="mx-auto flex size-16 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/30">
+                  <Lock className="size-8" strokeWidth={2.2} />
+                </span>
+                <p className="mt-6 text-2xl font-black leading-[1.5] tracking-tight text-foreground md:text-[1.7rem]">
+                  {lockMessage}
+                </p>
+                <p className="mx-auto mt-4 max-w-md text-sm leading-7 text-muted-foreground">
+                  برای اطلاع از شروع ثبت‌نام دوره‌های جدید، می‌توانید از طریق
+                  شماره تماس یا ایمیل با ما در ارتباط باشید.
+                </p>
+                <Button
+                  asChild
+                  className="mt-7 h-12 rounded-2xl border-0 bg-gradient-to-l from-teal-400 to-emerald-600 px-6 text-sm font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:shadow-xl hover:shadow-teal-500/35 hover:brightness-110"
+                >
+                  <a href="/">
+                    <ArrowRight className="size-4" />
+                    بازگشت به صفحه اصلی
+                  </a>
+                </Button>
+              </div>
             </div>
           ) : (
             <>
-              <div className="mb-8 text-center">
+              {/* تیتر صفحه */}
+              <div className="mb-8 text-center md:mb-10">
                 <span className="glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300">
-                  <GraduationCap className="size-3.5" />
+                  <Layers className="size-3.5" />
                   <EditableText k="registerPage.badge">
-                    پیش‌ثبت‌نام در دوره‌ها
+                    ثبت‌نام در دوره‌ها
                   </EditableText>
                 </span>
                 <h1 className="mt-4 text-3xl font-black leading-[1.3] tracking-tight text-foreground md:text-4xl">
                   <EditableText k="registerPage.title" renderText={renderGradientText}>
                     <>
-                      ثبت‌نام کنید و به آوید <span className="text-gradient">بپیوندید</span>
+                      دوره‌ی مورد نظر خود را <span className="text-gradient">انتخاب کنید</span>
                     </>
                   </EditableText>
                 </h1>
-                <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-muted-foreground">
+                <p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-muted-foreground md:text-base md:leading-8">
                   <EditableText k="registerPage.description">
-                    فرم زیر را پر کنید؛ پس از تایید شماره موبایل، دوره‌ی مورد نظر خود را
-                    انتخاب می‌کنید — انتخاب دوره برای تکمیل ثبت‌نام الزامی است. اگر فعلاً
-                    دوره‌ای نمی‌خواهید، از دکمه‌ی «ورود / ثبت‌نام» در هدر سایت حساب بسازید.
+                    روی هر دوره کلیک کنید تا توضیحات کامل، پیش‌نیازها، اطلاعات و
+                    دکمه‌ی ثبت‌نام همان دوره را ببینید؛ ثبت‌نام نهایی پس از تأیید
+                    شماره موبایل و پرداخت شهریه انجام می‌شود.
                   </EditableText>
                 </p>
               </div>
 
-              <EnrollForm courses={courses} preselectFromUrl />
+              {/* فیلتر نوع دوره */}
+              {courses.length > 0 ? (
+                <Reveal className="mb-8 flex flex-wrap items-center justify-center gap-2">
+                  {COURSE_FILTERS.map(({ key, label }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setFilter(key)}
+                      aria-pressed={filter === key}
+                      className={cn(
+                        "rounded-full px-5 py-2.5 text-xs font-bold transition-all duration-300",
+                        filter === key
+                          ? "bg-gradient-to-l from-teal-400 to-emerald-500 text-teal-950 shadow-lg shadow-teal-500/25"
+                          : "glass text-muted-foreground hover:text-teal-600 dark:hover:text-teal-300"
+                      )}
+                    >
+                      {label} ({faDigits(counts[key])})
+                    </button>
+                  ))}
+                </Reveal>
+              ) : null}
+
+              {filtered.length === 0 ? (
+                <div className="glass mx-auto flex max-w-xl flex-col items-center gap-4 rounded-3xl px-6 py-16 text-center">
+                  <span className="flex size-16 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-lg shadow-teal-500/25">
+                    <Sparkles className="size-8 text-teal-950" />
+                  </span>
+                  <p className="text-sm font-black text-foreground">
+                    در این دسته فعلا دوره‌ای وجود ندارد.
+                  </p>
+                  <p className="text-xs leading-6 text-muted-foreground">
+                    فیلتر را تغییر دهید یا بعداً دوباره بررسی کنید.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* دسکتاپ و تبلت — همان کارت‌های صفحه‌ی اول */}
+                  <div className="hidden grid-cols-2 gap-5 md:grid xl:grid-cols-3">
+                    {filtered.map((course, i) => (
+                      <Reveal key={course.id} delay={(i % 3) * 0.08} className="h-full">
+                        <CourseCard course={course} availability={availability ?? undefined} />
+                      </Reveal>
+                    ))}
+                  </div>
+
+                  {/* موبایل — لیست تک‌ستونی از کارت‌های افقی */}
+                  <div className="space-y-3 md:hidden">
+                    {filtered.map((course, i) => (
+                      <Reveal key={course.id} delay={(i % 4) * 0.06}>
+                        <CourseListCard course={course} availability={availability ?? undefined} />
+                      </Reveal>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {/* اطلاعات تماس */}
+              <div className="mt-10 flex flex-col items-center justify-center gap-2 border-t border-foreground/[0.07] pt-6 text-xs text-muted-foreground sm:flex-row sm:gap-6 dark:border-white/[0.07]">
+                {settings.contactPhone ? (
+                  <a
+                    href={`tel:${settings.contactPhone}`}
+                    className="flex items-center gap-1.5 transition-colors hover:text-teal-600 dark:hover:text-teal-300"
+                  >
+                    <Phone className="size-3.5" />
+                    {faDigits(settings.contactPhone)}
+                  </a>
+                ) : null}
+                {settings.contactPhone && settings.contactEmail ? (
+                  <span className="hidden h-3 w-px bg-foreground/10 sm:block dark:bg-white/10" />
+                ) : null}
+                {settings.contactEmail ? (
+                  <a
+                    href={`mailto:${settings.contactEmail}`}
+                    className="flex items-center gap-1.5 transition-colors hover:text-teal-600 dark:hover:text-teal-300"
+                  >
+                    <Mail className="size-3.5" />
+                    {settings.contactEmail}
+                  </a>
+                ) : null}
+              </div>
             </>
           )}
-
-          {/* اطلاعات تماس زیر فرم */}
-          <div className="mt-8 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground sm:flex-row sm:gap-6">
-            <a
-              href={`tel:${settings.contactPhone}`}
-              className="flex items-center gap-1.5 transition-colors hover:text-teal-600 dark:hover:text-teal-300"
-            >
-              <Phone className="size-3.5" />
-              {faDigits(settings.contactPhone)}
-            </a>
-            <span className="hidden h-3 w-px bg-foreground/10 sm:block dark:bg-white/10" />
-            <a
-              href={`mailto:${settings.contactEmail}`}
-              className="flex items-center gap-1.5 transition-colors hover:text-teal-600 dark:hover:text-teal-300"
-            >
-              <Mail className="size-3.5" />
-              {settings.contactEmail}
-            </a>
-          </div>
         </div>
       </main>
     </div>

@@ -10,6 +10,11 @@ import { signCertFileUrl } from "@/lib/cert-files";
  * تاریخ صدور، توضیح و فایل آپلودشده (PDF یا تصویر) است —
  * کاربر می‌تواند فایل را دانلود کند؛ گواهینامه‌های بدون فایل به‌صورت
  * برگه‌ی سیستمی قابل چاپ نمایش داده می‌شوند.
+ *
+ * attendeeName: اگر ثبت‌نامِ همین کاربر برای همان دوره برای «شخص دیگر»
+ * (y — مثلاً فرزند) انجام شده باشد، نام همان فرد همراه گواهینامه
+ * ارسال می‌شود تا کاربر (x) گواهینامه‌های خودش را از ثبت‌شده‌هایش
+ * تشخیص دهد (تطبیق با عنوان دوره — Enrollment فقط عنوان دوره را نگه می‌دارد).
  */
 export async function GET(req: NextRequest) {
   try {
@@ -35,14 +40,47 @@ export async function GET(req: NextRequest) {
       },
     });
 
+    // عنوان دوره → نام فرد حاضر در کلاس (y) — از ثبت‌نام‌های «شخص دیگر»
+    // همین کاربر؛ اولین ثبت‌نامِ فعال هر دوره ملاک است.
+    const otherEnrollments =
+      certificates.length > 0
+        ? await db.enrollment.findMany({
+            where: {
+              userId: session.id,
+              registrantType: "other",
+              status: { not: "archived" },
+            },
+            orderBy: { createdAt: "asc" },
+            select: {
+              course: true,
+              attendeeFirstName: true,
+              attendeeLastName: true,
+            },
+          })
+        : [];
+    const attendeeByTitle = new Map<string, string>();
+    for (const e of otherEnrollments) {
+      const attendee =
+        `${e.attendeeFirstName ?? ""} ${e.attendeeLastName ?? ""}`.trim();
+      if (attendee && !attendeeByTitle.has(e.course)) {
+        attendeeByTitle.set(e.course, attendee);
+      }
+    }
+
     // فایل گواهینامه خصوصی است — لینک «امضاشده» کوتاه‌عمر صادر می‌شود؛
     // مسیر دانلود (uploads/certificates) با مالکیت/امضا گره خورده است.
     return NextResponse.json(
       {
         certificates: certificates.map((c) => ({
-          ...c,
+          id: c.id,
+          code: c.code,
+          courseTitle: c.courseTitle,
+          grade: c.grade,
+          note: c.note,
           fileUrl: signCertFileUrl(c.fileUrl),
           issuedAt: c.issuedAt.toISOString(),
+          // نام فرد حاضر در کلاس (y) — فقط وقتی ثبت‌نام برای «شخص دیگر» بوده
+          attendeeName: attendeeByTitle.get(c.courseTitle) ?? null,
         })),
       },
       { headers: { "Cache-Control": "no-store" } }

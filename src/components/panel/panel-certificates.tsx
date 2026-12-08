@@ -11,6 +11,7 @@ import {
   Inbox,
   Loader2,
   ShieldCheck,
+  UsersRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { SiteSettings } from "@prisma/client";
@@ -239,6 +240,15 @@ function CertificateCard({
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-bold text-muted-foreground">
           <span>تاریخ صدور: {faDate(cert.issuedAt)}</span>
+          {cert.attendeeName ? (
+            <span
+              className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-[0.65rem] font-black text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300"
+              title="این گواهینامه برای فردی که شما او را ثبت‌نام کرده‌اید صادر شده است"
+            >
+              <UsersRound className="me-1 inline size-3" aria-hidden />
+              برای: {cert.attendeeName}
+            </span>
+          ) : null}
           {cert.grade !== null && cert.grade !== undefined ? (
             <span
               className={cn(

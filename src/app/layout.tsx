@@ -10,6 +10,10 @@ import { PwaBootstrap } from "@/components/pwa/pwa-bootstrap";
 import { InstallBanner } from "@/components/pwa/install-banner";
 import { db } from "@/lib/db";
 import { cssTextForKeys } from "@/lib/fonts";
+import {
+  defaultMobileNavItems,
+  getMobileNavItems,
+} from "@/lib/mobile-nav";
 import { faviconUrlForMetadata } from "@/lib/branding";
 
 // رنگ نوار مرورگر (themeColor) فقط از طریق ThemeColorMeta در ThemeProvider
@@ -131,6 +135,11 @@ export default async function RootLayout({
     db.siteSettings.findUnique({ where: { id: "main" } }).catch(() => null),
     db.installedFont.findMany().catch(() => []),
   ]);
+  // آیتم‌های منوی پایین موبایل — از ماژول «تنظیمات منوی موبایل»؛ در نصب تازه
+  // پیش‌فرض‌ها با شماره‌ی تماسِ تنظیمات سایت ساخته می‌شوند
+  const mobileNavItems = await getMobileNavItems(
+    settings?.contactPhone ?? ""
+  ).catch(() => defaultMobileNavItems(settings?.contactPhone ?? ""));
   const cssTexts = cssTextForKeys(fonts, [
     settings?.sloganFont,
     settings?.headerFont,
@@ -147,8 +156,9 @@ export default async function RootLayout({
         <FontStylesheets cssTexts={cssTexts} />
         <ThemeProvider>
           {children}
-          {/* منوی موبایلی زیبا و جذاب پایین صفحه — حساب کاربری / نمونه سوال / ویدئوها */}
-          <MobileBottomNav />
+          {/* منوی پایین موبایل به سبک Curved Bottom Navigation — متن، لینک، آیکون و
+              ترتیب دکمه‌ها از ماژول «تنظیمات منوی موبایل» مدیریت می‌شود */}
+          <MobileBottomNav items={mobileNavItems} />
           {/* وب‌اپلیکیشن نصب‌شدنی — رجیستری Service Worker + بنر درخواست نصب */}
           <PwaBootstrap />
           <InstallBanner />

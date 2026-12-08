@@ -206,6 +206,7 @@ function EditUserDialog({
     lastName: "",
     phone: "",
     nationalId: "",
+    gender: "",
     status: "active",
     note: "",
   });
@@ -218,6 +219,7 @@ function EditUserDialog({
         lastName: user.lastName,
         phone: user.phone,
         nationalId: user.nationalId ?? "",
+        gender: user.gender ?? "",
         status: user.status === "blocked" ? "blocked" : "active",
         note: user.note ?? "",
       });
@@ -262,6 +264,7 @@ function EditUserDialog({
           lastName,
           phone,
           nationalId,
+          gender: draft.gender,
           status: draft.status,
           note: draft.note.trim(),
         }),
@@ -348,6 +351,33 @@ function EditUserDialog({
             />
             <p className="text-[0.6rem] font-semibold leading-5 text-muted-foreground">
               با ثبت کد ملی، گواهی‌نامه‌های کاربر با استعلام کد ملی قابل بررسی است — خالی = حذف.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="edit-gender" className="text-xs font-black text-foreground/90">
+              جنسیت
+            </Label>
+            <Select
+              value={draft.gender === "" ? "__none" : draft.gender}
+              onValueChange={(v) => {
+                setDraft((d) => ({ ...d, gender: v === "__none" ? "" : v }));
+              }}
+              dir="rtl"
+            >
+              <SelectTrigger
+                id="edit-gender"
+                className="h-11 w-full rounded-xl bg-foreground/[0.03] text-sm dark:bg-white/[0.04]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="female">خانم</SelectItem>
+                <SelectItem value="male">آقا</SelectItem>
+                <SelectItem value="__none">نامشخص</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-[0.6rem] font-semibold leading-5 text-muted-foreground">
+              برای ثبت‌نام در دوره‌های ویژه‌ی خانم‌ها/آقایان لازم است.
             </p>
           </div>
           <div className="space-y-2">

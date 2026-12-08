@@ -72,6 +72,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       lastName?: string;
       phone?: string;
       nationalId?: string | null;
+      gender?: string | null;
       status?: string;
       note?: string | null;
       role?: string;
@@ -166,6 +167,18 @@ export async function PUT(req: NextRequest, { params }: Params) {
         return bad("یادداشت نمی‌تواند بیش از ۵۰۰ نویسه باشد.");
       }
       data.note = note === "" ? null : note;
+    }
+
+    // — جنسیت (خانم/آقا/نامشخص) — برای محدودیت دوره‌های تک‌جنس —
+    if ("gender" in body) {
+      const rawGender = body.gender;
+      if (rawGender === null || rawGender === undefined || rawGender === "") {
+        data.gender = null;
+      } else if (rawGender === "male" || rawGender === "female") {
+        data.gender = rawGender;
+      } else {
+        return bad("مقدار جنسیت نامعتبر است (خانم / آقا / نامشخص).");
+      }
     }
 
     if (Object.keys(data).length === 0) {

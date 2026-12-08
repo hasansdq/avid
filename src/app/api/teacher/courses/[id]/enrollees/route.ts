@@ -46,6 +46,12 @@ export async function GET(req: NextRequest, { params }: Params) {
         groupTitle: true,
         paymentStatus: true,
         createdAt: true,
+        // — ثبت‌نام برای «شخص دیگر» — نام فرد حاضر در کلاس (y) و نام
+        // ثبت‌نام‌کننده (x) برای خط «توسط: ...» در فهرست کاربران دوره‌ی استاد
+        registrantType: true,
+        attendeeFirstName: true,
+        attendeeLastName: true,
+        attendeeRelation: true,
         user: { select: { nationalId: true } },
       },
     });

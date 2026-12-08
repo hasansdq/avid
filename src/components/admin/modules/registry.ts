@@ -24,6 +24,7 @@ import {
   School,
   Settings,
   ShieldCheck,
+  Smartphone,
   Type,
   Users,
   Wallet,
@@ -45,6 +46,7 @@ import { EnrollmentsModule } from "./enrollments-module";
 import { PaymentModule } from "./payment-module";
 import { PaymentsModule } from "./payments-module";
 import { RegisterPageModule } from "./register-page-module";
+import { MobileNavModule } from "./mobile-nav-module";
 import { UsersModule } from "./users-module";
 import { ClassesModule } from "./classes-module";
 import { SmsModule } from "./sms-module";
@@ -137,9 +139,17 @@ export const MODULES: AdminModule[] = [
     key: "registerPage",
     label: "صفحه ثبت نام در دوره‌ها",
     description:
-      "مدیریت صفحه‌ی اختصاصی پیش‌ثبت‌نام (/register) — متن‌های سربرگ، قوانین ثبت‌نام و قفل صفحه",
+      "مدیریت مسیر ثبت‌نام (کارت‌های دوره → صفحه‌ی دوره → ثبت‌نام و پرداخت) — متن‌ها، قوانین و قفل صفحه",
     icon: ClipboardPen,
     component: RegisterPageModule,
+  },
+  {
+    key: "mobileNav",
+    label: "تنظیمات منوی موبایل",
+    description:
+      "مدیریت دکمه‌های منوی پایین موبایل — متن، لینک، آیکون (آپلود SVG)، شماره‌ی تماس و جایگاه دکمه‌ها",
+    icon: Smartphone,
+    component: MobileNavModule,
   },
   {
     key: "testimonials",
@@ -284,6 +294,12 @@ export const NAV_CATEGORIES: NavCategory[] = [
     key: "pages",
     label: "مدیریت صفحات",
     icon: LayoutPanelTop,
-    items: ["homepageSections", "headerFooter", "registerPage", "testimonials"],
+    items: [
+      "homepageSections",
+      "headerFooter",
+      "registerPage",
+      "mobileNav",
+      "testimonials",
+    ],
   },
 ];

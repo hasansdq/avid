@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Eye,
   Film,
   FileVideo,
   FolderOpen,
@@ -72,14 +73,15 @@ const VIDEO_ACCEPT = "video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,
 /** حداکثر حجم فایل ویدئو (۲۵۶ مگابایت) */
 const MAX_VIDEO_BYTES = 256 * 1024 * 1024;
 
-/** فرم ویدئو — همه‌ی ورودی‌ها رشته هستند و هنگام ذخیره تبدیل می‌شوند */
+/** فرم ویدئو — همه‌ی ورودی‌ها رشته هستند و هنگام ذخیره تبدیل می‌شوند
+ *  (تعداد بازدید جزو فرم نیست: شمارنده‌ی واقعی است و با هر پخش ویدئو
+ *  در سایت به‌صورت خودکار زیاد می‌شود) */
 interface VideoForm {
   title: string;
   description: string;
   url: string;
   thumbnail: string;
   duration: string;
-  views: string;
   level: string;
   sortOrder: string;
   published: boolean;
@@ -166,7 +168,6 @@ export function VideosModule() {
       url: "",
       thumbnail: "",
       duration: "",
-      views: "0",
       level: COURSE_LEVELS[0],
       sortOrder: String(nextOrder),
       published: true,
@@ -183,7 +184,6 @@ export function VideosModule() {
       url: video.url,
       thumbnail: video.thumbnail,
       duration: video.duration,
-      views: String(video.views),
       level: video.level,
       sortOrder: String(video.sortOrder),
       published: video.published,
@@ -315,20 +315,20 @@ export function VideosModule() {
       toast.error("عنوان ویدئو باید بین ۲ تا ۱۶۰ نویسه باشد.");
       return;
     }
-    const views = toInt(form.views);
     const sortOrder = toInt(form.sortOrder);
-    if (views < 0 || sortOrder < 0) {
+    if (sortOrder < 0) {
       toast.error("مقادیر عددی نمی‌توانند منفی باشند.");
       return;
     }
 
+    // توجه: views عمداً ارسال نمی‌شود — شمارنده‌ی بازدید واقعی است و
+    // نباید با ویرایش ویدئو بازنشانی یا تغییر کند.
     const payload = {
       title,
       description: form.description.trim(),
       url: form.url.trim(),
       thumbnail: form.thumbnail.trim(),
       duration: form.duration.trim(),
-      views,
       level: form.level,
       sortOrder,
       published: form.published,
@@ -900,14 +900,23 @@ export function VideosModule() {
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="تعداد بازدید" htmlFor="video-views">
-                <Input
-                  id="video-views"
-                  type="number"
-                  min={0}
-                  value={form.views}
-                  onChange={(e) => set("views", e.target.value)}
-                />
+              <Field
+                label="تعداد بازدید (واقعی)"
+                htmlFor="video-views-readonly"
+                hint={
+                  editing
+                    ? `شمارنده‌ی واقعی این ویدئو: ${faDigits(editing.views)} بازدید — با هر پخش در سایت خودکار زیاد می‌شود و از اینجا قابل تغییر نیست.`
+                    : "شمارنده‌ی واقعی است: ویدئوی جدید از صفر شروع می‌شود و با هر پخش در سایت خودکار زیاد می‌شود."
+                }
+              >
+                <div
+                  id="video-views-readonly"
+                  className="flex h-9 items-center gap-2 rounded-lg border border-dashed border-border bg-foreground/[0.03] px-3 text-sm font-bold tabular-nums text-muted-foreground"
+                  aria-live="polite"
+                >
+                  <Eye className="size-3.5 shrink-0" />
+                  {faDigits(editing ? editing.views : 0)}
+                </div>
               </Field>
               <Field label="ترتیب نمایش" htmlFor="video-sortOrder">
                 <Input

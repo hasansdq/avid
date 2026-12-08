@@ -25,6 +25,8 @@ import type { SiteSettings } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { JalaliBirthField } from "@/components/ui/jalali-birth-field";
+import { birthDateError } from "@/lib/age";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { faDigits } from "@/lib/fa";
 
@@ -123,6 +125,8 @@ export function ClassJoinPage({
   const [pendingToken, setPendingToken] = React.useState("");
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
+  /** تاریخ تولد (اختیاری — YYYY-MM-DD از تقویم جلالی)؛ برای اعمال محدودیت سنی دوره‌ها */
+  const [birthDate, setBirthDate] = React.useState("");
   const [registering, setRegistering] = React.useState(false);
 
   // — عضویت و نتیجه —
@@ -296,6 +300,12 @@ export function ClassJoinPage({
       toast.error("لطفاً نام خانوادگی خود را کامل وارد کنید.");
       return;
     }
+    // تاریخ تولد اختیاری است اما اگر انتخاب شده باید معتبر باشد
+    const birthErr = birthDate ? birthDateError(birthDate) : null;
+    if (birthErr) {
+      toast.error(birthErr);
+      return;
+    }
 
     setRegistering(true);
     try {
@@ -306,6 +316,7 @@ export function ClassJoinPage({
           pendingToken,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
+          ...(birthDate ? { birthDate } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as PhoneRegisterResult;
@@ -780,6 +791,27 @@ export function ClassJoinPage({
                             className="h-12 rounded-xl"
                           />
                         </div>
+                      </div>
+
+                      {/* تاریخ تولد — اختیاری (تقویم جلالی) */}
+                      <div className="space-y-2">
+                        <Label
+                          htmlFor="join-birth-date"
+                          className="text-sm font-bold text-foreground/90"
+                        >
+                          تاریخ تولد
+                          <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
+                            (اختیاری — از تقویم جلالی)
+                          </span>
+                        </Label>
+                        <JalaliBirthField
+                          id="join-birth-date"
+                          value={birthDate}
+                          onChange={setBirthDate}
+                          clearable
+                          disabled={registering}
+                          ariaLabel="تاریخ تولد خود را از تقویم انتخاب کنید"
+                        />
                       </div>
 
                       <Button

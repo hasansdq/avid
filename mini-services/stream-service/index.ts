@@ -68,7 +68,7 @@
  *   kicked                             (فقط سوکت‌های کاربر اخراج‌شده)
  */
 import { createServer, type IncomingMessage } from "http";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { Server, type Socket } from "socket.io";
@@ -224,12 +224,42 @@ function authUser(token: string | undefined): AuthInfo | null {
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
+/*  .env ریشه‌ی پروژه — فقط در توسعه (دو سطح بالاتر)                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * در محیط توسعه‌ی سندباکس: متغیرهای پیکربندی مبدأ از .env ریشه‌ی پروژه
+ * خوانده و فقط وقتی در process.env نباشند اعمال می‌شوند — سرویس بدون
+ * کپیِ .env همان مبداهای مجاز اپ اصلی را می‌پذیرد (مثل الگوی وایلدکارت
+ * دامنه‌ی پیش‌نمایش ALLOWED_ORIGINS=https://*.space-z.ai). در production
+ * (Docker/compose) متغیرها از محیط کانتینر می‌آیند و فایل ریشه وجود
+ * ندارد — بلوک بی‌اثر است.
+ */
+(function loadRootOriginEnvForDev(): void {
+  if (process.env.NODE_ENV === "production") return;
+  try {
+    const p = join(import.meta.dir, "..", "..", ".env");
+    if (!existsSync(p)) return;
+    const text = readFileSync(p, "utf8");
+    for (const key of ["SITE_URL", "ALLOWED_ORIGINS"]) {
+      if (process.env[key]?.trim()) continue; // مقدار مستقیم محیط برتر است
+      const m = text.match(new RegExp(`^${key}\\s*=\\s*(.*)\\s*$`, "m"));
+      const value = (m?.[1] ?? "").trim();
+      if (value && !value.startsWith("#")) process.env[key] = value;
+    }
+  } catch {
+    /* خواندن ممکن نشد — همان رفتار پیشین */
+  }
+})();
+
+/* ------------------------------------------------------------------ */
 /*  مبداهای مجاز اتصال (بند ۷)                                          */
 /* ------------------------------------------------------------------ */
 
 /**
  * اتصال فقط از مبداهای مجاز پذیرفته می‌شود:
- *  • SITE_URL / ALLOWED_ORIGINS (مبدای رسمی سایت در استقرار)
+ *  • SITE_URL / ALLOWED_ORIGINS (مبدای رسمی سایت در استقرار — با پشتیبانی
+ *    الگوی وایلدکارت مثل https://*.space-z.ai)
  *  • هم‌مبدأ با Host درخواست (مرورگر به سایت خودش پشت پروکسی nginx/gateway)
  *  • در محیط توسعه: localhost/127.0.0.1
  *  • بدون هدر Origin (پروکسی فالبک داخلی، کلاینت غیرمرورگری) مجاز می‌ماند.
@@ -260,6 +290,43 @@ function normalizeOriginValue(value: string): string {
   } catch {
     return value;
   }
+}
+
+/** الگوهای وایلدکارت ALLOWED_ORIGINS (مثل https://*.space-z.ai) — «*» فقط
+ * جایگزین یک بخشِ کامل hostname می‌شود، نه پیشوند/پسوند آزاد. */
+const ALLOWED_ORIGIN_PATTERNS = (() => {
+  const out: string[] = [];
+  const raw = process.env.ALLOWED_ORIGINS?.trim() ?? "";
+  for (const piece of raw.split(",")) {
+    const t = piece.trim();
+    if (t.includes("*")) out.push(t);
+  }
+  return out;
+})();
+
+function originMatchesWildcard(pattern: string, origin: string): boolean {
+  try {
+    const p = new URL(pattern);
+    const o = new URL(origin);
+    if (p.protocol !== o.protocol || p.port !== o.port) return false;
+    const ph = p.hostname.toLowerCase().split(".");
+    const oh = o.hostname.toLowerCase().split(".");
+    if (ph.length !== oh.length) return false;
+    return ph.every((part, i) => part === "*" || part === oh[i]);
+  } catch {
+    return false;
+  }
+}
+
+function originAllowedValue(origin: string): boolean {
+  const normalized = normalizeOriginValue(origin);
+  if (
+    ALLOWED_ORIGIN_LIST.some((a) => normalizeOriginValue(a) === normalized) ||
+    ALLOWED_ORIGIN_PATTERNS.some((p) => originMatchesWildcard(p, normalized))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function sameHostOrigin(origin: string, hostHeader: string | undefined): boolean {
@@ -295,11 +362,8 @@ function connectionOriginAllowed(
 ): boolean {
   if (!originHeader) return true;
   if (originHeader === "null") return false;
-  const normalized = normalizeOriginValue(originHeader);
-  if (ALLOWED_ORIGIN_LIST.some((a) => normalizeOriginValue(a) === normalized)) {
-    return true;
-  }
-  if (sameHostOrigin(originHeader, hostHeader)) return true;
+  if (originAllowedValue(originHeader)) return true;
+  if (originHeader.startsWith("https://") && sameHostOrigin(originHeader, hostHeader)) return true;
   if (isDevLocalOrigin(originHeader)) return true;
   return false;
 }
@@ -554,13 +618,9 @@ const io = new Server(httpServer, {
       callback: (err: Error | null, ok?: boolean) => void
     ) => {
       if (!origin) return callback(null, true);
-      const normalized = origin === "null" ? origin : normalizeOriginValue(origin);
       const ok =
         origin !== "null" &&
-        (ALLOWED_ORIGIN_LIST.some(
-          (a) => normalizeOriginValue(a) === normalized
-        ) ||
-          isDevLocalOrigin(origin));
+        (originAllowedValue(origin) || isDevLocalOrigin(origin));
       callback(null, ok);
     },
     methods: ["GET", "POST"],

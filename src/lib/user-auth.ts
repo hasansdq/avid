@@ -7,6 +7,7 @@ import {
   normalizeNationalId,
 } from "@/lib/national-id";
 import { presencePulse, trackLogin, trackSignup } from "@/lib/stats";
+import { birthDateError, parseBirthDate } from "@/lib/age";
 
 /**
  * حساب کاربری و تایید پیامکی کاربران سایت (مرحله‌ی اول فرم پیش‌ثبت‌نام)
@@ -39,6 +40,21 @@ export interface SessionUser {
   firstName: string;
   lastName: string;
   phone: string;
+  /** جنسیت کاربر — "male" | "female" | null (نامشخص) */
+  gender: string | null;
+  /** تاریخ تولد (YYYY-MM-DD میلادی) — null یعنی ثبت نشده؛ برای اعمال
+   *  محدودیت سنی دوره‌ها در فرم ثبت‌نام الزامی می‌شود */
+  birthDate: string | null;
+}
+
+/** مقدار مجاز جنسیت کاربر — null یعنی نامشخص */
+export function normalizeUserGender(v: unknown): string | null {
+  return v === "male" || v === "female" ? v : null;
+}
+
+/** مقدار مجاز تاریخ تولد — رشته‌ی YYYY-MM-DD معتبر یا null */
+export function normalizeBirthDate(v: unknown): string | null {
+  return typeof v === "string" && parseBirthDate(v) ? v : null;
 }
 
 /* ---------------- هش کد (شش رقم) ---------------- */
@@ -259,6 +275,8 @@ export async function verifyOtp(
       firstName: user.firstName,
       lastName: user.lastName,
       phone: user.phone,
+      gender: user.gender ?? null,
+      birthDate: user.birthDate ?? null,
     },
   };
 }
@@ -511,6 +529,8 @@ export async function verifyPhone(
         firstName: fresh.firstName,
         lastName: fresh.lastName,
         phone: fresh.phone,
+        gender: fresh.gender ?? null,
+        birthDate: fresh.birthDate ?? null,
       },
     };
   }
@@ -531,6 +551,8 @@ export async function verifyPhone(
           firstName: user.firstName,
           lastName: user.lastName,
           phone: user.phone,
+          gender: user.gender ?? null,
+      birthDate: user.birthDate ?? null,
         },
       };
     } catch (error) {
@@ -576,7 +598,14 @@ export async function verifyPhone(
  */
 export async function completeRegistration(
   pendingToken: string,
-  names: { firstName: string; lastName: string; nationalId?: string | null }
+  names: {
+    firstName: string;
+    lastName: string;
+    nationalId?: string | null;
+    gender?: string | null;
+    /** تاریخ تولد (YYYY-MM-DD) — اختیاری در ثبت‌نام سایت/کلاس؛ در فرم ثبت‌نام دوره‌ها الزامی است */
+    birthDate?: string | null;
+  }
 ): Promise<
   | { ok: true; isNew: boolean; user: SessionUser }
   | { ok: false; error: string; status: number }
@@ -649,6 +678,8 @@ export async function completeRegistration(
         firstName: raced.firstName,
         lastName: raced.lastName,
         phone: raced.phone,
+        gender: raced.gender ?? null,
+        birthDate: raced.birthDate ?? null,
       },
     };
   }
@@ -665,6 +696,17 @@ export async function completeRegistration(
     }
   }
 
+  // — جنسیت (اختیاری اما پیشنهادی) — فقط male/female پذیرفته می‌شود —
+  const gender = normalizeUserGender(names.gender);
+
+  // — تاریخ تولد (اختیاری) — قالب YYYY-MM-DD، نه در آینده، حداکثر ۱۲۰ سال —
+  let birthDate: string | null = null;
+  if (typeof names.birthDate === "string" && names.birthDate.trim() !== "") {
+    const err = birthDateError(names.birthDate.trim());
+    if (err) return { ok: false, status: 400, error: err };
+    birthDate = names.birthDate.trim();
+  }
+
   try {
     const user = await db.user.create({
       data: {
@@ -672,6 +714,8 @@ export async function completeRegistration(
         firstName,
         lastName,
         ...(nationalId ? { nationalId } : {}),
+        ...(gender ? { gender } : {}),
+        ...(birthDate ? { birthDate } : {}),
       },
     });
     await db.pendingRegistration
@@ -687,6 +731,8 @@ export async function completeRegistration(
         firstName: user.firstName,
         lastName: user.lastName,
         phone: user.phone,
+        gender: user.gender ?? null,
+      birthDate: user.birthDate ?? null,
       },
     };
   } catch (error) {
@@ -706,6 +752,8 @@ export async function completeRegistration(
           firstName: again.firstName,
           lastName: again.lastName,
           phone: again.phone,
+          gender: again.gender ?? null,
+          birthDate: again.birthDate ?? null,
         },
       };
     }
@@ -763,6 +811,8 @@ export async function getSessionUser(
     firstName: session.user.firstName,
     lastName: session.user.lastName,
     phone: session.user.phone,
+    gender: session.user.gender ?? null,
+    birthDate: session.user.birthDate ?? null,
   };
 }
 
