@@ -13,7 +13,14 @@ import {
  * GET    → { user, enrollments, classes } (ثبت‌نام‌ها همراه اقساط + کلاس‌های کاربر)
  * PUT    → { firstName?, lastName?, phone?, status?, note?, role? }
  *          مسدودسازی → نشست‌های کاربر بلافاصله باطل می‌شوند
- * DELETE → حذف کاربر (نشست‌ها خودکار حذف؛ ثبت‌نام‌ها باقی می‌مانند)
+ * DELETE → حذف کاربر — دو روش با پارامتر «mode»:
+ *          • mode=normal (پیش‌فرض): حذف معمولی — حساب حذف می‌شود ولی
+ *            ثبت‌نام‌ها و اطلاعات او در دیتابیس حفظ می‌شوند (بدون پیوند).
+ *          • mode=complete: حذف کامل — حساب + همه‌ی ثبت‌نام‌های او (ثبت‌نام‌های
+ *            خودش و ثبت‌نام‌هایی که او در آن‌ها «شخص دیگر» بوده) برای همیشه
+ *            پاک می‌شود تا با ثبت‌نام مجدد با همان شماره موبایل، هیچ داده‌ی
+ *            قبلی (نام، دوره‌ها، اقساط، حضور و غیاب) باقی نماند و همه‌چیز
+ *            از نو پرسیده شود.
  */
 
 type Params = { params: Promise<{ id: string }> };
@@ -208,13 +215,71 @@ export async function DELETE(req: NextRequest, { params }: Params) {
 
   try {
     const { id } = await params;
-    const user = await db.user
-      .delete({ where: { id } })
-      .catch(() => null);
+
+    // — روش حذف: normal (پیش‌فرض — حفظ ثبت‌نام‌ها) | complete (پاک‌سازی کامل) —
+    const mode =
+      req.nextUrl.searchParams.get("mode") === "complete"
+        ? "complete"
+        : "normal";
+
+    const user = await db.user.findUnique({
+      where: { id },
+      select: { id: true, phone: true },
+    });
     if (!user) return bad("کاربری با این شناسه یافت نشد.", 404);
 
+    if (mode === "complete") {
+      // — حذف کامل: حساب + ردپای ثبت‌نام‌های او پاک می‌شود تا با ثبت‌نام
+      //    مجدد با همان شماره، هیچ داده‌ی قبلی باقی نماند. دارایی‌های
+      //    استادی (دوره/کلاس/استریم) مثل حذف معمولی حفظ می‌شوند.
+      const removedEnrollments = await db.$transaction(async (tx) => {
+        // ۱) ثبت‌نام‌هایی که خودش ثبت‌نام‌کننده بوده — اقساط، پرداخت‌های
+        //    اقساطی و حضور و غیابشان با Cascade حذف می‌شوند
+        const own = await tx.enrollment.deleteMany({ where: { userId: id } });
+        // ۲) ثبت‌نام‌هایی که او در آن‌ها «شخص دیگر» است (مثلاً فرزند)
+        const attended = await tx.enrollment.deleteMany({
+          where: { attendeeUserId: id },
+        });
+        // ۳) رکوردهای قدیمیِ بدون پیوند که با شماره‌ی او ثبت شده‌اند
+        //    (پیش از پیوند حساب‌ها یا پس از حذف‌های معمولیِ قبلی)
+        const legacySelf = await tx.enrollment.deleteMany({
+          where: {
+            userId: null,
+            registrantType: "self",
+            phone: user.phone,
+          },
+        });
+        const legacyAttended = await tx.enrollment.deleteMany({
+          where: {
+            userId: null,
+            registrantType: "other",
+            attendeePhone: user.phone,
+          },
+        });
+        // ۴) خودِ حساب — نشست‌ها، عضویت کلاس‌ها، گواهینامه‌ها، تلاش‌های
+        //    آزمون، حضور استریم‌ها و ارسال تکالیف با Cascade حذف می‌شوند
+        await tx.user.delete({ where: { id } });
+        return (
+          own.count + attended.count + legacySelf.count + legacyAttended.count
+        );
+      });
+
+      return NextResponse.json({
+        ok: true,
+        mode: "complete",
+        removedEnrollments,
+      });
+    }
+
+    // — حذف معمولی (روش کنونی): حساب حذف می‌شود ولی ثبت‌نام‌ها باقی
+    //    می‌مانند (بدون پیوند) و اطلاعات او در دیتابیس حفظ می‌شود —
+    await db.user.delete({ where: { id } });
     // نشست‌ها با Cascade حذف می‌شوند؛ ثبت‌نام‌ها با SetNull بدون کاربر می‌مانند
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({
+      ok: true,
+      mode: "normal",
+      removedEnrollments: 0,
+    });
   } catch (error) {
     console.error("admin user DELETE error:", error);
     return NextResponse.json(

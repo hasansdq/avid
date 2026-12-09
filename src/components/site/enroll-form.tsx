@@ -10,6 +10,7 @@ import {
   UserRoundCheck,
   UserRound,
   Phone,
+  IdCard,
   Loader2,
   Send,
   Check,
@@ -43,6 +44,8 @@ import { useEnrollStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { faDigits } from "@/lib/fa";
 import { ageFromBirthDate, ageRangeLabel, birthDateError, isAgeInRange } from "@/lib/age";
+import { isValidNationalId, normalizeNationalId, toEnDigits } from "@/lib/national-id";
+import { toJalali, jalaliMonthName } from "@/lib/jalali";
 import { JalaliBirthField } from "@/components/ui/jalali-birth-field";
 import { courseGenderLabel, coursePrereqList } from "@/lib/course-public";
 import type {
@@ -60,12 +63,16 @@ import { Label } from "@/components/ui/label";
 import { EditableText } from "@/components/site/editable-texts";
 
 /**
- * دوره به‌همراه قالب اقساط آن — صفحات سرور، دوره‌ها را با
- * installmentTemplate (تعداد و سررسید اقساط) به فرم می‌رسانند.
+ * دوره‌ی عمومی فرم ثبت‌نام — طرح اقساط (تعداد و فاصله‌ی روزانه از روز
+ * ثبت‌نام) ستون‌های خود دوره است و همراه رکورد به فرم می‌رسد.
  */
-export type PublicCourse = Course & {
-  installmentTemplate?: { index: number; dueDate: Date | string }[];
-};
+export type PublicCourse = Course;
+
+/** تاریخ شمسی خوانا — «۲۴ آبان ۱۴۰۵» */
+function faJalaliDate(date: Date): string {
+  const { jy, jm, jd } = toJalali(date);
+  return `${faDigits(jd)} ${jalaliMonthName(jm)} ${faDigits(jy)}`;
+}
 
 /** پاسخ GET /api/payment/config — مبالغ شهریه از رکورد خود دوره می‌آید */
 interface PaymentConfig {
@@ -297,6 +304,12 @@ export function EnrollForm({
   // تاریخ تولد فرد ثبت‌نام‌شونده (YYYY-MM-DD) — سن دقیق از همین محاسبه می‌شود
   const [attBirthDate, setAttBirthDate] = React.useState("");
   const [attRelation, setAttRelation] = React.useState("");
+  // — شماره تماس و کد ملی فرد ثبت‌نام‌شونده — هر دو الزامی؛ برای تماس و
+  // قاعده‌ی «هر شخص در هر دوره فقط یک بار» (تطابق با ثبت‌نام‌های دوره)
+  const [attPhone, setAttPhone] = React.useState("");
+  const [attNationalId, setAttNationalId] = React.useState("");
+  /** خطای «تکراری بودن شخص در همین دوره» — متن کادر قرمز زیر سوال خودم/شخص دیگر */
+  const [participantDup, setParticipantDup] = React.useState<string | null>(null);
 
   // — مرحله‌ی ۴: تایید ثبت‌نام — سوال ۲: «در کلاس از لپتاپ خودتان استفاده
   // می‌کنید؟» — پاسخ الزامی بله/خیر؛ وقتی ظرفیت سیستم‌های آموزشگاهِ دوره
@@ -415,12 +428,15 @@ export function EnrollForm({
   const groupFull = !!selectedGroup?.full;
   // ظرفیت سیستم‌های آموزشگاهِ دوره — پر شدن آن یعنی ثبت‌نام فقط با لپ‌تاپ شخصی
   const systemsFull = !!selectedAvail?.systemsFull;
-  // تعداد اقساط: قالب اختصاصی دوره (در صورت تعریف) یا پیش‌فرض سراسری
-  const templateCount = selected?.installmentTemplate?.length ?? 0;
+  // تعداد اقساط و فاصله‌ی روزانه‌ی اقساط از روز ثبت‌نام — فیلدهای خود دوره؛
+  // در نبود آن‌ها، پیش‌فرض سراسری (و فاصله‌ی ۳۰ روزه)
   const instCount = Math.max(
     1,
-    templateCount > 0 ? templateCount : (payConfig?.installmentCount ?? 1)
+    (selected?.installmentCount ?? 0) > 0
+      ? selected!.installmentCount
+      : (payConfig?.installmentCount ?? 1)
   );
+  const instIntervalDays = Math.max(1, selected?.installmentIntervalDays ?? 30);
   const cashAmount = selected?.cashTuition ?? 0;
   const instTotal = selected?.installmentTuition ?? 0;
   const installmentAvailable = instTotal > 0;
@@ -459,18 +475,41 @@ export function EnrollForm({
   const payNeeded =
     payEnabled && !!selected && payable > 0 && !courseFull && !groupFull;
 
+  // — تاریخ اقساط (نمایش در مرحله‌ی پرداخت) — سررسید هر قسط از روز
+  // ثبت‌نام با فاصله‌ی روزانه‌ی دوره محاسبه می‌شود: قسط k = امروز + فاصله×(k-1)
+  const instDates = React.useMemo(() => {
+    if (!installmentAvailable) return [];
+    const today = new Date();
+    return Array.from(
+      { length: instCount },
+      (_, i) =>
+        new Date(
+          today.getFullYear(),
+          today.getMonth(),
+          today.getDate() + i * instIntervalDays
+        )
+    );
+  }, [installmentAvailable, instCount, instIntervalDays]);
+
   // — گروه الزامی است اما انتخاب نشده (فقط نمایشی؛ دکمه غیرفعال می‌شود) —
   const groupMissing = showGroups && !selectedGroup;
 
   // — اعتبار مشخصات «شخص دیگر» (مرحله‌ی تایید ثبت‌نام) —
-  // تاریخ تولد از تقویم جلالی انتخاب می‌شود؛ سن دقیق از همان محاسبه می‌شود
+  // تاریخ تولد از تقویم جلالی انتخاب می‌شود؛ سن دقیق از همان محاسبه می‌شود؛
+  // شماره تماس (09xxxxxxxxx) و کد ملی (۱۰ رقم با رقم کنترل) الزامی‌اند
+  const attPhoneClean = toEnDigits(attPhone).replace(/[\s-]/g, "");
+  const attNidClean = normalizeNationalId(attNationalId);
+  const attPhoneValid = /^09\d{9}$/.test(attPhoneClean);
+  const attNidValid = isValidNationalId(attNidClean);
   const attendeeValid =
     attFirstName.trim().length >= 2 &&
     attLastName.trim().length >= 2 &&
     (attGender === "male" || attGender === "female") &&
     !!attBirthDate &&
     birthDateError(attBirthDate) === null &&
-    attRelation.trim().length >= 2;
+    attRelation.trim().length >= 2 &&
+    attPhoneValid &&
+    attNidValid;
 
   // — نام‌نویس‌شونده‌ی دوره (مرحله‌ی تایید ثبت‌نام) —
   // «آقا / خانم x در این دوره نام نویسی می شود.» — x = نام و نام خانوادگیِ
@@ -513,6 +552,67 @@ export function EnrollForm({
     !isAgeInRange(registrantAge, selected?.ageMin ?? null, selected?.ageMax ?? null);
   const ageUnknown =
     selectedHasAgeLimit && registrantAge == null;
+
+  // — پیش‌بررسی «هر شخص در هر دوره فقط یک بار» (کادر قرمز + قفل ادامه) —
+  // هویت نام‌نویس‌شونده (خودم → شماره موبایل حساب؛ شخص دیگر → شماره تماس
+  // و کد ملی الزامی) با ثبت‌نام‌های فعال همان دوره در سرور تطبیق داده
+  // می‌شود؛ پیش‌ثبت‌نامِ پرداخت‌نشده‌ی خود کاربر «تکراری» نیست (ویرایش
+  // است). اعمال نهایی همیشه با POST /api/enroll است.
+  const participantCheckReady =
+    !!user &&
+    !!course &&
+    !!registrantType &&
+    (registrantType === "self" || (attPhoneValid && attNidValid));
+
+  const checkParticipant = React.useCallback(async (): Promise<string | null> => {
+    if (!user || !course || !registrantType) return null;
+    try {
+      const res = await fetch("/api/enroll/participant-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          registrantType === "other"
+            ? {
+                course,
+                registrantType,
+                attendeePhone: attPhoneClean,
+                attendeeNationalId: attNidClean,
+              }
+            : { course, registrantType }
+        ),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        duplicate?: boolean;
+        error?: string;
+      } | null;
+      if (res.ok) return null;
+      if (res.status === 409 && data?.duplicate) {
+        return data.error || "این شخص قبلاً در این دوره ثبت‌نام شده است.";
+      }
+      // خطای شبکه/اعتبارسنجی موقت مانع ادامه نمی‌شود — سرور نهایی را اعمال می‌کند
+      return null;
+    } catch {
+      return null;
+    }
+  }, [user, course, registrantType, attPhoneClean, attNidClean]);
+
+  // با تغییر دوره/نوع ثبت‌نام/شماره تماس/کد ملی، پس از مکث کوتاه از سرور
+  // پرسیده می‌شود تا کادر قرمز به‌روز بماند (رقابت ثبت‌نام‌های هم‌زمان)
+  React.useEffect(() => {
+    if (!participantCheckReady) {
+      setParticipantDup(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const error = await checkParticipant();
+      if (!controller.signal.aborted) setParticipantDup(error);
+    }, 650);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [participantCheckReady, checkParticipant]);
 
   /* ————————————————— مرحله‌ی ۱: ارسال کد ————————————————— */
 
@@ -721,6 +821,9 @@ export function EnrollForm({
     setAttGender("");
     setAttBirthDate("");
     setAttRelation("");
+    setAttPhone("");
+    setAttNationalId("");
+    setParticipantDup(null);
     setLaptopAnswer("");
     setTermsAccepted(false);
     toast.info("از حساب خود خارج شدید؛ برای ادامه دوباره تایید شماره را انجام دهید.");
@@ -770,7 +873,7 @@ export function EnrollForm({
    * dispatch رویداد کلیک» اجرا می‌کند — یعنی فرم ناخواسته ارسال می‌شود
    * (با preventDefault + کلیدهای یکتای دکمه‌های هر مرحله، این رفتار بسته می‌شود).
    */
-  function handleGoToTerms(e?: React.MouseEvent) {
+  async function handleGoToTerms(e?: React.MouseEvent) {
     e?.preventDefault();
     if (!registrantType) {
       toast.error("لطفاً مشخص کنید چه کسی را در این دوره ثبت نام می‌کنید.");
@@ -778,7 +881,7 @@ export function EnrollForm({
     }
     if (registrantType === "other" && !attendeeValid) {
       toast.error(
-        "مشخصات فرد ثبت‌نام‌شونده (نام، نام خانوادگی، آقا/خانم، تاریخ تولد و نسبت) را کامل کنید."
+        "مشخصات فرد ثبت‌نام‌شونده (نام، نام خانوادگی، آقا/خانم، تاریخ تولد، نسبت، شماره تماس و کد ملی) را کامل کنید."
       );
       return;
     }
@@ -814,6 +917,20 @@ export function EnrollForm({
         "ظرفیت سیستم های موجود در آموزشگاه تکمیل شده. درصورتی که لپ‌تاپ داشته باشید، می توانید ثبتنام کنید."
       );
       return;
+    }
+    // — «هر شخص در هر دوره فقط یک بار» — پیش‌بررسی سرور (کادر قرمز) —
+    // نمایش فوری خطای قبلی + استعلام تازه برای اطمینان (رقابت هم‌زمان)
+    if (participantDup) {
+      toast.error(participantDup);
+      return;
+    }
+    if (participantCheckReady) {
+      const error = await checkParticipant();
+      setParticipantDup(error);
+      if (error) {
+        toast.error(error);
+        return;
+      }
     }
     setStage(5);
   }
@@ -968,6 +1085,8 @@ export function EnrollForm({
                 attendeeGender: attGender,
                 attendeeBirthDate: attBirthDate,
                 attendeeRelation: attRelation.trim(),
+                attendeePhone: attPhoneClean,
+                attendeeNationalId: attNidClean,
               }
             : {}),
           ...(payEnabled ? { paymentMethod: payMethod } : {}),
@@ -994,6 +1113,19 @@ export function EnrollForm({
         toast.error(
           data.error ||
             "ظرفیت سیستم های موجود در آموزشگاه تکمیل شده. درصورتی که لپ‌تاپ داشته باشید، می توانید ثبتنام کنید."
+        );
+        return; // در finally قفل ارسال باز می‌شود
+      }
+
+      // — «هر شخص در هر دوره فقط یک بار» — همین لحظه مشخص شد تکراری است —
+      // (مثلاً همین چند ثانیه پیش شخص دیگری او را در همین دوره ثبت کرده)
+      if (res.status === 409 && data.participantDuplicate) {
+        setStage(4);
+        setParticipantDup(
+          data.error || "این شخص قبلاً در این دوره ثبت‌نام شده است."
+        );
+        toast.error(
+          data.error || "این شخص قبلاً در این دوره ثبت‌نام شده است."
         );
         return; // در finally قفل ارسال باز می‌شود
       }
@@ -1089,6 +1221,9 @@ export function EnrollForm({
     setAttGender("");
     setAttBirthDate("");
     setAttRelation("");
+    setAttPhone("");
+    setAttNationalId("");
+    setParticipantDup(null);
     setLaptopAnswer("");
     setTermsAccepted(false);
     useEnrollStore.getState().setSelectedCourse("");
@@ -1108,9 +1243,6 @@ export function EnrollForm({
     <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] p-4 dark:border-amber-400/25 dark:bg-amber-400/[0.06]">
       <Label className="text-sm font-bold text-foreground">
         اطلاعات حساب خود را تکمیل کنید
-        <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
-          (برای اعمال محدودیت جنسیت و سنی دوره‌ها لازم است)
-        </span>
       </Label>
 
       {missingProfileGender ? (
@@ -1159,9 +1291,6 @@ export function EnrollForm({
         <div className="mt-3.5 space-y-2">
           <p className="text-xs font-black text-foreground/85">
             تاریخ تولد
-            <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
-              (از تقویم جلالی — سن دقیق از همین محاسبه می‌شود)
-            </span>
           </p>
           <JalaliBirthField
             id="profile-birth-date"
@@ -1872,9 +2001,6 @@ export function EnrollForm({
               <div className="space-y-2">
                 <Label className="text-sm font-bold text-foreground/90">
                   جنسیت
-                  <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
-                    (برای انتخاب دوره‌های ویژه‌ی خانم‌ها/آقایان لازم است)
-                  </span>
                 </Label>
                 <div
                   className="grid grid-cols-2 gap-2.5"
@@ -1926,9 +2052,6 @@ export function EnrollForm({
               <div className="space-y-2">
                 <Label htmlFor="birth-date" className="text-sm font-bold text-foreground/90">
                   تاریخ تولد
-                  <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
-                    (از تقویم جلالی — سن دقیق از همین محاسبه می‌شود)
-                  </span>
                 </Label>
                 <JalaliBirthField
                   id="birth-date"
@@ -2001,7 +2124,7 @@ export function EnrollForm({
                         انتخاب دوره
                       </Label>
                       <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                        {faDigits(visibleCourses.length)} دوره فعال · تک‌انتخابی
+                        {faDigits(visibleCourses.length)} دوره فعال
                       </span>
                     </div>
 
@@ -2320,7 +2443,7 @@ export function EnrollForm({
                         چه کسی را در این دوره ثبت نام می کنید؟
                       </Label>
                       <span className="select-none shrink-0 rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                        تک‌انتخابی · الزامی
+                        الزامی
                       </span>
                     </div>
 
@@ -2503,9 +2626,6 @@ export function EnrollForm({
                           <div className="space-y-2">
                             <Label htmlFor="att-birth-date" className="text-xs font-bold text-foreground/85">
                               تاریخ تولد
-                              <span className="ms-1 text-[0.6rem] font-semibold text-muted-foreground">
-                                (تقویم جلالی)
-                              </span>
                             </Label>
                             <JalaliBirthField
                               id="att-birth-date"
@@ -2533,6 +2653,54 @@ export function EnrollForm({
                           </div>
                         </div>
 
+                        {/* شماره تماس و کد ملی فرد ثبت‌نام‌شونده — الزامی؛
+                            برای تماس آموزشگاه و قاعده‌ی «هر شخص در هر دوره
+                            فقط یک بار» (تطابق در همان دوره بررسی می‌شود) */}
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          {/* شماره تماس */}
+                          <div className="space-y-2">
+                            <Label htmlFor="att-phone" className="text-xs font-bold text-foreground/85">
+                              شماره تماس
+                              <span className="ms-1 select-none text-[0.6rem] font-semibold text-red-600 dark:text-red-400">· الزامی</span>
+                            </Label>
+                            <div className="relative">
+                              <Phone className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                              <Input
+                                id="att-phone"
+                                value={attPhone}
+                                onChange={(e) => setAttPhone(e.target.value)}
+                                placeholder="09123456789"
+                                dir="ltr"
+                                inputMode="tel"
+                                autoComplete="tel"
+                                aria-label="شماره تماس فرد ثبت‌نام‌شونده"
+                                className="h-11 rounded-xl border-foreground/[0.09] bg-foreground/[0.02] pr-10 text-right placeholder:text-muted-foreground/50 focus-visible:ring-teal-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:focus-visible:ring-teal-400/40"
+                              />
+                            </div>
+                          </div>
+
+                          {/* کد ملی */}
+                          <div className="space-y-2">
+                            <Label htmlFor="att-national-id" className="text-xs font-bold text-foreground/85">
+                              کد ملی
+                              <span className="ms-1 select-none text-[0.6rem] font-semibold text-red-600 dark:text-red-400">· الزامی</span>
+                            </Label>
+                            <div className="relative">
+                              <IdCard className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                              <Input
+                                id="att-national-id"
+                                value={attNationalId}
+                                onChange={(e) => setAttNationalId(e.target.value)}
+                                placeholder="0012345678"
+                                dir="ltr"
+                                inputMode="numeric"
+                                aria-label="کد ملی فرد ثبت‌نام‌شونده"
+                                className="h-11 rounded-xl border-foreground/[0.09] bg-foreground/[0.02] pr-10 text-right placeholder:text-muted-foreground/50 focus-visible:ring-teal-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:focus-visible:ring-teal-400/40"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
                         {/* تایید نام‌نویسی فرد دیگر (پس از تکمیل مشخصات) */}
                         {registrantLine ? (
                           <p
@@ -2547,6 +2715,20 @@ export function EnrollForm({
                             پس از تکمیل مشخصات، تایید نام‌نویسی نمایش داده می‌شود.
                           </p>
                         )}
+                      </div>
+                    ) : null}
+
+                    {/* — کادر قرمز «تکراری بودن شخص در همین دوره» —
+                        هر شخص (بر اساس کد ملی و شماره تماس) فقط یک بار در
+                        هر دوره می‌تواند ثبت‌نام شود؛ تا رفع تکراری، ادامه
+                        به مرحله‌ی بعد قفل می‌ماند — */}
+                    {participantDup ? (
+                      <div
+                        className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-[0.7rem] font-black leading-6 text-red-700 dark:border-red-400/35 dark:bg-red-400/10 dark:text-red-300"
+                        role="alert"
+                      >
+                        <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                        <p>{participantDup}</p>
                       </div>
                     ) : null}
                   </div>
@@ -2571,7 +2753,7 @@ export function EnrollForm({
                         </span>
                       ) : (
                         <span className="select-none shrink-0 rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                          تک‌انتخابی · الزامی
+                          الزامی
                         </span>
                       )}
                     </div>
@@ -2750,6 +2932,7 @@ export function EnrollForm({
                       (direct && (courseFull || groupFull || groupMissing)) ||
                       !registrantType ||
                       (registrantType === "other" && !attendeeValid) ||
+                      !!participantDup ||
                       ageBlocked ||
                       (selectedHasAgeLimit && registrantType === "self" && !user?.birthDate) ||
                       !laptopAnswer ||
@@ -2776,6 +2959,13 @@ export function EnrollForm({
                       <>
                         <UserRoundPlus className="size-5" />
                         مشخصات فرد ثبت‌نام‌شونده را کامل کنید
+                      </>
+                    ) : participantDup ? (
+                      <>
+                        <TriangleAlert className="size-5" />
+                        {registrantType === "other"
+                          ? "این شخص قبلاً در این دوره ثبت‌نام شده است"
+                          : "قبلاً در این دوره ثبت‌نام شده‌اید"}
                       </>
                     ) : ageBlocked ? (
                       <>
@@ -3196,6 +3386,48 @@ export function EnrollForm({
                                   );
                                 })}
                               </div>
+
+                              {/* — تاریخ اقساط (فونت کوچک) — وقتی گزینه‌ی اقساطی
+                                  انتخاب شده است، سررسید هر قسط بر اساس روز
+                                  ثبت‌نام و فاصله‌ی روزانه‌ی دوره نمایش داده
+                                  می‌شود — */}
+                              {payMethod === "installment" &&
+                              installmentAvailable ? (
+                                <div
+                                  className="space-y-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.04] p-3.5 dark:border-violet-400/20 dark:bg-violet-400/[0.04]"
+                                  aria-label="تاریخ اقساط"
+                                >
+                                  <p className="flex select-none items-center gap-1.5 text-[0.65rem] font-black leading-5 text-violet-700 dark:text-violet-300">
+                                    <CalendarClock className="size-3.5 shrink-0" />
+                                    تاریخ اقساط — از روز ثبت‌نام، هر{" "}
+                                    {faDigits(instIntervalDays)} روز یک قسط
+                                  </p>
+                                  <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                    {instDates.map((d, i) => (
+                                      <li
+                                        key={i}
+                                        className="flex select-none flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg border border-foreground/[0.07] bg-foreground/[0.02] px-3 py-2 text-[0.65rem] font-bold leading-5 dark:border-white/[0.07] dark:bg-white/[0.02]"
+                                      >
+                                        <span className="text-foreground">
+                                          قسط {faDigits(i + 1)}
+                                        </span>
+                                        <span className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+                                          <span>
+                                            {i === 0
+                                              ? "روز ثبت‌نام (پرداخت در همین مرحله)"
+                                              : `${faDigits(
+                                                  i * instIntervalDays
+                                                )} روز بعد`}
+                                          </span>
+                                          <span className="tabular-nums text-violet-700 dark:text-violet-300">
+                                            {faJalaliDate(d)}
+                                          </span>
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
 
                               {/* — کد تخفیف — */}
                               <div className="space-y-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.04] p-3.5 dark:border-violet-400/20 dark:bg-violet-400/[0.04]">

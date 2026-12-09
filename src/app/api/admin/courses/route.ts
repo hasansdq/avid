@@ -21,7 +21,6 @@ export async function GET(req: NextRequest) {
         orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
         include: {
           groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-          installmentTemplate: { orderBy: { index: "asc" } },
         },
       }),
       getEnrolledCounts(),
@@ -55,8 +54,9 @@ export async function POST(req: NextRequest) {
     const data = parseCourse(body);
     if (typeof data === "string") return bad(data);
 
-    // گروه‌ها و قالب اقساط از داده‌های اسکالر جدا می‌شوند (nested create برای Prisma)
-    const { groups, installments, ...courseData } = data;
+    // گروه‌ها از داده‌های اسکالر جدا می‌شوند (nested create برای Prisma)؛
+    // طرح اقساط (تعداد + فاصله‌ی روزانه) اسکالر است و مستقیم ذخیره می‌شود
+    const { groups, ...courseData } = data;
 
     const course = await db.course.create({
       data: {
@@ -69,16 +69,6 @@ export async function POST(req: NextRequest) {
                   schedule: g.schedule,
                   capacity: g.capacity,
                   sortOrder: g.sortOrder,
-                })),
-              },
-            }
-          : {}),
-        ...(installments.length > 0
-          ? {
-              installmentTemplate: {
-                create: installments.map((row) => ({
-                  index: row.index,
-                  dueDate: new Date(row.dueDate),
                 })),
               },
             }

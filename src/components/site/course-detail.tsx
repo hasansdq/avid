@@ -82,7 +82,7 @@ export function CourseDetail({
   availability,
 }: {
   course: Course;
-  /** تعداد اقساط تعریف‌شده در قالب دوره (صفر = طرح پیش‌فرض) */
+  /** تعداد اقساط این دوره (صفر = طرح پیش‌فرض) */
   installmentCount: number;
   availability: PublicCourseAvailability | null;
 }) {

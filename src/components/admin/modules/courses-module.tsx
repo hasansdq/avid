@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ClipboardCheck, Copy, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Users, Columns3 } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, Copy, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Users, Columns3, CalendarRange } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,6 @@ import { CourseLearnersPage } from "@/components/admin/shared/course-learners";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ImageUrlField, OptionalImage } from "@/components/admin/shared/image-url-field";
-import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { PublishStatusSelect } from "@/components/admin/shared/publish-status-select";
 import {
@@ -124,8 +123,10 @@ interface CourseForm {
   status: CoursePublishStatus;
   /** گروه‌های زمان‌بندی — برای دوره‌های حضوری و ترکیبی (حضوری و آنلاین) */
   groups: GroupDraft[];
-  /** تاریخ سررسید هر قسط (YYYY-MM-DD) — فقط وقتی شهریه‌ی اقساطی مثبت است */
-  installments: string[];
+  /** تعداد اقساط این دوره — فقط وقتی شهریه‌ی اقساطی مثبت است */
+  installmentCount: string;
+  /** فاصله‌ی روزانه‌ی اقساط از روز ثبت‌نام (روز) */
+  installmentIntervalDays: string;
 }
 
 type TypeFilter = "all" | CourseType;
@@ -218,37 +219,12 @@ const PREREQ_MAX = 10;
 /** — پیش‌فرض تعداد اقساط دوره (طبق طرح سایت: سه‌قسطی) — */
 const DEFAULT_INSTALLMENT_COUNT = 3;
 
-/** تبدیل تاریخ به قالب ورودی date (YYYY-MM-DD) */
-function toDateInput(d: Date | string): string {
-  const date = typeof d === "string" ? new Date(d) : d;
-  if (Number.isNaN(date.getTime())) return "";
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-    date.getDate()
-  ).padStart(2, "0")}`;
-}
+/** — پیش‌فرض فاصله‌ی روزانه‌ی اقساط از روز ثبت‌نام — */
+const DEFAULT_INSTALLMENT_INTERVAL_DAYS = 30;
 
-/** تاریخ پیش‌فرض قسط k: امروز + ۳۰×k روز */
-function defaultInstallmentDate(k: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 30 * k);
-  return toDateInput(d);
-}
-
-/** ساخت فهرست سررسید پیش‌فرض (۳۰ روز فاصله) با حفظ مقادیر موجود */
-function buildInstallmentDates(
-  count: number,
-  existing: string[]
-): string[] {
-  const rows: string[] = [];
-  for (let i = 0; i < count; i++) {
-    rows.push(
-      existing[i] && !Number.isNaN(new Date(existing[i]).getTime())
-        ? existing[i]
-        : defaultInstallmentDate(i + 1)
-    );
-  }
-  return rows;
-}
+/** حداکثر تعداد اقساط و حداکثر فاصله (روز) — هماهنگ با parseCourse سرور */
+const INSTALLMENT_COUNT_MAX = 36;
+const INSTALLMENT_INTERVAL_MAX = 365;
 
 /** توزیع مبلغ کل طرح بین اقساط (سهم هر قسط برای پیش‌نمایش فرم) */
 function installmentShares(
@@ -402,8 +378,9 @@ export function CoursesModule() {
       tag: "",
       status: "published",
       groups: [],
-      // پیش‌فرض: سه قسط با سررسید ۳۰ روزه
-      installments: buildInstallmentDates(DEFAULT_INSTALLMENT_COUNT, []),
+      // پیش‌فرض: سه قسط با فاصله‌ی ۳۰ روزه از روز ثبت‌نام
+      installmentCount: String(DEFAULT_INSTALLMENT_COUNT),
+      installmentIntervalDays: String(DEFAULT_INSTALLMENT_INTERVAL_DAYS),
     });
     setDialogOpen(true);
   }
@@ -411,7 +388,6 @@ export function CoursesModule() {
   function openEdit(course: CourseWithUsage) {
     setEditing(course);
     setDuplicatedFrom(null);
-    const template = course.installmentTemplate ?? [];
     setForm({
       title: course.title,
       description: course.description,
@@ -443,13 +419,17 @@ export function CoursesModule() {
         schedule: g.schedule,
         capacity: String(g.capacity),
       })),
-      // قالب اقساط موجود؛ در نبود قالب، پیش‌فرض سه‌قسطی
-      installments:
-        template.length > 0
-          ? template.map((t) => toDateInput(t.dueDate))
-          : course.installmentTuition > 0
-            ? buildInstallmentDates(DEFAULT_INSTALLMENT_COUNT, [])
-            : [],
+      // طرح اقساط دوره: تعداد و فاصله‌ی روزانه از روز ثبت‌نام
+      installmentCount: String(
+        course.installmentCount > 0
+          ? course.installmentCount
+          : DEFAULT_INSTALLMENT_COUNT
+      ),
+      installmentIntervalDays: String(
+        course.installmentIntervalDays > 0
+          ? course.installmentIntervalDays
+          : DEFAULT_INSTALLMENT_INTERVAL_DAYS
+      ),
     });
     setDialogOpen(true);
   }
@@ -464,7 +444,6 @@ export function CoursesModule() {
   function openDuplicate(course: CourseWithUsage) {
     setEditing(null);
     setDuplicatedFrom(course.title);
-    const template = course.installmentTemplate ?? [];
     const nextOrder = courses ? courses.length + 1 : 1;
     setForm({
       title: `${course.title} — کپی`.slice(0, 120),
@@ -498,12 +477,17 @@ export function CoursesModule() {
         schedule: g.schedule,
         capacity: String(g.capacity),
       })),
-      installments:
-        template.length > 0
-          ? template.map((t) => toDateInput(t.dueDate))
-          : course.installmentTuition > 0
-            ? buildInstallmentDates(DEFAULT_INSTALLMENT_COUNT, [])
-            : [],
+      // طرح اقساط دوره: تعداد و فاصله‌ی روزانه از روز ثبت‌نام
+      installmentCount: String(
+        course.installmentCount > 0
+          ? course.installmentCount
+          : DEFAULT_INSTALLMENT_COUNT
+      ),
+      installmentIntervalDays: String(
+        course.installmentIntervalDays > 0
+          ? course.installmentIntervalDays
+          : DEFAULT_INSTALLMENT_INTERVAL_DAYS
+      ),
     });
     setDialogOpen(true);
   }
@@ -549,57 +533,9 @@ export function CoursesModule() {
     });
   };
 
-  /* — طرح اقساط دوره (وقتی شهریه‌ی اقساطی مثبت است) — */
-
-  /** تغییر تعداد اقساط — مقادیر موجود حفظ و ردیف‌های جدید پیش‌فرض می‌شوند */
-  function setInstallmentCount(nextCount: number) {
-    const count = Math.min(36, Math.max(1, nextCount || 1));
-    setForm((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        installments: buildInstallmentDates(count, prev.installments),
-      };
-    });
-  }
-
-  /** تغییر تاریخ سررسید یک قسط */
-  const setInstallmentDate = (index: number, value: string) => {
-    setForm((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        installments: prev.installments.map((d, i) =>
-          i === index ? value : d
-        ),
-      };
-    });
-  };
-
-  /** افزودن یک قسط دیگر (حداکثر ۳۶) */
-  function addInstallment() {
-    setForm((prev) => {
-      if (!prev || prev.installments.length >= 36) return prev;
-      return {
-        ...prev,
-        installments: [
-          ...prev.installments,
-          defaultInstallmentDate(prev.installments.length + 1),
-        ],
-      };
-    });
-  }
-
-  /** حذف آخرین قسط (حداقل ۱) */
-  function removeInstallment() {
-    setForm((prev) => {
-      if (!prev || prev.installments.length <= 1) return prev;
-      return {
-        ...prev,
-        installments: prev.installments.slice(0, -1),
-      };
-    });
-  }
+  /* — طرح اقساط دوره (وقتی شهریه‌ی اقساطی مثبت است) — سررسیدها از روز
+     ثبت‌نام با فاصله‌ی روزانه‌ی تعیین‌شده ساخته می‌شوند و در handleSave
+     اعتبارسنجی می‌شوند — */
 
   /** مجموع ظرفیت گروه‌های تعریف‌شده (نفر) */
   const groupsCapacitySum = (form?.groups ?? []).reduce(
@@ -666,14 +602,6 @@ export function CoursesModule() {
           ...course,
           published: next === "published",
           finished: next === "finished",
-          // قالب اقساط موجود دوباره ارسال می‌شود تا هنگام تغییر وضعیت پاک نشود
-          ...(course.installmentTemplate && course.installmentTemplate.length > 0
-            ? {
-                installments: course.installmentTemplate.map((t) => ({
-                  dueDate: t.dueDate,
-                })),
-              }
-            : {}),
         }),
       });
       toast.success(
@@ -812,27 +740,26 @@ export function CoursesModule() {
       return;
     }
 
-    // — اعتبارسنجی طرح اقساط (وقتی گزینه اقساطی فعال است) —
-    const installmentPlan =
-      numbers.installmentTuition > 0 ? form.installments : [];
+    // — اعتبارسنجی طرح اقساط (وقتی گزینه اقساطی فعال است) — تعداد و فاصله‌ی
+    // روزانه‌ی اقساط از روز ثبت‌نام؛ سررسید هر قسط خودکار محاسبه می‌شود —
+    const installmentCount =
+      numbers.installmentTuition > 0 ? toInt(form.installmentCount) : 0;
+    const installmentIntervalDays = toInt(form.installmentIntervalDays);
     if (numbers.installmentTuition > 0) {
-      if (installmentPlan.length < 1) {
+      if (installmentCount < 1 || installmentCount > INSTALLMENT_COUNT_MAX) {
         toast.error(
-          "برای دوره‌ی اقساطی، حداقل یک قسط با تاریخ سررسید تعریف کنید."
+          `تعداد اقساط باید بین ۱ تا ${faDigits(INSTALLMENT_COUNT_MAX)} باشد.`
         );
         return;
       }
-      for (let i = 0; i < installmentPlan.length; i++) {
-        if (!installmentPlan[i]) {
-          toast.error(
-            `تاریخ سررسید قسط ${faDigits(i + 1)} را مشخص کنید.`
-          );
-          return;
-        }
-        if (Number.isNaN(new Date(installmentPlan[i]).getTime())) {
-          toast.error(`تاریخ سررسید قسط ${faDigits(i + 1)} معتبر نیست.`);
-          return;
-        }
+      if (
+        installmentIntervalDays < 1 ||
+        installmentIntervalDays > INSTALLMENT_INTERVAL_MAX
+      ) {
+        toast.error(
+          `فاصله‌ی اقساط باید بین ۱ تا ${faDigits(INSTALLMENT_INTERVAL_MAX)} روز باشد.`
+        );
+        return;
       }
     }
 
@@ -858,6 +785,11 @@ export function CoursesModule() {
       prerequisites,
       instructor: form.instructor.trim(),
       ...numbers,
+      installmentCount: installmentCount > 0 ? installmentCount : DEFAULT_INSTALLMENT_COUNT,
+      installmentIntervalDays:
+        installmentIntervalDays > 0
+          ? installmentIntervalDays
+          : DEFAULT_INSTALLMENT_INTERVAL_DAYS,
       schedule: form.schedule.trim(),
       icon: form.icon,
       imageUrl: form.imageUrl.trim(),
@@ -866,7 +798,6 @@ export function CoursesModule() {
       published: form.status === "published",
       finished: form.status === "finished",
       groups,
-      installments: installmentPlan.map((dueDate) => ({ dueDate })),
     };
 
     setSaving(true);
@@ -1149,13 +1080,11 @@ export function CoursesModule() {
                                     {course.installmentTuition > 0
                                       ? ` · اقساطی ${faAmount(
                                           course.installmentTuition
-                                        )} (${
-                                          (course.installmentTemplate?.length ?? 0) > 0
-                                            ? `${faDigits(
-                                                course.installmentTemplate!.length
-                                              )} قسط`
-                                            : "پیش‌فرض"
-                                        })`
+                                        )} (${faDigits(
+                                          course.installmentCount > 0
+                                            ? course.installmentCount
+                                            : 3
+                                        )} قسط)`
                                       : ""}
                                   </>
                                 ) : (
@@ -2034,7 +1963,7 @@ export function CoursesModule() {
                 </p>
               </div>
 
-              {/* — طرح اقساطی دوره: تعداد و تاریخ سررسید هر قسط — */}
+              {/* — طرح اقساطی دوره: تعداد و فاصله‌ی روزانه از روز ثبت‌نام — */}
               {form.installmentTuition.trim() !== "" &&
               toInt(form.installmentTuition) > 0 ? (
                 <div className="space-y-4 rounded-xl border border-violet-500/25 bg-violet-500/[0.04] p-4 sm:col-span-2 dark:border-violet-400/20 dark:bg-violet-400/[0.04]">
@@ -2042,10 +1971,14 @@ export function CoursesModule() {
                     <div className="flex items-center gap-2">
                       <CalendarClock className="size-4 text-violet-600 dark:text-violet-300" />
                       <p className="text-xs font-black text-foreground">
-                        طرح اقساطی این دوره — سررسید هر قسط
+                        طرح اقساطی این دوره — فاصله‌ی اقساط از روز ثبت‌نام
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                  </div>
+
+                  {/* تعداد اقساط + فاصله‌ی روزانه */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
                       <Label
                         htmlFor="course-inst-count"
                         className="text-[0.65rem] font-black text-muted-foreground"
@@ -2056,95 +1989,87 @@ export function CoursesModule() {
                         id="course-inst-count"
                         type="number"
                         min={1}
-                        max={36}
-                        value={form.installments.length}
+                        max={INSTALLMENT_COUNT_MAX}
+                        value={form.installmentCount}
                         onChange={(e) =>
-                          setInstallmentCount(Number(e.target.value))
+                          set("installmentCount", e.target.value)
                         }
                         dir="ltr"
-                        className="h-9 w-20 rounded-lg bg-foreground/[0.03] text-center text-sm font-black dark:bg-white/[0.04]"
+                        className="h-10 rounded-lg bg-foreground/[0.03] text-center text-sm font-black dark:bg-white/[0.04]"
                       />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        onClick={addInstallment}
-                        disabled={form.installments.length >= 36}
-                        aria-label="افزودن قسط"
-                        title="افزودن قسط"
-                        className="size-9 rounded-lg"
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="course-inst-interval"
+                        className="text-[0.65rem] font-black text-muted-foreground"
                       >
-                        <Plus className="size-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        onClick={removeInstallment}
-                        disabled={form.installments.length <= 1}
-                        aria-label="حذف آخرین قسط"
-                        title="حذف آخرین قسط"
-                        className="size-9 rounded-lg"
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
+                        فاصله‌ی هر قسط از قسط قبل (روز)
+                      </Label>
+                      <Input
+                        id="course-inst-interval"
+                        type="number"
+                        min={1}
+                        max={INSTALLMENT_INTERVAL_MAX}
+                        value={form.installmentIntervalDays}
+                        onChange={(e) =>
+                          set("installmentIntervalDays", e.target.value)
+                        }
+                        dir="ltr"
+                        className="h-10 rounded-lg bg-foreground/[0.03] text-center text-sm font-black dark:bg-white/[0.04]"
+                      />
                     </div>
                   </div>
 
-                  {/* ردیف هر قسط: شماره + سررسید + سهم مبلغ */}
+                  {/* پیش‌نمایش طرح: سررسید هر قسط نسبت به روز ثبت‌نام + سهم مبلغ */}
                   <div className="grid gap-2.5 sm:grid-cols-2">
-                    {form.installments.map((dueDate, i) => {
-                      const shares = installmentShares(
-                        toInt(form.installmentTuition),
-                        form.installments.length
-                      );
-                      const amount = shares[i] ?? 0;
-                      return (
-                        <div
-                          key={i}
-                          className="flex items-center gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] p-3 dark:border-white/[0.08] dark:bg-white/[0.02]"
-                        >
-                          <span
-                            className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-xs font-black text-violet-700 dark:bg-violet-400/15 dark:text-violet-300"
-                            aria-hidden
+                    {Array.from(
+                      { length: Math.min(INSTALLMENT_COUNT_MAX, Math.max(1, toInt(form.installmentCount) || 1)) },
+                      (_, i) => {
+                        const count = Math.max(1, toInt(form.installmentCount) || 1);
+                        const shares = installmentShares(
+                          toInt(form.installmentTuition),
+                          count
+                        );
+                        const amount = shares[i] ?? 0;
+                        const gap = Math.max(1, toInt(form.installmentIntervalDays) || 1);
+                        return (
+                          <div
+                            key={i}
+                            className="flex items-center gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] p-3 dark:border-white/[0.08] dark:bg-white/[0.02]"
                           >
-                            {faDigits(i + 1)}
-                          </span>
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <Label
-                              htmlFor={`course-inst-${i}`}
-                              className="text-[0.6rem] font-bold text-muted-foreground"
+                            <span
+                              className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-xs font-black text-violet-700 dark:bg-violet-400/15 dark:text-violet-300"
+                              aria-hidden
                             >
-                              سررسید قسط {faDigits(i + 1)}
-                              {i === 0 ? " (پرداخت در فرم)" : ""}
-                            </Label>
-                            <JalaliDateField
-                              id={`course-inst-${i}`}
-                              value={dueDate}
-                              onChange={(v) => setInstallmentDate(i, v)}
-                              placeholder="انتخاب سررسید..."
-                              className="h-10 rounded-lg"
-                              ariaLabel={`سررسید قسط ${faDigits(i + 1)} — تقویم شمسی`}
-                            />
-                            <p className="text-[0.6rem] font-bold leading-4 text-muted-foreground">
-                              سهم:{" "}
-                              <span className="tabular-nums text-foreground">
-                                {faAmount(amount)} تومان
-                              </span>
-                            </p>
+                              {faDigits(i + 1)}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[0.7rem] font-black leading-5 text-foreground">
+                                {i === 0
+                                  ? "لحظه‌ی ثبت‌نام (پرداخت در فرم)"
+                                  : `${faDigits(i * gap)} روز بعد از ثبت‌نام`}
+                              </p>
+                              <p className="mt-1 text-[0.6rem] font-bold leading-4 text-muted-foreground">
+                                سهم:{" "}
+                                <span className="tabular-nums text-foreground">
+                                  {faAmount(amount)} تومان
+                                </span>
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      }
+                    )}
                   </div>
 
                   <p className="flex items-start gap-2 text-[0.65rem] leading-5 text-muted-foreground">
-                    <CalendarClock className="mt-0.5 size-3.5 shrink-0 text-violet-600/70 dark:text-violet-300/70" />
-                    پیش‌فرض ۳ قسط است و می‌توانید تعداد را برای همین دوره تغییر
-                    دهید؛ سهم مبلغ هر قسط خودکار از مبلغ کل اقساطی تقسیم می‌شود
-                    (قسط اول در فرم پرداخت می‌شود). این تاریخ‌ها برای ثبت‌نام‌های
-                    جدید این دوره اعمال می‌شود و طرح ثبت‌نام‌های قبلی دست‌نخورده
-                    می‌ماند.
+                    <CalendarRange className="mt-0.5 size-3.5 shrink-0 text-violet-600/70 dark:text-violet-300/70" />
+                    اقساط از روز ثبت‌نامِ هر فرد و با فاصله‌ی تعیین‌شده‌ی شما
+                    محاسبه می‌شوند (مثال: فاصله‌ی ۲۰ روز و ۳ قسط → قسط اول لحظه‌ی
+                    ثبت‌نام، قسط دوم ۲۰ روز بعد، قسط سوم ۴۰ روز بعد)؛ سهم مبلغ
+                    هر قسط خودکار از مبلغ کل اقساطی تقسیم می‌شود و قسط اول در
+                    فرم پرداخت می‌شود. این طرح برای ثبت‌نام‌های جدید اعمال
+                    می‌شود و طرح ثبت‌نام‌های قبلی دست‌نخورده می‌ماند.
                   </p>
                 </div>
               ) : null}

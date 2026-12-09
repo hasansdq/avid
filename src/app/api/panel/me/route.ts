@@ -10,8 +10,13 @@ import {
  * GET /api/panel/me — داده‌ی پنل کاربر (پس از ورود با پیامک).
  *
  * نشست لازم است (کوکی avid_user)؛ کاربر مسدود → نشست باطل و ۴۰۳.
- * پاسخ: { user: {id, firstName, lastName, phone, nationalId, createdAt}, enrollments }
- * (هر ثبت‌نام همراه اقساط خودش و حضور و غیاب جلسات دوره — مرتب بر اساس شماره‌ی قسط/جلسه)
+ * پاسخ: { user: {id, firstName, lastName, phone, nationalId, createdAt},
+ *         enrollments, subordinates }
+ * (هر ثبت‌نام همراه اقساط خودش و حضور و غیاب جلسات دوره — مرتب بر اساس شماره‌ی قسط/جلسه؛
+ *  ثبت‌نام‌ها شامل مواردی است که کاربر در آن‌ها «شخص دیگر» است)
+ * subordinates — حساب‌های واقعیِ ثبت‌نام‌شده توسط این کاربر (به‌عنوان
+ * «شخص دیگر»)، همراه با دوره‌هایی که برایشان ثبت‌نام شده — برای دکمه‌ی
+ * «لیست زیر مجموعه‌ها» در پنل.
  *
  * PUT /api/panel/me — به‌روزرسانی کد ملی (اختیاری) توسط خود کاربر.
  * body: { nationalId: string } — رشته‌ی خالی = حذف کد ملی.
@@ -47,7 +52,11 @@ export async function GET(req: NextRequest) {
     }
 
     const enrollments = await db.enrollment.findMany({
-      where: { userId: user.id },
+      // — ثبت‌نام‌های این کاربر: ثبت‌نام‌هایی که خودش/برایش انجام شده +
+      //   ثبت‌نام‌هایی که در آن‌ها «شخص دیگر» است (ثبت‌نام توسط شخص دیگر)؛
+      //   او با همان شماره‌ی ثبت‌شده وارد سایت می‌شود و دوره‌هایش را در
+      //   پنل خودش می‌بیند.
+      where: { OR: [{ userId: user.id }, { attendeeUserId: user.id }] },
       orderBy: { createdAt: "desc" },
       include: { installments: { orderBy: { index: "asc" } } },
     });
@@ -121,6 +130,55 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    // — زیرمجموعه‌ها — حساب‌های واقعی که با ثبت‌نام «شخص دیگر» توسط این
+    //   کاربر ساخته/یافته شده‌اند؛ همراه با دوره‌هایی که همین کاربر برایشان
+    //   ثبت‌نام کرده (عنوان دوره + نسبت) — برای دکمه‌ی «لیست زیر مجموعه‌ها».
+    const subordinateRows = await db.user.findMany({
+      where: { parentId: user.id },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        nationalId: true,
+        createdAt: true,
+      },
+    });
+    const myOtherEnrollments =
+      subordinateRows.length > 0
+        ? await db.enrollment.findMany({
+            where: {
+              userId: user.id,
+              registrantType: "other",
+              status: { not: "archived" },
+            },
+            orderBy: { createdAt: "asc" },
+            select: {
+              attendeeUserId: true,
+              course: true,
+              attendeeRelation: true,
+            },
+          })
+        : [];
+    const registrationsBySubordinate = new Map<
+      string,
+      { course: string; relation: string | null }[]
+    >();
+    for (const e of myOtherEnrollments) {
+      if (!e.attendeeUserId) continue;
+      let arr = registrationsBySubordinate.get(e.attendeeUserId);
+      if (!arr) {
+        arr = [];
+        registrationsBySubordinate.set(e.attendeeUserId, arr);
+      }
+      arr.push({ course: e.course, relation: e.attendeeRelation });
+    }
+    const subordinates = subordinateRows.map((s) => ({
+      ...s,
+      registrations: registrationsBySubordinate.get(s.id) ?? [],
+    }));
+
     return NextResponse.json(
       {
         user: {
@@ -133,6 +191,8 @@ export async function GET(req: NextRequest) {
           createdAt: user.createdAt,
         },
         enrollments: enriched,
+        // — زیرمجموعه‌ها (اگر هیچ‌کدام نباشد، آرایه‌ی خالی) —
+        subordinates,
       },
       { headers: { "Cache-Control": "no-store" } }
     );

@@ -1,12 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
-import {
-  parseCourse,
-  bad,
-  type CourseGroupInput,
-  type CourseInstallmentInput,
-} from "@/lib/api-helpers";
+import { parseCourse, bad, type CourseGroupInput } from "@/lib/api-helpers";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -72,24 +67,13 @@ async function syncGroups(courseId: string, incoming: CourseGroupInput[]) {
 }
 
 /**
- * همگام‌سازی قالب اقساط دوره — قالب فقط «تعریف» است و ثبت‌نام‌های
- * موجود به ردیف‌های واقعی Installment ارجاع نمی‌دهند؛ بنابراین جایگزینی
- * کامل (حذف + ایجاد مجدد) بی‌خطر است و طرح ثبت‌نام‌های قبلی دست‌نخورده می‌ماند.
+ * همگام‌سازی قالب اقساط قدیمی دوره — از طرح «فاصله‌ی روزانه از روز ثبت‌نام»
+ * (Course.installmentCount + installmentIntervalDays) دیگر قالبی با تاریخ
+ * ثابت نگه نمی‌شود؛ این تابع فقط ردیف‌های قدیمی را پاک می‌کند تا دوره‌ی
+ * ویرایش‌شده بدون تعریف جامانده نماند.
  */
-async function syncInstallmentTemplate(
-  courseId: string,
-  incoming: CourseInstallmentInput[]
-) {
+async function clearLegacyInstallmentTemplate(courseId: string) {
   await db.courseInstallment.deleteMany({ where: { courseId } });
-  if (incoming.length > 0) {
-    await db.courseInstallment.createMany({
-      data: incoming.map((row) => ({
-        courseId,
-        index: row.index,
-        dueDate: new Date(row.dueDate),
-      })),
-    });
-  }
 }
 
 export async function PUT(req: NextRequest, { params }: Params) {
@@ -102,7 +86,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const data = parseCourse(body);
     if (typeof data === "string") return bad(data);
 
-    const { groups, installments, ...courseData } = data;
+    const { groups, ...courseData } = data;
 
     const exists = await db.course.findUnique({ where: { id } });
     if (!exists) return bad("دوره‌ای با این شناسه یافت نشد.", 404);
@@ -116,8 +100,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const blocked = await syncGroups(id, groups);
     if (blocked) return blocked;
 
-    // — همگام‌سازی قالب اقساط (تعداد و سررسیدها) —
-    await syncInstallmentTemplate(id, installments);
+    // — پاک‌سازی قالب اقساط قدیمی (سررسیدها حالا از روز ثبت‌نام محاسبه می‌شوند) —
+    await clearLegacyInstallmentTemplate(id);
 
     return NextResponse.json(course);
   } catch (error) {

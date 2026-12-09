@@ -67,9 +67,11 @@ async function call(url,body,status=200) {
  await db.paymentSettings.upsert({where:{id:'main'},create:{gateway:'test'},update:{gateway:'test'}});
  const data={title:'demo',description:'test',gender:'female',ageMin:10,ageMax:17,cashTuition:150000,installmentTuition:180000};
  await db.course.create({data});
- const other={course:'demo',registrantType:'other',attendeeFirstName:'سارا',attendeeLastName:'نمونه',attendeeGender:'female',attendeeBirthDate:'2013-05-01',attendeeRelation:'فرزند',bringsLaptop:true,paymentMethod:'cash'};
+ const other={course:'demo',registrantType:'other',attendeeFirstName:'سارا',attendeeLastName:'نمونه',attendeeGender:'female',attendeeBirthDate:'2013-05-01',attendeeRelation:'فرزند',attendeePhone:'09123456790',attendeeNationalId:'1234567891',bringsLaptop:true,paymentMethod:'cash'};
  await call('enroll',{course:'demo'},403);
  await call('enroll',{...other,attendeeBirthDate:'1980-01-01'},403);
+ await call('enroll',{...other,discountCode:'MISSING'},400);
+ assert.equal(await db.user.count({where:{phone:other.attendeePhone}}),0);
  const {id}=await call('enroll',other,201);
  const pay=await call('payment/start',{enrollmentId:id});
  await call('enroll',{...other,attendeeFirstName:'مهسا'},409);
@@ -79,12 +81,20 @@ async function call(url,body,status=200) {
  await call('enroll',other,409);
  for(const method of ['cash','installment']){
  const course=method;
- await db.course.create({data:{...data,title:course,ageMax:null,gender:'mixed',cashTuition:0}});
+ await db.course.create({data:{...data,title:course,ageMax:null,gender:'mixed',cashTuition:0,installmentCount:4,installmentIntervalDays:20}});
  const en=await call('enroll',{course,paymentMethod:method,registrantType:'self',bringsLaptop:false},201);
+ if (method === "installment") {
+   const plan = await db.installment.findMany({where:{enrollmentId:en.id},orderBy:{index:"asc"}});
+   const registration = await db.enrollment.findUniqueOrThrow({where:{id:en.id}});
+   assert.deepEqual(plan.map(row=>(row.dueDate-registration.createdAt)/86400000),[0,20,40,60]);
+   assert.equal(plan.reduce((sum,row)=>sum+row.amount,0),180000);
+   await db.course.updateMany({where:{title:course},data:{installmentCount:3}});
+ }
  const pt=await call('payment/start',{enrollmentId:en.id,method});
  if(method==='cash')assert.equal(pt.free,true);
  else assert.match(await call(pt.redirectUrl,undefined,303),/payment=success/);
  const rec=await db.enrollment.findUniqueOrThrow({where:{id:en.id}});
+ if(method==="installment") assert.equal(rec.paymentAmount,45000);
  assert.ok(rec.learnerList);console.log("RESULT",method,rec.paymentAmount,rec.paymentStatus);
  }
  await db.paymentSettings.update({where:{id:"main"},data:{gateway:"zarinpal",zarinpalMerchantId:"mock"}});

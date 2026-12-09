@@ -1,15 +1,11 @@
 import { db } from "@/lib/db";
-import {
-  bad,
-  type CourseGroupInput,
-  type CourseInstallmentInput,
-} from "@/lib/api-helpers";
+import { bad, type CourseGroupInput } from "@/lib/api-helpers";
 
 /**
  * عملیات نوشتنِ دوره — منطق مشترک API مدیر و API استاد.
  *
- * syncGroups و syncInstallmentTemplate عیناً از مسیر مدیر دوره‌ها
- * (src/app/api/admin/courses/[id]/route.ts) استخراج شده‌اند تا رفتار ویرایش
+ * syncGroups عیناً از مسیر مدیر دوره‌ها
+ * (src/app/api/admin/courses/[id]/route.ts) استخراج شده است تا رفتار ویرایش
  * دوره از هر دو پنل یکسان بماند؛ پیام‌های فارسی و محافظِ ثبت‌نام فعال
  * (۴۰۹ هنگام حذف گروه دارای پیش‌ثبت‌نام) حفظ شده است.
  */
@@ -86,22 +82,11 @@ export async function syncGroups(courseId: string, incoming: CourseGroupInput[])
 }
 
 /**
- * همگام‌سازی قالب اقساط دوره — قالب فقط «تعریف» است و ثبت‌نام‌های
- * موجود به ردیف‌های واقعی Installment ارجاع نمی‌دهند؛ بنابراین جایگزینی
- * کامل (حذف + ایجاد مجدد) بی‌خطر است و طرح ثبت‌نام‌های قبلی دست‌نخورده می‌ماند.
+ * پاک‌سازی قالب اقساط قدیمی دوره — طرح اقساط حالا بر پایه‌ی «فاصله‌ی
+ * روزانه از روز ثبت‌نام» روی خود دوره است (Course.installmentCount و
+ * Course.installmentIntervalDays) و دیگر ردیفی با تاریخ ثابت نگه نمی‌شود؛
+ * طرح واقعی ثبت‌نام‌های قبلی (Installment) دست‌نخورده می‌ماند.
  */
-export async function syncInstallmentTemplate(
-  courseId: string,
-  incoming: CourseInstallmentInput[]
-) {
+export async function clearLegacyInstallmentTemplate(courseId: string) {
   await db.courseInstallment.deleteMany({ where: { courseId } });
-  if (incoming.length > 0) {
-    await db.courseInstallment.createMany({
-      data: incoming.map((row) => ({
-        courseId,
-        index: row.index,
-        dueDate: new Date(row.dueDate),
-      })),
-    });
-  }
 }

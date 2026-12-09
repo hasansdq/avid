@@ -7,6 +7,8 @@ import {
   CalendarClock,
   CheckCircle2,
   Hourglass,
+  IdCard,
+  Laptop,
   Loader2,
   Phone,
   Plus,
@@ -156,6 +158,88 @@ function RegistrantByLine({
         </span>
       ) : null}
     </p>
+  );
+}
+
+/**
+ * شماره تماس و کد ملی فراگیر — برای «شخص دیگر»، تماس و کد ملی خودِ فرد
+ * ثبت‌نام‌شونده نمایش داده می‌شود و شماره حسابِ ثبت‌نام‌کننده در خط کوچک
+ * زیر آن می‌آید؛ برای «خودم» فقط شماره حساب.
+ */
+function ContactInfo({ e }: { e: EnrollmentWithInstallments }) {
+  if (e.registrantType !== "other" || !e.attendeePhone) {
+    return (
+      <a
+        href={`tel:${e.phone}`}
+        dir="ltr"
+        className="flex items-center justify-start gap-1.5 text-xs font-semibold text-teal-600 hover:underline dark:text-teal-300"
+        title="تماس با فراگیر"
+      >
+        <Phone className="size-3" />
+        {e.phone}
+      </a>
+    );
+  }
+  return (
+    <div className="space-y-0.5">
+      <a
+        href={`tel:${e.attendeePhone}`}
+        dir="ltr"
+        className="flex items-center justify-start gap-1.5 text-xs font-semibold text-teal-600 hover:underline dark:text-teal-300"
+        title="تماس با فرد ثبت‌نام‌شونده"
+      >
+        <Phone className="size-3" />
+        {e.attendeePhone}
+      </a>
+      {e.attendeeNationalId ? (
+        <p
+          dir="ltr"
+          className="flex items-center justify-start gap-1.5 text-[0.65rem] font-bold tabular-nums text-muted-foreground"
+          title="کد ملی فرد ثبت‌نام‌شونده"
+        >
+          <IdCard className="size-3" />
+          {e.attendeeNationalId}
+        </p>
+      ) : null}
+      <a
+        href={`tel:${e.phone}`}
+        dir="ltr"
+        className="flex items-center justify-start gap-1.5 text-[0.65rem] font-semibold text-muted-foreground/80 hover:underline"
+        title="شماره موبایل حساب ثبت‌نام‌کننده"
+      >
+        <Phone className="size-3" />
+        حساب: {e.phone}
+      </a>
+    </div>
+  );
+}
+
+/**
+ * نشان لپ‌تاپ شخصی کنار نام فراگیر — سبز: لپ‌تاپ خودش را می‌آورد /
+ * قرمز: از سیستم‌های آموزشگاه استفاده می‌کند؛ همان نشانِ لیست حضور
+ * و غیاب (پاسخ سوال «در کلاس از لپ‌تاپ خودتان استفاده می‌کنید؟»
+ * در مرحله‌ی «تایید ثبت‌نام» فرم ثبت‌نام)
+ */
+function LaptopMark({ e }: { e: EnrollmentWithInstallments }) {
+  return (
+    <span
+      title={
+        e.bringsLaptop
+          ? "لپ‌تاپ شخصی خود را می‌آورد"
+          : "از سیستم‌های آموزشگاه استفاده می‌کند"
+      }
+      aria-label={e.bringsLaptop ? "لپ‌تاپ شخصی دارد" : "لپ‌تاپ شخصی ندارد"}
+      className="inline-flex shrink-0"
+    >
+      <Laptop
+        className={cn(
+          "size-4 shrink-0",
+          e.bringsLaptop
+            ? "text-emerald-500 dark:text-emerald-400"
+            : "text-red-500 dark:text-red-400"
+        )}
+      />
+    </span>
   );
 }
 
@@ -440,16 +524,14 @@ export function CourseLearnersPage({
                   {pending.map((e) => (
                     <TableRow key={e.id}>
                       <TableCell>
-                        <p className="font-bold">{displayName(e)}</p>
+                        <p className="flex items-center gap-1.5 font-bold">
+                          <span className="min-w-0 truncate">
+                            {displayName(e)}
+                          </span>
+                          <LaptopMark e={e} />
+                        </p>
                         <RegistrantByLine e={e} className="mt-0.5" />
-                        <a
-                          href={`tel:${e.phone}`}
-                          dir="ltr"
-                          className="flex items-center justify-start gap-1.5 text-xs font-semibold text-teal-600 hover:underline dark:text-teal-300"
-                        >
-                          <Phone className="size-3" />
-                          {e.phone}
-                        </a>
+                        <ContactInfo e={e} />
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {e.paymentMethod
@@ -518,6 +600,14 @@ export function CourseLearnersPage({
         «اقساط» هر فراگیر تغییر دهید.
       </p>
 
+      {/* — راهنمای نشان لپ‌تاپ — */}
+      <p className="flex items-start gap-2 text-[0.7rem] leading-6 text-muted-foreground">
+        <Laptop className="mt-0.5 size-3.5 shrink-0 text-emerald-600/70 dark:text-emerald-300/70" />
+        آیکون لپ‌تاپ کنار نام هر فراگیر (اینجا و در حضور و غیاب): سبز =
+        لپ‌تاپ شخصی خود را می‌آورد؛ قرمز = از سیستم‌های آموزشگاه استفاده
+        می‌کند.
+      </p>
+
       {/* — دیالوگ افزودن فراگیر — */}
       <AddLearnerDialog
         course={course}
@@ -576,17 +666,12 @@ function LearnerRow({
   return (
     <TableRow>
       <TableCell>
-        <p className="font-bold">{displayName(e)}</p>
+        <p className="flex items-center gap-1.5 font-bold">
+          <span className="min-w-0 truncate">{displayName(e)}</span>
+          <LaptopMark e={e} />
+        </p>
         <RegistrantByLine e={e} className="mt-0.5" />
-        <a
-          href={`tel:${e.phone}`}
-          dir="ltr"
-          className="flex items-center justify-start gap-1.5 text-xs font-semibold text-teal-600 hover:underline dark:text-teal-300"
-          title="تماس با فراگیر"
-        >
-          <Phone className="size-3" />
-          {e.phone}
-        </a>
+        <ContactInfo e={e} />
       </TableCell>
       {grouped ? (
         <TableCell>
@@ -716,7 +801,10 @@ function LearnerCard({
     <li className="glass rounded-2xl p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-black">{displayName(e)}</p>
+          <p className="flex items-center gap-1.5 truncate text-sm font-black">
+            <span className="min-w-0 truncate">{displayName(e)}</span>
+            <LaptopMark e={e} />
+          </p>
           <RegistrantByLine e={e} className="mt-0.5" />
           <a
             href={`tel:${e.phone}`}

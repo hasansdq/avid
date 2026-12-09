@@ -41,6 +41,8 @@ export const RATE_LIMITS = {
   otpVerifyPhone: { max: 20, windowMs: 15 * 60_000 },
   /** تایید کد OTP — به‌ازای IP */
   otpVerifyIp: { max: 60, windowMs: 15 * 60_000 },
+  /** پیش‌بررسی «تکراری‌نبودن شخص در دوره» — به‌ازای IP (فرم ثبت‌نام) */
+  participantCheckIp: { max: 120, windowMs: 15 * 60_000 },
 } satisfies Record<string, RatePolicy>;
 
 export interface RateResult {

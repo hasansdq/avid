@@ -103,10 +103,9 @@ export async function POST(req: NextRequest) {
     }
 
     // دوره‌ی انتخاب‌شده — شهریه از رکورد خود دوره خوانده می‌شود؛
-    // قالب اقساط دوره (در صورت وجود) تعداد اقساط را تعیین می‌کند
+    // تعداد اقساط هم فیلد خود دوره است (پیش‌فرض سراسری در نبود آن)
     const course = await db.course.findFirst({
       where: { title: enrollment.course },
-      include: { installmentTemplate: { orderBy: { index: "asc" } } },
     });
     if (!course) {
       return NextResponse.json(
@@ -118,12 +117,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // — تعداد اقساط مؤثر: قالب اختصاصی دوره یا پیش‌فرض سراسری —
+    // — تعداد اقساط مؤثر: فیلد خود دوره یا پیش‌فرض سراسری —
     const effectiveSettings = {
       ...settings,
       installmentCount:
-        course.installmentTemplate.length > 0
-          ? course.installmentTemplate.length
+        course.installmentCount > 0
+          ? course.installmentCount
           : settings.installmentCount,
     };
 
@@ -139,7 +138,17 @@ export async function POST(req: NextRequest) {
       : "cash";
     // — تخفیف اعمال‌شده‌ی همین ثبت‌نام (در صورت استفاده از کد) —
     const discountAmount = enrollment.discountAmount ?? 0;
-    const amount = payableAmount(
+    // Existing plans retain their agreed first payment when course settings change.
+    const firstInstallment = method === "installment"
+      ? await db.installment.findFirst({
+          where: { enrollmentId, index: 1 },
+          select: { amount: true, status: true },
+        })
+      : null;
+    if (firstInstallment?.status === "paid") {
+      return NextResponse.json({ error: "قسط اول قبلاً پرداخت شده است." }, { status: 409 });
+    }
+    const amount = firstInstallment?.amount ?? payableAmount(
       course,
       effectiveSettings,
       method,

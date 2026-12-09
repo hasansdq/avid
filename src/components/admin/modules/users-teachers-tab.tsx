@@ -49,7 +49,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { apiFetch, toastApiError } from "@/components/admin/api";
-import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
+import { ConfirmDeleteUser, type UserDeleteMode } from "@/components/admin/shared/confirm-delete-user";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { TableSkeleton } from "@/components/admin/shared/table-skeleton";
 import { btnGradient, tileGradient } from "@/components/admin/shared/styles";
@@ -208,7 +208,7 @@ export function TeachersTab({
   onPayments: (user: User) => void;
   onToggleBlock: (user: User) => void;
   onDemote: (teacher: TeacherWithStats) => void;
-  onDelete: (user: User) => void;
+  onDelete: (user: User, mode: UserDeleteMode) => void;
 }) {
   const [q, setQ] = useState("");
 
@@ -347,11 +347,12 @@ export function TeachersTab({
         >
           <UserMinus className="size-4" />
         </Button>
-        {/* حذف حساب استاد */}
-        <ConfirmDelete
+        {/* حذف حساب استاد — دو روش معمولی/کامل (مثل کاربران) */}
+        <ConfirmDeleteUser
           title="حذف استاد"
-          description={`حساب استاد «${displayName(teacher)}» حذف شود؟ دوره‌ها، کلاس‌ها و استریم‌های ساخته‌شده‌ی او باقی می‌مانند ولی مالکِ استاد ندارند؛ ثبت‌نام‌هایش بدون حساب کاربری می‌ماند و نشست ورودش بسته می‌شود.`}
-          onConfirm={() => onDelete(teacher)}
+          name={displayName(teacher)}
+          isTeacher
+          onConfirm={(mode) => onDelete(teacher, mode)}
         >
           <Button
             variant="ghost"
@@ -365,7 +366,7 @@ export function TeachersTab({
           >
             <Trash2 className="size-4" />
           </Button>
-        </ConfirmDelete>
+        </ConfirmDeleteUser>
       </div>
     );
   }

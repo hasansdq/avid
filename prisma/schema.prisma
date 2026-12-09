@@ -100,6 +100,8 @@ model Course {
   price       Int      @default(0) // تومان؛ صفر یعنی رایگان
   cashTuition        Int      @default(10000000) // شهریه نقدی این دوره (تومان)
   installmentTuition Int      @default(12000000) // مبلغ کل اقساطی این دوره (تومان)؛ صفر = بدون گزینه اقساطی
+  installmentCount   Int      @default(3) // تعداد اقساط این دوره (وقتی شهریه‌ی اقساطی مثبت است)؛ سررسیدها از روز ثبت‌نام ساخته می‌شوند
+  installmentIntervalDays Int @default(30) // فاصله‌ی روزانه‌ی اقساط از روز ثبت‌نام — قسط k: ثبت‌نام + (k-1)×این فاصله
   capacity    Int      @default(0) // ظرفیت دوره (نفر)؛ صفر = بدون محدودیت — آنلاین معمولاً ۲۰؛ حضوری = مجموع ظرفیت گروه‌ها
   systemCapacity Int   @default(0) // تعداد سیستم‌های موجود آموزشگاه برای این دوره (نفر)؛ صفر = بدون محدودیت — پر شدن آن یعنی ثبت‌نام فقط با «لپ‌تاپ خودم را می‌آورم» ممکن است
   schedule    String   @default("") // زمان‌بندی (مخصوص دوره‌های حضوری)
@@ -125,8 +127,8 @@ model Course {
   // گروه‌های زمان‌بندی بخش حضوری دوره‌های حضوری/ترکیبی — هر گروه زمان‌بندی و ظرفیت جداگانه دارد
   groups      CourseGroup[]
 
-  // — قالب اقساط دوره — تعداد و تاریخ سررسید هر قسط (اختیاری؛
-  // خالی = تعداد از تنظیمات سراسری و سررسید ۳۰ روزه خودکار)
+  // — قالب اقساط دوره (قدیمی — از طرح «فاصله‌ی روزانه از روز ثبت‌نام» دیگر
+  // استفاده نمی‌شود و فقط برای سازگاری پشتیبان‌ها نگه داشته شده است) —
   installmentTemplate CourseInstallment[]
 
   // جلسات حضور و غیاب دوره — یک ردیف برای هر جلسه‌ی فعال‌شده/برگزارشده
@@ -374,7 +376,21 @@ model Enrollment {
   attendeeAge       Int? // تصویر لحظه‌ای سن فرد ثبت‌نام‌شونده (از تاریخ تولد محاسبه‌شده هنگام ثبت‌نام)
   attendeeRelation  String? // نسبت با ثبت‌نام‌کننده (مثلاً: فرزندم)
 
-  // — پیوند به حساب کاربری تاییدشده —
+  // — تماس و هویت فرد ثبت‌نام‌شونده (وقتی «شخص دیگر» ثبت‌نام می‌شود؛
+  // هر دو الزامی) — «هر شخص در هر دوره فقط یک بار»: تطابق شماره تماس و
+  // کد ملی در همان دوره بررسی می‌شود تا یک نفر دو بار (خودش و/یا به‌عنوان
+  // شخص دیگرِ ثبت‌نام‌شده توسط حساب دیگری) در یک دوره جا نگیرد.
+  attendeePhone      String? // شماره تماس فرد ثبت‌نام‌شونده (09xxxxxxxxx)
+  attendeeNationalId String? // کد ملی فرد ثبت‌نام‌شونده (۱۰ رقم با رقم کنترل)
+
+  // — پیوند به حساب واقعی «شخص دیگر» — با ثبت‌نامِ او در دوره، حساب کاربری
+  // واقعی با همان شماره‌ی تماس/کد ملی ساخته یا یافته می‌شود (قاعده‌ی
+  // «هر کد ملی فقط یک بار در سیستم»)؛ آن شخص با همان شماره‌ی ثبت‌شده
+  // وارد سایت می‌شود و این پیوند، ثبت‌نامش را به حسابش می‌رساند.
+  attendeeUser   User?    @relation("EnrollmentAttendee", fields: [attendeeUserId], references: [id], onDelete: SetNull)
+  attendeeUserId String?
+
+  // — پیوند به حساب کاربری تاییدشده (ثبت‌نام‌کننده) —
   user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   userId         String?
 
@@ -410,6 +426,12 @@ model Enrollment {
 
   // — حضور و غیاب این ثبت‌نام در جلسات دوره —
   attendanceRecords AttendanceRecord[]
+
+  // — جست‌وجوی سریع «تکراری‌نبودن شخص در هر دوره» (کد ملی/شماره تماس) —
+  @@index([course, attendeeNationalId])
+  @@index([course, attendeePhone])
+  // — یافتن سریع ثبت‌نام‌های یک «شخص دیگر»ی مشخص (پنل خودش) —
+  @@index([attendeeUserId])
 }
 
 // جلسه‌ی حضور و غیاب یک دوره — با فعال‌سازی چک‌باکس سر ستون ساخته می‌شود؛
@@ -473,11 +495,25 @@ model User {
   // درآمد» پنلش ثبت می‌کند؛ مدیر هم از تب «درآمد استاد و شبا» در دیالوگ
   // «پرداختی‌ها و اقساط» می‌تواند آن را ویرایش کند.
   shabaNumber String?
+
+  // — زیرمجموعه‌ها — وقتی کاربر «شخص دیگر» را در دوره ثبت‌نام می‌کند، برای
+  // آن شخص حساب کاربری واقعی با همان شماره‌ی تماس/کد ملیِ واردشده ساخته
+  // (یا یافته) می‌شود؛ آن شخص با همان شماره وارد سایت می‌شود. parentId =
+  // ثبت‌نام‌کننده‌ای که او را معرفی کرده (والد)؛ حذف والد فقط پیوند را
+  // می‌شکند و حساب زیرمجموعه می‌ماند.
+  parent       User?  @relation("UserSubordinates", fields: [parentId], references: [id], onDelete: SetNull)
+  parentId     String?
+  subordinates User[] @relation("UserSubordinates")
+  @@index([parentId])
+
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
 
   sessions   UserSession[]
   enrollments Enrollment[]
+  // — ثبت‌نام‌هایی که این کاربر در آن‌ها «شخص دیگر» است (ثبت‌نام توسط
+  // شخص دیگری) — برای پنل خودش —
+  attendedEnrollments Enrollment[] @relation("EnrollmentAttendee")
   examAttempts ExamAttempt[]
   certificates Certificate[]
   classMemberships ClassMembership[]

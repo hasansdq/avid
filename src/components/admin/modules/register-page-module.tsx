@@ -33,7 +33,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { btnGradient, tileGradient } from "@/components/admin/shared/styles";
-import { siteTextMaxLen } from "@/lib/site-texts";
+import {
+  ENROLL_TITLE_COURSE_TOKEN,
+  siteTextMaxLen,
+} from "@/lib/site-texts";
 import { faDigits } from "@/lib/fa";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +52,8 @@ import { cn } from "@/lib/utils";
  *    صفحه برمی‌گردد
  *  • متن‌های سربرگ صفحه‌ی فهرست — نشان، تیتر و توضیح (هم‌ارز ویرایشگر مدادی)
  *    با پیش‌نمایش زنده
+ *  • تیتر و توضیح صفحه‌ی «ثبت‌نام و پرداخت» (/enroll) — بالای فرم مراحل
+ *    ثبت‌نام؛ در تیتر، به‌جای {course} نام دوره‌ی انتخاب‌شده نمایش داده می‌شود
  *  • متن قوانین ثبت‌نام — تیتر و متن چندماده‌ای که در صفحه‌ی «ثبت‌نام و
  *    پرداخت» پیش از ثبت نهایی (و در فرم صفحه‌ی اول) نمایش داده می‌شود
  */
@@ -136,9 +141,11 @@ const FLOW_STEPS: {
 /** سقف طول پیام قفل — هم‌ارز اعتبارسنجی سرور */
 const LOCK_MESSAGE_MAX_LEN = 300;
 
-/** گروه‌بندی فیلدهای متن در دو کارت: متن‌های صفحه / متن قوانین */
-function textGroup(key: string): "page" | "terms" {
-  return key.startsWith("enrollTerms") ? "terms" : "page";
+/** گروه‌بندی فیلدهای متن در سه کارت: صفحه‌ی فهرست / صفحه‌ی پرداخت / قوانین */
+function textGroup(key: string): "page" | "enroll" | "terms" {
+  if (key.startsWith("enrollTerms")) return "terms";
+  if (key.startsWith("enrollPage")) return "enroll";
+  return "page";
 }
 
 /** برچسب کوتاه هر جایگاه در کارت متن‌های صفحه */
@@ -153,11 +160,18 @@ const TERMS_FIELD_LABELS: Record<string, string> = {
   "enrollTerms.body": "متن قوانین (هر خط یک ماده)",
 };
 
+const ENROLL_FIELD_LABELS: Record<string, string> = {
+  "enrollPage.title": "تیتر",
+  "enrollPage.description": "توضیح زیر تیتر",
+};
+
 export function RegisterPageModule() {
   const [state, setState] = useState<RegisterPageState | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingLock, setSavingLock] = useState(false);
-  const [savingTexts, setSavingTexts] = useState<"page" | "terms" | null>(null);
+  const [savingTexts, setSavingTexts] = useState<
+    "page" | "enroll" | "terms" | null
+  >(null);
 
   // — پیش‌نویس قفل —
   const [locked, setLocked] = useState(false);
@@ -171,7 +185,7 @@ export function RegisterPageModule() {
    * تا ذخیره‌ی یک کارت، ویرایش‌های ذخیره‌نشده‌ی کارت‌های دیگر را پاک نکند.
    */
   const apply = useCallback(
-    (data: RegisterPageState, scope?: "lock" | "page" | "terms") => {
+    (data: RegisterPageState, scope?: "lock" | "page" | "enroll" | "terms") => {
       setState(data);
       if (!scope || scope === "lock") {
         setLocked(data.locked);
@@ -210,7 +224,7 @@ export function RegisterPageModule() {
     ? locked !== state.locked || lockMessage.trim() !== state.lockMessage
     : false;
   const isGroupDirty = useCallback(
-    (group: "page" | "terms") =>
+    (group: "page" | "enroll" | "terms") =>
       state
         ? state.texts
             .filter((t) => textGroup(t.key) === group)
@@ -242,7 +256,7 @@ export function RegisterPageModule() {
     }
   }
 
-  async function saveTexts(group: "page" | "terms") {
+  async function saveTexts(group: "page" | "enroll" | "terms") {
     if (!state) return;
     try {
       setSavingTexts(group);
@@ -261,7 +275,9 @@ export function RegisterPageModule() {
       toast.success(
         group === "terms"
           ? "متن قوانین ثبت‌نام ذخیره شد."
-          : "متن‌های صفحه‌ی ثبت‌نام ذخیره شد."
+          : group === "enroll"
+            ? "تیتر و توضیح صفحه‌ی پرداخت ذخیره شد."
+            : "متن‌های صفحه‌ی ثبت‌نام ذخیره شد."
       );
     } catch (error) {
       toastApiError(error);
@@ -275,7 +291,11 @@ export function RegisterPageModule() {
   }
 
   /** رندر یک فیلد متن — Input برای عناوین کوتاه، Textarea برای متن‌های بلند */
-  function renderField(t: RegisterTextState, labelOverride?: string) {
+  function renderField(
+    t: RegisterTextState,
+    labelOverride?: string,
+    hint?: string
+  ) {
     const value = drafts[t.key] ?? "";
     const maxLen = siteTextMaxLen(t.key);
     const label = labelOverride ?? t.label;
@@ -337,7 +357,7 @@ export function RegisterPageModule() {
         )}
         <div className="flex items-center justify-between gap-2">
           <p className="text-[0.65rem] leading-4 text-muted-foreground">
-            خالی = متن پیش‌فرض قطعه‌ی سایت.
+            {hint ?? "خالی = متن پیش‌فرض قطعه‌ی سایت."}
           </p>
           <span className="shrink-0 text-[0.65rem] tabular-nums text-muted-foreground">
             {value.length.toLocaleString("fa-IR")}/
@@ -351,9 +371,25 @@ export function RegisterPageModule() {
   const pageTexts = (state?.texts ?? []).filter(
     (t) => textGroup(t.key) === "page"
   );
+  const enrollTexts = (state?.texts ?? []).filter(
+    (t) => textGroup(t.key) === "enroll"
+  );
   const termsTexts = (state?.texts ?? []).filter(
     (t) => textGroup(t.key) === "terms"
   );
+
+  /* — پیش‌نمایش زنده‌ی سربرگ صفحه‌ی پرداخت (/enroll) — توکن {course} با نام
+     دوره‌ی نمونه جایگزین می‌شود و همان افکت گرادیان قطعه را می‌گیرد */
+  const sampleCourseName =
+    state?.overview?.sampleCourseTitle || "دوره‌ی نمونه";
+  const enrollTitlePreview =
+    drafts["enrollPage.title"] ||
+    enrollTexts.find((t) => t.key === "enrollPage.title")?.default ||
+    "ثبت‌نام و پرداخت دوره‌ی {course}";
+  const enrollDescriptionPreview =
+    drafts["enrollPage.description"] ||
+    enrollTexts.find((t) => t.key === "enrollPage.description")?.default ||
+    "";
 
   return (
     <div className="space-y-6">
@@ -751,6 +787,95 @@ export function RegisterPageModule() {
             </CardContent>
           </Card>
 
+          {/* — کارت تیتر و توضیح صفحه‌ی «ثبت‌نام و پرداخت» — */}
+          <Card className="border-foreground/[0.08] dark:border-white/[0.08]">
+            <CardContent className="space-y-4 p-5 sm:p-6">
+              <div className="flex items-start gap-3">
+                <span
+                  className={cn(
+                    "flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 text-teal-950 shadow-lg shadow-teal-500/25 dark:from-teal-300 dark:to-emerald-400 dark:text-teal-950"
+                  )}
+                >
+                  <CreditCard className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-base font-black text-foreground">
+                    تیتر و توضیح صفحه‌ی «ثبت‌نام و پرداخت»
+                  </h3>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    تیتر و توضیح بالای فرم مراحل ثبت‌نام در صفحه‌ی /enroll —
+                    همان متن‌هایی که با مداد روی سایت هم قابل ویرایش‌اند. در
+                    تیتر، به‌جای {ENROLL_TITLE_COURSE_TOKEN} نام دوره‌ی
+                    انتخاب‌شده (با افکت گرادیان) نمایش داده می‌شود.
+                  </p>
+                </div>
+              </div>
+
+              {/* پیش‌نمایش زنده — همان سربرگی که بازدیدکننده بالای فرم /enroll می‌بیند */}
+              <div className="relative overflow-hidden rounded-2xl border border-foreground/[0.07] bg-background p-6 dark:border-white/[0.07]">
+                <div className="pointer-events-none absolute -top-10 right-1/4 size-40 rounded-full bg-teal-500/[0.08] blur-3xl dark:bg-teal-400/[0.06]" />
+                <p className="relative text-[0.6rem] font-bold text-muted-foreground">
+                  پیش‌نمایش سربرگ /enroll — نمونه با دوره‌ی «{sampleCourseName}»:
+                </p>
+                <p className="relative mt-2 text-xl font-black leading-[1.35] tracking-tight text-foreground md:text-2xl">
+                  {enrollTitlePreview
+                    .split(ENROLL_TITLE_COURSE_TOKEN)
+                    .map((part, i) => (
+                      <span key={i}>
+                        {i > 0 ? (
+                          <span className="text-gradient">
+                            {sampleCourseName}
+                          </span>
+                        ) : null}
+                        {part}
+                      </span>
+                    ))}
+                </p>
+                <p className="relative mt-2 max-w-2xl text-xs leading-6 text-muted-foreground md:text-sm md:leading-7">
+                  {enrollDescriptionPreview}
+                </p>
+                <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2.5 py-1 text-[0.6rem] font-black text-teal-700 dark:bg-teal-400/10 dark:text-teal-300">
+                  پیش‌نمایش
+                </span>
+              </div>
+
+              <div className="grid gap-5">
+                {enrollTexts.map((t) =>
+                  renderField(
+                    t,
+                    ENROLL_FIELD_LABELS[t.key],
+                    t.key === "enrollPage.title"
+                      ? "به‌جای {course} نام دوره‌ی انتخاب‌شده نمایش داده می‌شود — خالی = پیش‌فرض قطعه."
+                      : undefined
+                  )
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-foreground/[0.07] pt-4 dark:border-white/[0.07]">
+                <Button
+                  variant="outline"
+                  className="h-10 rounded-xl px-4 text-sm font-bold"
+                  disabled={!isGroupDirty("enroll") || savingTexts !== null}
+                  onClick={() => void load()}
+                >
+                  لغو تغییرات
+                </Button>
+                <Button
+                  className={cn("h-10 rounded-xl px-5 text-sm", btnGradient)}
+                  disabled={!isGroupDirty("enroll") || savingTexts !== null}
+                  onClick={() => void saveTexts("enroll")}
+                >
+                  {savingTexts === "enroll" ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Save className="size-4" />
+                  )}
+                  ذخیره‌ی تیتر و توضیح
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
           {/* — کارت متن قوانین ثبت‌نام — */}
           <Card className="border-foreground/[0.08] dark:border-white/[0.08]">
             <CardContent className="space-y-4 p-5 sm:p-6">
@@ -806,7 +931,7 @@ export function RegisterPageModule() {
               <p className="flex items-center gap-1.5 text-[0.65rem] leading-5 text-muted-foreground">
                 <ShieldCheck className="size-3.5 shrink-0" />
                 متن‌ها بلافاصله پس از ذخیره اعمال می‌شوند: سربرگ در /register،
-                قوانین در صفحه‌ی پرداخت (/enroll) و فرم صفحه‌ی اول.
+                تیتر و توضیح و قوانین در صفحه‌ی پرداخت (/enroll) و فرم صفحه‌ی اول.
               </p>
             </CardContent>
           </Card>

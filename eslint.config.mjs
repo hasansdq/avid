@@ -49,7 +49,9 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "no-useless-escape": "off",
   },
 }, {
-  ignores: ["node_modules/**", ".next/**", ".next-prod/**", "out/**", "build/**", "next-env.d.ts", "examples/**", "skills"]
+  // «scripts/تست‌های سندباکس» — اسکریپت‌های کمکی Node (CommonJS) خارج از
+  // بسته‌ی Next؛ require در آنها مجاز است.
+  ignores: ["node_modules/**", ".next/**", ".next-prod/**", "out/**", "build/**", "next-env.d.ts", "examples/**", "skills", "tmp-scripts/**", "tests/*.cjs"]
 }];
 
 export default eslintConfig;

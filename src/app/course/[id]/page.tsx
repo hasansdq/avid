@@ -54,9 +54,6 @@ export default async function CoursePageRoute({ params }: PageProps) {
 
   const course = await db.course.findFirst({
     where: { id, published: true, finished: false },
-    include: {
-      installmentTemplate: { orderBy: { index: "asc" } },
-    },
   });
   if (!course) notFound();
 
@@ -95,7 +92,9 @@ export default async function CoursePageRoute({ params }: PageProps) {
           <main className="flex-1 pb-10 lg:pb-16">
             <CourseDetail
               course={course}
-              installmentCount={course.installmentTemplate.length}
+              installmentCount={
+                course.installmentCount > 0 ? course.installmentCount : 0
+              }
               availability={availability}
             />
           </main>

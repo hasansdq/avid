@@ -50,7 +50,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { apiFetch, toastApiError } from "@/components/admin/api";
-import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
+import { ConfirmDeleteUser, type UserDeleteMode } from "@/components/admin/shared/confirm-delete-user";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { InstallmentsDialog } from "@/components/admin/shared/installments-dialog";
 import { TeacherPaymentsDialog } from "@/components/admin/shared/teacher-payments-dialog";
@@ -1341,11 +1341,25 @@ export function UsersModule() {
     }
   }
 
-  /** حذف کاربر (از تب کاربران یا اساتید) — ثبت‌نام‌ها باقی می‌مانند */
-  async function handleDelete(user: User) {
+  /** حذف کاربر (از تب کاربران یا اساتید) — دو روش:
+   *  • معمولی = روش کنونی؛ ثبت‌نام‌ها و اطلاعات او در دیتابیس حفظ می‌شود
+   *  • کامل = حساب + همه‌ی ثبت‌نام‌های او برای همیشه پاک می‌شود تا با
+   *    ثبت‌نام مجدد با همان شماره، هیچ داده‌ی قبلی نبیند */
+  async function handleDelete(user: User, mode: UserDeleteMode) {
     try {
-      await apiFetch(`/api/admin/users/${user.id}`, { method: "DELETE" });
-      toast.success(`کاربر «${displayName(user)}» حذف شد`);
+      const result = await apiFetch<{ removedEnrollments: number }>(
+        `/api/admin/users/${user.id}?mode=${mode}`,
+        { method: "DELETE" }
+      );
+      toast.success(
+        mode === "complete"
+          ? `حساب «${displayName(user)}» و ${faDigits(
+              result.removedEnrollments
+            )} ثبت‌نام او برای همیشه حذف شد`
+          : `کاربر «${displayName(
+              user
+            )}» حذف شد؛ ثبت‌نام‌های او در دیتابیس حفظ شد`
+      );
       // دارایی‌های استاد (دوره/کلاس/استریم) باقی می‌مانند ولی بدون مالک می‌شوند
       await Promise.all([load(), loadTeachers()]);
     } catch (error) {
@@ -1464,10 +1478,10 @@ export function UsersModule() {
             <Ban className="size-4" />
           )}
         </Button>
-        <ConfirmDelete
+        <ConfirmDeleteUser
           title="حذف کاربر"
-          description={`کاربر «${displayName(user)}» حذف شود؟ ثبت‌نام‌های او باقی می‌ماند ولی بدون حساب کاربری خواهند بود و نشست ورودش بسته می‌شود.`}
-          onConfirm={() => handleDelete(user)}
+          name={displayName(user)}
+          onConfirm={(mode) => handleDelete(user, mode)}
         >
           <Button
             variant="ghost"
@@ -1481,7 +1495,7 @@ export function UsersModule() {
           >
             <Trash2 className="size-4" />
           </Button>
-        </ConfirmDelete>
+        </ConfirmDeleteUser>
       </div>
     );
   }

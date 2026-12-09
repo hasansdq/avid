@@ -46,6 +46,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { faDate, faDigits } from "@/lib/fa";
 import {
@@ -698,6 +703,8 @@ export function PanelDashboard({
   >(undefined);
   const [nidOpen, setNidOpen] = React.useState(false);
   const [nidInput, setNidInput] = React.useState("");
+  // — لیست زیر مجموعه‌ها — باز/بسته بودن پاپ‌اور دکمه‌ی کنار «شماره تاییدشده» —
+  const [subsOpen, setSubsOpen] = React.useState(false);
   const [nidError, setNidError] = React.useState<string | null>(null);
   const [nidSaving, setNidSaving] = React.useState(false);
   const nationalId =
@@ -762,6 +769,112 @@ export function PanelDashboard({
   const myCourses = enrollments.filter(
     (e) => e.learnerList && e.status !== "archived"
   );
+
+  // — زیرمجموعه‌ها — حساب‌های واقعیِ ثبت‌نام‌شده به‌عنوان «شخص دیگر»؛ هر یک
+  // با همان شماره‌ی ثبت‌شده وارد سایت می‌شود. دکمه‌ی «لیست زیر مجموعه‌ها»
+  // فقط برای کاربری حداقل یک زیرمجموعه دارد نمایش داده می‌شود؛ ظاهرش
+  // دقیقا مانند نشان «شماره تاییدشده» است و سمت راست همین نشان می‌نشیند.
+  const subordinates = data.subordinates ?? [];
+  const subordinatesButton = subordinates.length > 0 ? (
+    <Popover open={subsOpen} onOpenChange={setSubsOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={subsOpen}
+          title="مشاهده‌ی لیست زیر مجموعه‌ها"
+          className={cn(
+            "inline-flex select-none items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[0.65rem] font-black transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40",
+            "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20",
+            "dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300 dark:hover:bg-emerald-400/20 dark:focus-visible:ring-emerald-400/40"
+          )}
+        >
+          <UsersRound className="size-3" />
+          لیست زیر مجموعه‌ها
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        dir="rtl"
+        side="bottom"
+        align="end"
+        className="w-80 max-w-[calc(100vw-2rem)] rounded-2xl border-foreground/10 bg-background p-0 shadow-xl dark:border-white/10"
+      >
+        <div className="flex items-center gap-2.5 border-b border-foreground/[0.06] px-4 py-3 dark:border-white/[0.06]">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300">
+            <UsersRound className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-black text-foreground">
+              لیست زیر مجموعه‌ها
+            </p>
+            <p className="text-[0.65rem] font-bold leading-5 text-muted-foreground">
+              {faDigits(subordinates.length)} نفر — به‌عنوان «شخص دیگر» ثبت‌نام شده؛ هر یک با همان شماره‌ی ثبت‌شده وارد سایت می‌شود.
+            </p>
+          </div>
+        </div>
+        <ul className="max-h-96 overflow-y-auto p-2 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-foreground/15 [&::-webkit-scrollbar-thumb]:dark:bg-white/15">
+          {subordinates.map((s) => (
+            <li
+              key={s.id}
+              className="rounded-xl transition-colors hover:bg-foreground/[0.04] dark:hover:bg-white/[0.04]"
+            >
+              <div className="flex items-start gap-3 rounded-xl p-2.5">
+                <span
+                  aria-hidden
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full border border-teal-500/30 bg-teal-500/10 text-sm font-black text-teal-700 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-300"
+                >
+                  {(s.firstName || "؟").trim().charAt(0)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-black text-foreground">
+                    {s.firstName} {s.lastName}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.65rem] font-bold text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <Phone className="size-3 shrink-0" />
+                      <span dir="ltr" className="tabular-nums">
+                        {faDigits(s.phone)}
+                      </span>
+                    </span>
+                    {s.nationalId ? (
+                      <span className="flex items-center gap-1">
+                        <IdCard className="size-3 shrink-0" />
+                        <span dir="ltr" className="tabular-nums">
+                          {faDigits(s.nationalId)}
+                        </span>
+                      </span>
+                    ) : null}
+                    <span className="flex items-center gap-1">
+                      <CalendarClock className="size-3 shrink-0" />
+                      عضو از {faDate(s.createdAt)}
+                    </span>
+                  </div>
+                  {s.registrations.length > 0 ? (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      {s.registrations.map((r, i) => (
+                        <span
+                          key={i}
+                          title={`${r.course}${r.relation ? ` — نسبت: ${r.relation}` : ""}`}
+                          className="max-w-full truncate rounded-full border border-foreground/10 bg-foreground/[0.04] px-2 py-0.5 text-[0.6rem] font-bold text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]"
+                        >
+                          {r.course}
+                          {r.relation ? (
+                            <span className="ms-1 font-semibold text-muted-foreground/80">
+                              ({r.relation})
+                            </span>
+                          ) : null}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  ) : null;
 
   return (
     <div
@@ -884,23 +997,30 @@ export function PanelDashboard({
               </p>
             ) : null}
           </div>
-          {/* استاد — نشان نقش کنار «شماره تاییدشده»؛ دانشجو همان تک‌چیپ قبلی را می‌بیند */}
+          {/* استاد — نشان نقش کنار «شماره تاییدشده»؛ دانشجو همان تک‌چیپ قبلی را می‌بیند.
+              دکمه‌ی «لیست زیر مجموعه‌ها» (فقط با داشتن حداقل یک زیرمجموعه)
+              دقیقا مانند نشان «شماره تاییدشده» و در سمت راست همین متن می‌نشیند؛
+              با کلیک روی آن، لیست زیر مجموعه‌ها نمایش داده می‌شود. */}
           {user.role === "teacher" ? (
             <div className="flex flex-wrap items-center gap-2 ms-auto">
               <Chip className="border-teal-500/30 bg-teal-500/10 text-teal-700 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-300">
                 <GraduationCap className="size-3" />
                 استاد
               </Chip>
+              {subordinatesButton}
               <Chip className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300">
                 <ShieldCheck className="size-3" />
                 شماره تاییدشده
               </Chip>
             </div>
           ) : (
-            <Chip className="ms-auto border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300">
-              <ShieldCheck className="size-3" />
-              شماره تاییدشده
-            </Chip>
+            <div className="flex flex-wrap items-center gap-2 ms-auto">
+              {subordinatesButton}
+              <Chip className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300">
+                <ShieldCheck className="size-3" />
+                شماره تاییدشده
+              </Chip>
+            </div>
           )}
         </div>
       </section>

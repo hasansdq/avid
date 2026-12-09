@@ -8,10 +8,11 @@ import { getPaymentSettings } from "@/lib/payment";
  * برای هر ثبت‌نامِ «پرداخت اقساطی» یک طرح اقساط ساخته می‌شود:
  *  • مبلغ کل = شهریه‌ی اقساطی همان دوره (Course.installmentTuition)
  *    منهای تخفیف کد تخفیف (در صورت استفاده)
- *  • تعداد اقساط = تعداد ردیف‌های «قالب اقساط دوره» (CourseInstallment)
- *    و اگر قالبی تعریف نشده باشد = PaymentSettings.installmentCount (پیش‌فرض ۳)
- *  • سررسیدها = تاریخ‌های قالب اختصاصی دوره؛ در نبود قالب:
- *    قسط k = تاریخ ثبت‌نام + ۳۰×(k-1) روز
+ *  • تعداد اقساط = Course.installmentCount (پیش‌فرض ۳) و در نبود آن
+ *    PaymentSettings.installmentCount
+ *  • سررسیدها بر پایه‌ی «فاصله‌ی روزانه از روز ثبت‌نام» (Course.installmentIntervalDays؛
+ *    پیش‌فرض ۳۰ روز): قسط k = تاریخ ثبت‌نام + فاصله×(k-1) روز —
+ *    قسط اول در لحظه‌ی ثبت‌نام، قسط دوم فاصله‌ روز بعد و به همین ترتیب
  *  • قسط ۱ = سقف تقسیم (ceil) — همان مبلغ قابل پرداخت در درگاه
  *  • اقساط ۲ تا N-۱ = تقسیم پایه‌ی باقیمانده (floor)
  *  • قسط آخر = جبران باقیمانده تا جمع کل دقیقاً برابر مبلغ کل شود
@@ -53,9 +54,6 @@ export async function ensureInstallmentPlan(
     // منهای تخفیف اعمال‌شده (totalOverride)
     const course = await client.course.findFirst({
       where: transaction ? { id: transaction.courseId } : { title: enrollment.course },
-      include: {
-        installmentTemplate: { orderBy: { index: "asc" } },
-      },
     });
     if (!course) return 0;
     const total = Math.max(
@@ -66,12 +64,16 @@ export async function ensureInstallmentPlan(
 
     const settings = await getPaymentSettings(client);
 
-    // — قالب اختصاصی دوره: تعداد و تاریخ سررسید هر قسط —
-    const template = course.installmentTemplate;
-    const count =
-      template.length > 0
-        ? template.length
-        : Math.max(1, settings.installmentCount || 3);
+    // — تعداد اقساط: فیلد خود دوره؛ در نبود آن، پیش‌فرض سراسری —
+    const count = Math.max(
+      1,
+      course.installmentCount > 0
+        ? course.installmentCount
+        : settings.installmentCount || 3
+    );
+
+    // — فاصله‌ی روزانه‌ی اقساط از روز ثبت‌نام (پیش‌فرض ۳۰ روز) —
+    const intervalDays = Math.max(1, course.installmentIntervalDays || 30);
 
     // — توزیع مبالغ: جمع اقساط دقیقاً برابر total —
     const first = Math.ceil(total / count); // قسط اول (پرداخت درگاه)
@@ -92,11 +94,10 @@ export async function ensureInstallmentPlan(
       const amount =
         k === 1 ? first : k === count ? last : base;
       if (amount <= 0) continue; // محافظ آزمایشی برای حالت‌های خاص
-      // سررسید: از قالب دوره؛ در نبود قالب، فاصله‌ی ۳۰ روزه از ثبت‌نام
-      const dueDate =
-        template.length > 0 && template[k - 1]
-          ? new Date(template[k - 1].dueDate)
-          : new Date(createdAt.getTime() + 30 * (k - 1) * DAY_MS);
+      // سررسید: روز ثبت‌نام + فاصله‌ی روزانه×(k-1) — قسط اول در لحظه‌ی ثبت‌نام
+      const dueDate = new Date(
+        createdAt.getTime() + intervalDays * (k - 1) * DAY_MS
+      );
       if (Number.isNaN(dueDate.getTime())) continue;
       rows.push({
         enrollmentId,

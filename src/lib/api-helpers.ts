@@ -64,10 +64,13 @@ export interface CourseGroupInput {
   sortOrder: number;
 }
 
-export interface CourseInstallmentInput {
-  index: number; // شماره‌ی قسط (۱ تا N)
-  dueDate: string; // تاریخ سررسید (YYYY-MM-DD یا ISO)
-}
+/**
+ * طرح اقساط دوره بر پایه‌ی فاصله‌ی روزانه — تعداد و فاصله‌ی اقساط روی خود
+ * دوره ذخیره می‌شود و سررسید هر قسط برای هر ثبت‌نام از «روز ثبت‌نام»
+ * محاسبه می‌شود: قسط k = تاریخ ثبت‌نام + (k-1)×فاصله‌ی روزانه.
+ */
+export const COURSE_INSTALLMENT_COUNT_MAX = 36;
+export const COURSE_INSTALLMENT_INTERVAL_MAX = 365;
 
 export interface CourseInput {
   title: string;
@@ -93,6 +96,10 @@ export interface CourseInput {
   price: number;
   cashTuition: number;
   installmentTuition: number;
+  /** تعداد اقساط این دوره (۱ تا ۳۶؛ فقط وقتی شهریه‌ی اقساطی مثبت است معنا دارد) */
+  installmentCount: number;
+  /** فاصله‌ی روزانه‌ی اقساط از روز ثبت‌نام (۱ تا ۳۶۵ روز) */
+  installmentIntervalDays: number;
   capacity: number;
   /** تعداد سیستم‌های موجود آموزشگاه؛ صفر = بدون محدودیت — پر شدن آن یعنی ثبت‌نام فقط با لپ‌تاپ */
   systemCapacity: number;
@@ -109,8 +116,6 @@ export interface CourseInput {
   finished: boolean;
   /** گروه‌های زمان‌بندی — فقط برای دوره‌های حضوری */
   groups: CourseGroupInput[];
-  /** قالب اقساط — تعداد و تاریخ سررسید هر قسط (وقتی شهریه‌ی اقساطی مثبت است) */
-  installments: CourseInstallmentInput[];
 }
 
 /**
@@ -148,39 +153,6 @@ function parseGroups(
     });
   }
   return groups;
-}
-
-/**
- * اعتبارسنجی قالب اقساط دوره — تاریخ سررسید هر قسط.
- * فقط وقتی معنا دارد که شهریه‌ی اقساطی دوره مثبت باشد؛ در غیر این صورت نادیده گرفته می‌شود.
- */
-function parseInstallments(
-  body: Record<string, unknown> | null,
-  installmentTuition: number
-): CourseInstallmentInput[] | string {
-  if (installmentTuition <= 0) return []; // بدون گزینه اقساطی → بدون قالب
-  const raw = body?.installments;
-  if (!Array.isArray(raw)) return []; // قالب تعریف نشده → پیش‌فرض سراسری
-  if (raw.length < 1) return "حداقل یک قسط برای طرح اقساطی دوره لازم است.";
-  if (raw.length > 36) return "حداکثر ۳۶ قسط برای هر دوره می‌توان تعریف کرد.";
-
-  const rows: CourseInstallmentInput[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const item = raw[i];
-    if (typeof item !== "object" || item === null) {
-      return "ساختار قالب اقساط دوره نامعتبر است.";
-    }
-    const dueDateRaw = (item as Record<string, unknown>).dueDate;
-    if (typeof dueDateRaw !== "string" || !dueDateRaw.trim()) {
-      return `تاریخ سررسید قسط ${faGroupNo(i)} را مشخص کنید.`;
-    }
-    const due = new Date(dueDateRaw.trim());
-    if (Number.isNaN(due.getTime())) {
-      return `تاریخ سررسید قسط ${faGroupNo(i)} معتبر نیست.`;
-    }
-    rows.push({ index: i + 1, dueDate: dueDateRaw.trim() });
-  }
-  return rows;
 }
 
 function faGroupNo(i: number): string {
@@ -254,9 +226,16 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
   const groups = parseGroups(body, type);
   if (typeof groups === "string") return groups;
 
-  // — قالب اقساط (تعداد و سررسید هر قسط) —
-  const installments = parseInstallments(body, installmentTuition);
-  if (typeof installments === "string") return installments;
+  // — طرح اقساط بر پایه‌ی فاصله‌ی روزانه از روز ثبت‌نام — تعداد (۱ تا ۳۶؛
+  // پیش‌فرض ۳) و فاصله (۱ تا ۳۶۵ روز؛ پیش‌فرض ۳۰) —
+  const installmentCount = Math.min(
+    COURSE_INSTALLMENT_COUNT_MAX,
+    Math.max(1, int(body.installmentCount, 3) || 3)
+  );
+  const installmentIntervalDays = Math.min(
+    COURSE_INSTALLMENT_INTERVAL_MAX,
+    Math.max(1, int(body.installmentIntervalDays, 30) || 30)
+  );
 
   // — جنسیت مخاطبان دوره — mixed (مختلط) | female (خانم‌ها) | male (آقایان) —
   const gender = str(body.gender, "mixed");
@@ -326,6 +305,8 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
     price: int(body.price, 0),
     cashTuition,
     installmentTuition,
+    installmentCount,
+    installmentIntervalDays,
     capacity,
     systemCapacity,
     schedule: str(body.schedule),
@@ -338,7 +319,6 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
     published,
     finished,
     groups,
-    installments,
   };
 }
 

@@ -91,8 +91,6 @@ export type DiscountCodeRow = DiscountCode & {
 export type CourseWithUsage = Course & {
   enrolledCount?: number;
   groups?: CourseGroupWithUsage[];
-  /** قالب اقساط دوره — تعریف مدیر برای تعداد و سررسید اقساط */
-  installmentTemplate?: CourseInstallment[];
 };
 
 /** کاربر + نقش و آمار ثبت‌نام/کلاس/اقساط (پاسخ GET /api/admin/users) */

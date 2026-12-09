@@ -43,8 +43,6 @@ export default async function Home() {
       db.course.findMany({
         where: { published: true },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
-        // قالب اقساط هر دوره (تعداد و سررسیدها) برای نمایش در فرم
-        include: { installmentTemplate: { orderBy: { index: "asc" } } },
       }),
       db.video.findMany({
         where: { published: true },

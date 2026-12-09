@@ -7,8 +7,11 @@
 #   • دیتابیس توسعه (db/custom.db) با همه‌ی هش‌ها/کلیدها حذف می‌شود —
 #     روی VPS دیتابیس تازه با migrate + bootstrap ساخته می‌شود
 #   • پوشه‌های سندباکس/پلتفرم (skills, .zscripts, examples و…) حذف می‌شوند
-#   • فایل‌های گواهینامه‌ی کاربران (public/uploads/certificates) حذف می‌شوند —
-#     داده‌ی خصوصی کاربران نباید در آرشیو عمومیِ قابل‌دانلود باشد (بند ۸)
+#   • public/uploads فقط شامل تصاویر «ریپو» می‌شود (course-*.png و
+#     playlist-*.png و .gitkeep) — فایل‌های ران‌تایم سندباکس (ویدئوهای
+#     آپلودی mw*، فاوآیکون‌ها، گواهینامه‌های کاربران، عکس‌های چت کلاس و
+#     تمرین‌ها) هرگز وارد آرشیو نمی‌شوند تا آرشیو کم‌حجم و هم‌تراز با ریپوی
+#     مرجع بماند (بند ۸)
 #   • deploy/turn/private/ (کانفیگ خصوصی Coturn و کلید TURN) هرگز وارد
 #     آرشیو نمی‌شود — این پوشه فقط هنگام setup روی VPS ساخته می‌شود
 #
@@ -65,9 +68,12 @@ rsync -a --delete \
   --exclude '/tmp-scripts' \
   --exclude '/public/Download' \
   --exclude '/download' \
-  --exclude '/public/uploads/stream-chat' \
-  --exclude '/public/uploads/assignments' \
-  --exclude '/public/uploads/certificates' \
+  --exclude '/next-env.d.ts' \
+  --include '/public/uploads/' \
+  --include '/public/uploads/.gitkeep' \
+  --include '/public/uploads/course-*.png' \
+  --include '/public/uploads/playlist-*.png' \
+  --exclude '/public/uploads/**' \
   --exclude '/deploy/turn/private' \
   --exclude '/screenshots' \
   --exclude '/skills' \
@@ -236,7 +242,15 @@ for CRITICAL in \
   "prisma/migrations/20261216000000_register_page_lock/migration.sql" \
   "prisma/migrations/20261215000000_course_age_group/migration.sql" \
   "prisma/migrations/20261217000000_enrollment_learner_list/migration.sql" \
+  "prisma/migrations/20261218000000_course_registration/migration.sql" \
+  "prisma/migrations/20261219000000_attendee_contact_national_id/migration.sql" \
+  "prisma/migrations/20261220000000_subordinate_accounts/migration.sql" \
+  "prisma/migrations/20261221000000_installment_interval/migration.sql" \
   "prisma/migrations/migration_lock.toml" \
+  "tests/enrollment-flow.cjs" \
+  "src/lib/enrollment-duplicates.ts" \
+  "src/lib/national-id.ts" \
+  "src/app/api/enroll/participant-check/route.ts" \
   "prisma/baseline.sql" \
   "mini-services/chat-service/index.ts" \
   "mini-services/chat-service/web-dev-supervisor.ts" \

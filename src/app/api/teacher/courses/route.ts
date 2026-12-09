@@ -9,9 +9,9 @@ import {
 
 /**
  * GET /api/teacher/courses — دوره‌های خودِ استاد (فقط دوره‌هایی که خودش
- * ساخته است) با گروه‌های زمان‌بندی، قالب اقساط و تعداد ثبت‌نام فعال هر
- * دوره/گروه. POST /api/teacher/courses — ایجاد دوره‌ی جدید به نام استاد
- * با همان فرم و اعتبارسنجی دوره‌ی پنل مدیریت.
+ * ساخته است) با گروه‌های زمان‌بندی و تعداد ثبت‌نام فعال هر دوره/گروه.
+ * POST /api/teacher/courses — ایجاد دوره‌ی جدید به نام استاد با همان فرم
+ * و اعتبارسنجی دوره‌ی پنل مدیریت.
  */
 export async function GET(req: NextRequest) {
   const { teacher, denial } = await requireTeacher(req);
@@ -26,7 +26,6 @@ export async function GET(req: NextRequest) {
         orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
         include: {
           groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-          installmentTemplate: { orderBy: { index: "asc" } },
         },
       }),
       getEnrolledCounts(),
@@ -62,8 +61,9 @@ export async function POST(req: NextRequest) {
     const data = parseCourse(body);
     if (typeof data === "string") return bad(data);
 
-    // گروه‌ها و قالب اقساط از داده‌های اسکالر جدا می‌شوند (nested create برای Prisma)
-    const { groups, installments, ...courseData } = data;
+    // گروه‌ها از داده‌های اسکالر جدا می‌شوند (nested create برای Prisma)؛
+    // طرح اقساط (تعداد + فاصله‌ی روزانه) اسکالر است و مستقیم ذخیره می‌شود
+    const { groups, ...courseData } = data;
 
     // دوره با مالکیت استاد ایجاد می‌شود (teacherId)
     const course = await db.course.create({
@@ -82,20 +82,9 @@ export async function POST(req: NextRequest) {
               },
             }
           : {}),
-        ...(installments.length > 0
-          ? {
-              installmentTemplate: {
-                create: installments.map((row) => ({
-                  index: row.index,
-                  dueDate: new Date(row.dueDate),
-                })),
-              },
-            }
-          : {}),
       },
       include: {
         groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-        installmentTemplate: { orderBy: { index: "asc" } },
       },
     });
     return NextResponse.json(course, { status: 201 });

@@ -17,7 +17,7 @@ type Params = { params: Promise<{ id: string }> };
  *    غیاب (همان غنی‌سازی /api/panel/me) — فقط وقتی در دوره ثبت‌نام کرده
  *    باشد
  *  • teacher — فقط برای استادِ مالکِ دوره: خلاصه‌ی مالی (پرداخت‌های نقدی
- *    و اقساط همان دوره یک‌جا)، قالب اقساط و لیست ثبت‌نام‌شدگان با
+ *    و اقساط همان دوره یک‌جا)، طرح اقساط و لیست ثبت‌نام‌شدگان با
  *    جزئیات پرداخت هرکدام
  *
  * دوره‌ی منتشرنشده فقط برای استاد مالک یا دانشجوی همان دوره در دسترس است.
@@ -26,11 +26,11 @@ export async function GET(req: NextRequest, { params }: Params) {
   try {
     const { id } = await params;
 
-    // دوره با قالب اقساط و جلسات حضور و غیاب — برای همه‌ی نماها لازم است
+    // دوره با جلسات حضور و غیاب — برای همه‌ی نماها لازم است (طرح اقساط:
+    // تعداد و فاصله‌ی روزانه، ستون‌های خود دوره است)
     const course = await db.course.findUnique({
       where: { id },
       include: {
-        installmentTemplate: { orderBy: { index: "asc" } },
         attendanceSessions: { orderBy: { index: "asc" } },
       },
     });
@@ -73,9 +73,18 @@ export async function GET(req: NextRequest, { params }: Params) {
     };
 
     // — ثبت‌نام خود کاربر در همین دوره (جدیدترین) با اقساط و حضور و غیاب —
+    // شامل ثبت‌نام‌هایی که کاربر در آن‌ها «شخص دیگر» است (ثبت‌نام توسط
+    // شخص دیگر) — او با همان شماره‌ی ثبت‌شده وارد می‌شود و دوره‌ای که
+    // برایش ثبت‌نام شده را در پنل خودش می‌بیند.
     const mine = user
       ? await db.enrollment.findFirst({
-          where: { ...enrollmentScope, userId: user.id, learnerList: true, status: { not: "archived" } },
+          where: {
+            AND: [
+              enrollmentScope,
+              { learnerList: true, status: { not: "archived" } },
+              { OR: [{ userId: user.id }, { attendeeUserId: user.id }] },
+            ],
+          },
           orderBy: { createdAt: "desc" },
           include: { installments: { orderBy: { index: "asc" } } },
         })
@@ -141,6 +150,8 @@ export async function GET(req: NextRequest, { params }: Params) {
           sessions: course.sessions,
           cashTuition: course.cashTuition,
           installmentTuition: course.installmentTuition,
+          installmentCount: course.installmentCount,
+          installmentIntervalDays: course.installmentIntervalDays,
           capacity: course.capacity,
           schedule: course.schedule,
           icon: course.icon,
@@ -169,11 +180,11 @@ export async function GET(req: NextRequest, { params }: Params) {
 
 /**
  * نمای مالی استادِ مالک برای یک دوره — «برنامه‌ی اقساط یا پرداخت‌های نقدی
- * همان دوره یک‌جا»: جمع‌بندی نقدی/اقساطی، قالب اقساط دوره و هر
- * ثبت‌نام‌شده با پرداخت خودش.
+ * همان دوره یک‌جا»: جمع‌بندی نقدی/اقساطی، طرح اقساط دوره (تعداد و فاصله‌ی
+ * روزانه از روز ثبت‌نام) و هر ثبت‌نام‌شده با پرداخت خودش.
  */
 async function buildTeacherView(
-  course: Course & { installmentTemplate: { index: number; dueDate: Date }[] },
+  course: Course,
   enrollmentScope: Prisma.EnrollmentWhereInput
 ) {
   const all = await db.enrollment.findMany({
@@ -229,11 +240,12 @@ async function buildTeacherView(
       installmentPendingCount,
       installmentPendingAmount,
     },
-    // قالب/برنامه‌ی اقساط خود دوره (سررسید هر قسط)
-    installmentPlan: course.installmentTemplate.map((t) => ({
-      index: t.index,
-      dueDate: t.dueDate,
-    })),
+    // طرح اقساط خود دوره — تعداد و فاصله‌ی روزانه از روز ثبت‌نام
+    // (سررسید هر قسط برای هر ثبت‌نام از روز ثبت‌نام او محاسبه می‌شود)
+    installmentPlan: {
+      count: Math.max(1, course.installmentCount || 3),
+      intervalDays: Math.max(1, course.installmentIntervalDays || 30),
+    },
     // هر ثبت‌نام‌شده با پرداخت خودش — نقدی یا اقساط
     enrollees: all.map((e) => ({
       id: e.id,

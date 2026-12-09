@@ -607,26 +607,26 @@ function TeacherFinanceOfCourse({
         </p>
       </div>
 
-      {/* برنامه/قالب اقساط دوره */}
-      {installmentPlan.length > 0 ? (
+      {/* برنامه/طرح اقساط دوره — تعداد و فاصله‌ی روزانه از روز ثبت‌نام */}
+      {installmentPlan.count > 0 && installmentTuition > 0 ? (
         <div className={cn(CARD, "space-y-3")}>
           <h3 className="flex items-center gap-2 text-sm font-black text-foreground">
             <CalendarClock className="size-4 text-violet-600 dark:text-violet-300" />
             برنامه‌ی اقساط این دوره
           </h3>
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {installmentPlan.map((t, i) => {
+            {Array.from({ length: installmentPlan.count }, (_, i) => {
               const shares = installmentShares(
                 installmentTuition,
-                installmentPlan.length
+                installmentPlan.count
               );
               return (
                 <li
-                  key={t.index}
+                  key={i}
                   className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.07] bg-foreground/[0.02] px-3.5 py-2.5 dark:border-white/[0.07] dark:bg-white/[0.02]"
                 >
                   <span className="text-sm font-black text-foreground">
-                    قسط {faDigits(t.index)}
+                    قسط {faDigits(i + 1)}
                   </span>
                   <span className="flex items-center gap-2 text-[0.7rem] font-bold text-muted-foreground">
                     {shares[i] ? (
@@ -634,14 +634,20 @@ function TeacherFinanceOfCourse({
                         {faAmount(shares[i])} تومان
                       </span>
                     ) : null}
-                    <span>سررسید: {faDate(t.dueDate)}</span>
+                    <span>
+                      {i === 0
+                        ? "روز ثبت‌نام"
+                        : `${faDigits(i * installmentPlan.intervalDays)} روز بعد`}
+                    </span>
                   </span>
                 </li>
               );
             })}
           </ul>
           <p className="select-none text-[0.62rem] font-semibold leading-5 text-muted-foreground">
-            این سررسیدها برای ثبت‌نام‌های جدید همین دوره اعمال می‌شوند.
+            سررسید اقساط برای هر ثبت‌نام از روز ثبت‌نام خود او و با فاصله‌ی{" "}
+            {faDigits(installmentPlan.intervalDays)} روزه محاسبه می‌شود (قسط
+            اول در لحظه‌ی ثبت‌نام).
           </p>
         </div>
       ) : null}

@@ -12,6 +12,7 @@ import {
 import type { SiteSettings } from "@prisma/client";
 import type { PublicCourse } from "@/components/site/enroll-form";
 import { EnrollForm } from "@/components/site/enroll-form";
+import { EditableText } from "@/components/site/editable-texts";
 import { MinimalHeader } from "@/components/site/minimal-header";
 import { CourseCover } from "@/components/site/course-cover";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,7 @@ import {
   courseTypeLabel,
   isSingleGenderCourse,
 } from "@/lib/course-public";
+import { ENROLL_TITLE_COURSE_TOKEN } from "@/lib/site-texts";
 import { faDigits } from "@/lib/fa";
 
 /**
@@ -33,7 +35,40 @@ import { faDigits } from "@/lib/fa";
  *  • کاربر واردشده → مستقیم مرحله‌ی تایید ثبت‌نام
  * کنار فرم، خلاصه‌ی دوره‌ی انتخاب‌شده (تصویر، عنوان، اطلاعات و شهریه) نمایش
  * داده می‌شود تا کاربر همیشه بداند برای کدام دوره پرداخت می‌کند.
+ *
+ * تیتر و توضیح زیر تیتر با «ویرایشگر ظاهری مدادی» قابل ویرایش‌اند
+ * (جایگاه‌های enrollPage.title / enrollPage.description) — در تیتر، توکن
+ * {course} با نام دوره‌ی انتخاب‌شده (با افکت گرادیان) جایگزین می‌شود؛
+ * همین دو متن از ماژول «صفحه ثبت نام در دوره‌ها» پنل مدیر هم قابل
+ * ویرایش‌اند و هر دو مسیر در همان رکوردهای SiteText ذخیره می‌شوند.
  */
+
+/**
+ * رندر تیتر سفارشی صفحه‌ی پرداخت — توکن {course} با نام دوره‌ی انتخاب‌شده
+ * جایگزین می‌شود؛ فقط نام دوره افکت گرادیان می‌گیرد و بقیه‌ی متن عادی
+ * رندر می‌شود. بدون توکن، متن همان‌طور که هست نمایش داده می‌شود.
+ */
+function renderEnrollTitleCustom(
+  text: string,
+  courseTitle: string
+): React.ReactNode {
+  const parts = text.split(ENROLL_TITLE_COURSE_TOKEN);
+  if (parts.length === 1) return text;
+  const nodes: React.ReactNode[] = [];
+  parts.forEach((part, index) => {
+    if (index > 0) {
+      nodes.push(
+        <span key={`course-${index}`} className="text-gradient">
+          {courseTitle}
+        </span>
+      );
+    }
+    if (part) {
+      nodes.push(<React.Fragment key={`part-${index}`}>{part}</React.Fragment>);
+    }
+  });
+  return nodes;
+}
 export function EnrollPage({
   courses,
   course,
@@ -44,7 +79,7 @@ export function EnrollPage({
   settings: SiteSettings;
 }) {
   const singleGender = isSingleGenderCourse(course.gender);
-  const instCount = course.installmentTemplate?.length ?? 0;
+  const instCount = course.installmentCount ?? 0;
   const info: { label: string; value: string }[] = [
     { label: "نوع دوره", value: courseTypeLabel(course.type) },
     { label: "سطح", value: course.level || "مقدماتی" },
@@ -93,14 +128,23 @@ export function EnrollPage({
               بازگشت به صفحه‌ی دوره
             </Link>
             <h1 className="mt-2 text-2xl font-black leading-[1.35] tracking-tight text-foreground md:text-3xl">
-              ثبت‌نام و پرداخت
-              <span className="text-gradient"> دوره‌ی {course.title}</span>
+              {/* تیتر — ویرایشگر مدادی + توکن {course} = نام دوره */}
+              <EditableText
+                k="enrollPage.title"
+                renderText={(t) => renderEnrollTitleCustom(t, course.title)}
+              >
+                ثبت‌نام و پرداخت
+                <span className="text-gradient"> دوره‌ی {course.title}</span>
+              </EditableText>
             </h1>
             <p className="mt-2 max-w-2xl text-sm leading-7 text-muted-foreground">
-              برای رزرو جای خود، شماره موبایل خود را تایید کنید، مشخصات نام‌نویسی
-              (خودم / شخص دیگر و لپ‌تاپ) و قوانین را تایید کنید و سپس شهریه‌ی
-              دوره را پرداخت کنید. اگر از قبل وارد شده‌اید، مستقیم به مرحله‌ی
-              تایید ثبت‌نام می‌روید.
+              {/* توضیح زیر تیتر — ویرایشگر مدادی */}
+              <EditableText k="enrollPage.description">
+                برای رزرو جای خود، شماره موبایل خود را تایید کنید، مشخصات
+                نام‌نویسی (خودم / شخص دیگر و لپ‌تاپ) و قوانین را تایید کنید و
+                سپس شهریه‌ی دوره را پرداخت کنید. اگر از قبل وارد شده‌اید،
+                مستقیم به مرحله‌ی تایید ثبت‌نام می‌روید.
+              </EditableText>
             </p>
           </div>
 

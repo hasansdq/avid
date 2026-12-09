@@ -99,10 +99,36 @@ export interface PanelUser {
   createdAt: string;
 }
 
+/** ثبت‌نامِ انجام‌شده توسط کاربر برای یک زیرمجموعه — GET /api/panel/me → subordinates[].registrations[] */
+export interface PanelSubordinateRegistration {
+  /** عنوان دوره (تصویر لحظه‌ای هنگام ثبت‌نام) */
+  course: string;
+  /** نسبت فرد ثبت‌نام‌شونده با ثبت‌نام‌کننده (مثلاً: فرزندم) */
+  relation: string | null;
+}
+
+/** زیرمجموعه — حساب واقعی که با ثبت‌نام «شخص دیگر» توسط این کاربر
+ *  ساخته/یافته شده است؛ او با همان شماره‌ی ثبت‌شده وارد سایت می‌شود. */
+export interface PanelSubordinate {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  /** کد ملی ثبت‌شده هنگام ثبت‌نام (در صورت وجود) */
+  nationalId: string | null;
+  createdAt: string;
+  /** دوره‌هایی که همین کاربر برای این زیرمجموعه ثبت‌نام کرده است */
+  registrations: PanelSubordinateRegistration[];
+}
+
 /** پاسخ کامل GET /api/panel/me */
 export interface PanelMe {
   user: PanelUser;
   enrollments: PanelEnrollment[];
+  /** زیرمجموعه‌های کاربر (حساب‌های واقعیِ ثبت‌نام‌شده به‌عنوان «شخص دیگر») —
+   *  خالی یعنی کاربر هیچ زیرمجموعه‌ای ندارد و دکمه‌ی «لیست زیر مجموعه‌ها»
+   *  در پنل نمایش داده نمی‌شود. */
+  subordinates?: PanelSubordinate[];
 }
 
 /* ————————————————— آزمون‌ها (پنل کاربر) ————————————————— */
@@ -293,8 +319,8 @@ export interface PanelCourseTeacherSummary {
 /** بخش استادِ مالک — GET /api/panel/course/[id] → teacher */
 export interface PanelCourseTeacherView {
   summary: PanelCourseTeacherSummary;
-  /** برنامه/قالب اقساط خود دوره (سررسیدها) */
-  installmentPlan: Array<{ index: number; dueDate: string }>;
+  /** طرح اقساط دوره — تعداد و فاصله‌ی روزانه از روز ثبت‌نام */
+  installmentPlan: { count: number; intervalDays: number };
   enrollees: PanelCourseEnrollee[];
 }
 

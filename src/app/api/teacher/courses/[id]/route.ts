@@ -2,15 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireTeacher, ownsCourse } from "@/lib/teacher";
 import { parseCourse, bad } from "@/lib/api-helpers";
-import { syncGroups, syncInstallmentTemplate } from "@/lib/course-write";
+import { syncGroups, clearLegacyInstallmentTemplate } from "@/lib/course-write";
 
 type Params = { params: Promise<{ id: string }> };
 
 /**
  * PUT /api/teacher/courses/[id] — ویرایش دوره‌ی «خودِ» استاد (دوره‌های
- * دیگران یا دوره‌های مدیر ۴۰۴ برمی‌گردند) با همان همگام‌سازی گروه‌ها و
- * قالب اقساطِ پنل مدیریت. DELETE /api/teacher/courses/[id] — حذف دوره‌ی
- * خودِ استاد.
+ * دیگران یا دوره‌های مدیر ۴۰۴ برمی‌گردند) با همان همگام‌سازی گروه‌های
+ * پنل مدیریت. DELETE /api/teacher/courses/[id] — حذف دوره‌ی خودِ استاد.
  */
 export async function PUT(req: NextRequest, { params }: Params) {
   const { teacher, denial } = await requireTeacher(req);
@@ -24,7 +23,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const data = parseCourse(body);
     if (typeof data === "string") return bad(data);
 
-    const { groups, installments, ...courseData } = data;
+    const { groups, ...courseData } = data;
 
     // مالکیت: دوره باید متعلق به همین استاد باشد (دوره‌ی خارج → ۴۰۴)
     const exists = await db.course.findUnique({ where: { id } });
@@ -38,15 +37,14 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const blocked = await syncGroups(id, groups);
     if (blocked) return blocked;
 
-    // — همگام‌سازی قالب اقساط (تعداد و سررسیدها) —
-    await syncInstallmentTemplate(id, installments);
+    // — پاک‌سازی قالب اقساط قدیمی (سررسیدها حالا از روز ثبت‌نام محاسبه می‌شوند) —
+    await clearLegacyInstallmentTemplate(id);
 
-    // پاسخ: دوره‌ی به‌روزشده همراه گروه‌ها و قالب اقساط
+    // پاسخ: دوره‌ی به‌روزشده همراه گروه‌ها
     const course = await db.course.findUnique({
       where: { id },
       include: {
         groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-        installmentTemplate: { orderBy: { index: "asc" } },
       },
     });
     return NextResponse.json(course);

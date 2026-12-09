@@ -1,6 +1,7 @@
 import type { Enrollment, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { Course } from "@prisma/client";
+import { PARTICIPANT_DUPLICATE_PAYMENT_MESSAGE } from "@/lib/enrollment-duplicates";
 import {
   aggregateGroupsAvailability,
   computeAvailability,
@@ -212,7 +213,16 @@ export const SYSTEMS_FULL_ERROR =
 
 /** بررسی ظرفیت پیش از پرداخت یک پیش‌ثبت‌نام؛ فراگیر قبلاً صندلی دارد. */
 export async function checkPaymentCapacity(
-  enrollment: Pick<Enrollment, "id" | "course" | "groupId" | "learnerList" | "bringsLaptop">,
+  enrollment: Pick<
+    Enrollment,
+    | "id"
+    | "course"
+    | "groupId"
+    | "learnerList"
+    | "bringsLaptop"
+    | "registrantType"
+    | "attendeeNationalId"
+  >,
   course: Pick<Course, "id" | "title" | "capacity" | "systemCapacity" | "type">,
   client: Prisma.TransactionClient = db
 ) {
@@ -256,6 +266,32 @@ export async function checkPaymentCapacity(
     });
     if (isSystemsFull(course, occupied)) {
       return { error: SYSTEMS_FULL_ERROR, systemsFull: true };
+    }
+  }
+
+  // — «هر شخص در هر دوره فقط یک بار» — اگر همین کد ملیِ شرکت‌کننده روی
+  // رکورد «شخص دیگر»ی دیگری از همین دوره ثبت شده و فراگیر شده است،
+  // پرداخت این رکورد مسدود می‌شود (محافظ در برابر داده‌های قدیمی و
+  // رقابت هم‌زمان؛ جلوگیری‌ی اصلی همان موقع در POST /api/enroll است).
+  if (
+    enrollment.registrantType === "other" &&
+    enrollment.attendeeNationalId
+  ) {
+    const duplicateLearner = await client.enrollment.findFirst({
+      where: {
+        course: course.title,
+        status: { not: "archived" },
+        learnerList: true,
+        attendeeNationalId: enrollment.attendeeNationalId,
+        id: { not: enrollment.id },
+      },
+      select: { id: true },
+    });
+    if (duplicateLearner) {
+      return {
+        error: PARTICIPANT_DUPLICATE_PAYMENT_MESSAGE,
+        participantDuplicate: true,
+      };
     }
   }
   return null;

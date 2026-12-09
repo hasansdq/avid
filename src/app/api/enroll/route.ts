@@ -5,6 +5,16 @@ import { isGroupFull, isSystemsFull, LEARNER_COUNT_WHERE, SYSTEMS_FULL_ERROR } f
 import { ensureInstallmentPlan } from "@/lib/installments";
 import { checkDiscountCode, findDiscountCode } from "@/lib/payment";
 import { ageFromBirthDate, birthDateError, isAgeInRange } from "@/lib/age";
+import {
+  isValidNationalId,
+  normalizeNationalId,
+  toEnDigits,
+} from "@/lib/national-id";
+import {
+  PARTICIPANT_DUPLICATE_OTHER_MESSAGE,
+  PARTICIPANT_DUPLICATE_SELF_MESSAGE,
+  participantDuplicateWhere,
+} from "@/lib/enrollment-duplicates";
 
 /**
  * POST /api/enroll — مرحله‌ی آخر فرم پیش‌ثبت‌نام:
@@ -20,7 +30,9 @@ import { ageFromBirthDate, birthDateError, isAgeInRange } from "@/lib/age";
  *   attendeeLastName?: string,  // │ مشخصات «شخص دیگر» —
  *   attendeeGender?: string,    // │ فقط با registrantType=other الزامی
  *   attendeeBirthDate?: string, // │ تاریخ تولد (YYYY-MM-DD) — سن از همین محاسبه می‌شود
- *   attendeeRelation?: string,  // ┘
+ *   attendeeRelation?: string,  // │
+ *   attendeePhone?: string,     // │ شماره تماس و کد ملی فرد ثبت‌نام‌شونده —
+ *   attendeeNationalId?: string,// ┘ با registrantType=other الزامی هستند
  *   paymentMethod?: "cash" | "installment",
  *   discountCode?: string, // کد تخفیف (اختیاری)
  * }
@@ -35,7 +47,16 @@ import { ageFromBirthDate, birthDateError, isAgeInRange } from "@/lib/age";
  *   سطح گروه محدود است؛ بقیه‌ی دوره‌ها با ظرفیت خود دوره.
  * • ظرفیت سیستم‌های آموزشگاه برای ثبت‌نام بدون لپ‌تاپ بررسی می‌شود.
  * • مشخصات «شخص دیگر» (مرحله‌ی تایید ثبت‌نام) در سرور اعتبارسنجی و روی
- *   رکورد ثبت‌نام ذخیره می‌شود.
+ *   رکورد ثبت‌نام ذخیره می‌شود — شماره تماس (09xxxxxxxxx) و کد ملی
+ *   (۱۰ رقم با رقم کنترل) الزامی هستند.
+ * • «هر شخص در هر دوره فقط یک بار»: تطابق شماره تماس و کد ملی
+ *   نام‌نویس‌شونده با ثبت‌نام‌های فعال همان دوره بررسی می‌شود (خودم و
+ *   شخص دیگر، بین همه‌ی حساب‌ها) — تکراری → 409.
+ * • «شخص دیگر» به‌عنوان کاربر واقعی ثبت می‌شود: با همان شماره‌ی تماس و
+ *   کد ملیِ واردشده حساب کاربری واقعی برایش ساخته یا یافته می‌شود (هر
+ *   کد ملی فقط یک بار در سیستم؛ جفت شماره+کد ملی باید با هم بخوانند) و
+ *   به‌عنوان زیرمجموعه‌ی ثبت‌نام‌کننده ثبت می‌شود؛ او با همان شماره‌ی
+ *   ثبت‌شده وارد سایت می‌شود و ثبت‌نامش به حسابش پیوند می‌خورد.
  * • کد تخفیف در سرور دوباره اعتبارسنجی می‌شود؛ در صورت معتبر بودن
  *   مبلغ تخفیف روی ثبت‌نام ذخیره و شمارنده‌ی استفاده‌ی کد افزایش می‌یابد.
  */
@@ -101,6 +122,15 @@ export async function POST(req: NextRequest) {
         typeof body?.attendeeRelation === "string"
           ? body.attendeeRelation.trim()
           : "",
+      // شماره تماس و کد ملی فرد ثبت‌نام‌شونده — الزامی (شخص دیگر)؛
+      // ارقام فارسی/عربی به لاتین و جداکننده‌ها پاک‌سازی می‌شوند
+      phone:
+        toEnDigits(
+          typeof body?.attendeePhone === "string" ? body.attendeePhone : ""
+        ).replace(/[\s-]/g, ""),
+      nationalId: normalizeNationalId(
+        typeof body?.attendeeNationalId === "string" ? body.attendeeNationalId : ""
+      ),
     };
     // سن دقیق فرد ثبت‌نام‌شونده — از تاریخ تولد (سالِ کامل‌شده)
     const attendeeAge = attendee.birthDate
@@ -137,6 +167,26 @@ export async function POST(req: NextRequest) {
           {
             error:
               "نسبت فرد ثبت‌نام‌شونده با شما را وارد کنید (مثلاً: فرزندم).",
+          },
+          { status: 400 }
+        );
+      }
+      // — شماره تماس فرد ثبت‌نام‌شونده — الزامی (برای تماس و تشخیص تکراری) —
+      if (!/^09\d{9}$/.test(attendee.phone)) {
+        return NextResponse.json(
+          {
+            error:
+              "شماره تماس فرد ثبت‌نام‌شونده را وارد کنید (مثال: ۰۹۱۲۳۴۵۶۷۸۹).",
+          },
+          { status: 400 }
+        );
+      }
+      // — کد ملی فرد ثبت‌نام‌شونده — الزامی (۱۰ رقم + رقم کنترل) —
+      if (!isValidNationalId(attendee.nationalId)) {
+        return NextResponse.json(
+          {
+            error:
+              "کد ملی فرد ثبت‌نام‌شونده معتبر نیست. کد ملی باید ۱۰ رقم و طبق الگوی رسمی کد ملی ایران باشد.",
           },
           { status: 400 }
         );
@@ -181,7 +231,7 @@ export async function POST(req: NextRequest) {
       const hasAgeLimit = courseAgeMin != null || courseAgeMax != null;
       const userRecord = await tx.user.findUnique({
         where: { id: user.id },
-        select: { gender: true, birthDate: true },
+        select: { gender: true, birthDate: true, phone: true, nationalId: true },
       });
       // جنسیت و سنِ نام‌نویس‌شونده
       const registrantGender =
@@ -317,6 +367,105 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      // — «هر شخص در هر دوره فقط یک بار» (تطابق کد ملی و شماره تماس) —
+      // هویت نام‌نویس‌شونده: خودم → شماره/کد ملی حساب؛ شخص دیگر → مقادیر
+      // الزامی فرم. رکوردهای خودِ این حساب کنار گذاشته می‌شوند (ویرایش
+      // پیش‌ثبت‌نامِ پرداخت‌نشده همان رکورد را به‌روزرسانی می‌کند).
+      const participantIdentity =
+        registrantType === "other"
+          ? {
+              registrantType: "other" as const,
+              phone: attendee.phone,
+              nationalId: attendee.nationalId || null,
+            }
+          : {
+              registrantType: "self" as const,
+              phone: userRecord?.phone ?? user.phone,
+              nationalId: userRecord?.nationalId ?? null,
+            };
+      const duplicate = await tx.enrollment.findFirst({
+        where: participantDuplicateWhere(participantIdentity, {
+          course,
+          excludeUserId: user.id,
+        }),
+        select: { id: true },
+      });
+      if (duplicate) {
+        return NextResponse.json(
+          {
+            error:
+              registrantType === "other"
+                ? PARTICIPANT_DUPLICATE_OTHER_MESSAGE
+                : PARTICIPANT_DUPLICATE_SELF_MESSAGE,
+            participantDuplicate: true,
+          },
+          { status: 409 }
+        );
+      }
+
+      // — حساب واقعی «شخص دیگر» — هر کد ملی فقط یک بار در سیستم ثبت می‌شود؛
+      // جفت (شماره تماس، کد ملی) باید با یک حساب واحد بخواند. با ثبت‌نامِ
+      // «شخص دیگر»، حساب واقعی او با همان شماره/کد ملی ساخته یا یافته می‌شود،
+      // به‌عنوان زیرمجموعه‌ی ثبت‌نام‌کننده ثبت می‌شود و با همان شماره‌ی
+      // ثبت‌شده وارد سایت می‌شود.
+      let attendeeUserId: string | null = null;
+      if (registrantType === "other") {
+        const byPhone = await tx.user.findUnique({
+          where: { phone: attendee.phone },
+          select: { id: true, nationalId: true, parentId: true },
+        });
+        const byNid = await tx.user.findUnique({
+          where: { nationalId: attendee.nationalId },
+          select: { id: true, phone: true, parentId: true },
+        });
+        // — تناقض: شماره تماس و کد ملی هرکدام به حساب جداگانه‌ای تعلق دارند —
+        if (byPhone && byNid && byPhone.id !== byNid.id) {
+          return NextResponse.json(
+            {
+              error:
+                "این شماره تماس و کد ملی به حساب‌های متفاوتی تعلق دارند؛ هر کد ملی فقط یک بار در سیستم ثبت می‌شود.",
+              participantDuplicate: true,
+            },
+            { status: 409 }
+          );
+        }
+        // — کد ملی از قبل با شماره‌ی تماس دیگری در سیستم ثبت شده است —
+        if (byNid && !byPhone) {
+          return NextResponse.json(
+            {
+              error:
+                "این کد ملی در سیستم با شماره تماس دیگری ثبت شده است؛ هر کد ملی فقط یک بار در سیستم ثبت می‌شود.",
+              participantDuplicate: true,
+            },
+            { status: 409 }
+          );
+        }
+        // — شماره تماس از قبل با کد ملی دیگری در سیستم ثبت شده است —
+        if (byPhone && byPhone.nationalId && byPhone.nationalId !== attendee.nationalId) {
+          return NextResponse.json(
+            {
+              error:
+                "این شماره تماس در سیستم با کد ملی دیگری ثبت شده است؛ هر کد ملی فقط یک بار در سیستم ثبت می‌شود.",
+              participantDuplicate: true,
+            },
+            { status: 409 }
+          );
+        }
+        // — هویت واردشده خودِ ثبت‌نام‌کننده است —
+        if ((byPhone && byPhone.id === user.id) || (byNid && byNid.id === user.id)) {
+          return NextResponse.json(
+            {
+              error:
+                "این شماره تماس/کد ملی متعلق به حساب خود شماست؛ برای ثبت‌نام خودتان از گزینه‌ی «خودم» استفاده کنید.",
+              participantDuplicate: true,
+            },
+            { status: 409 }
+          );
+        }
+        // A payer cannot change the identity or parent of an existing account.
+        attendeeUserId = byPhone?.id ?? null;
+      }
+
       const previousCode = existing?.discountCode ?? null;
       const code = discountCodeRaw.toUpperCase() || previousCode;
       const sameCode = code === previousCode;
@@ -328,7 +477,9 @@ export async function POST(req: NextRequest) {
           existing.attendeeLastName !== attendee.lastName ||
           existing.attendeeGender !== attendee.gender ||
           existing.attendeeBirthDate !== attendee.birthDate ||
-          existing.attendeeRelation !== attendee.relation
+          existing.attendeeRelation !== attendee.relation ||
+          existing.attendeePhone !== (attendee.phone || null) ||
+          existing.attendeeNationalId !== (attendee.nationalId || null)
         ))
       );
       const settingsChanged = participantChanged || !sameCode || !sameMethod ||
@@ -375,6 +526,24 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // All validation must finish before creating a linked account.
+      if (registrantType === "other" && !attendeeUserId) {
+        const createdAccount = await tx.user.create({
+          data: {
+            firstName: attendee.firstName,
+            lastName: attendee.lastName,
+            phone: attendee.phone,
+            nationalId: attendee.nationalId,
+            gender: attendee.gender,
+            birthDate: attendee.birthDate || null,
+            role: "student",
+            parentId: user.id,
+          },
+          select: { id: true },
+        });
+        attendeeUserId = createdAccount.id;
+      }
+
       const choices = {
         bringsLaptop,
         registrantType,
@@ -386,15 +555,22 @@ export async function POST(req: NextRequest) {
               attendeeBirthDate: attendee.birthDate || null,
               attendeeAge: attendeeAge ?? null,
               attendeeRelation: attendee.relation,
+              attendeePhone: attendee.phone || null,
+              attendeeNationalId: attendee.nationalId || null,
+              // — پیوند به حساب واقعی «شخص دیگر» —
+              attendeeUserId,
             }
           : {
-              // «خودم» → مشخصات فرد دیگر پاک می‌شود
+              // «خودم» → مشخصات و پیوند حسابِ فرد دیگر پاک می‌شود
               attendeeFirstName: null,
               attendeeLastName: null,
               attendeeGender: null,
               attendeeBirthDate: null,
               attendeeAge: null,
               attendeeRelation: null,
+              attendeePhone: null,
+              attendeeNationalId: null,
+              attendeeUserId: null,
             }),
         paymentMethod,
         discountCode: code,

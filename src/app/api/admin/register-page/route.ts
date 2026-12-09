@@ -20,6 +20,9 @@ import { getPaymentSettings, isPaymentEnabled } from "@/lib/payment";
  * متن‌ها در همان رکوردهای SiteText ویرایشگر مدادی ذخیره می‌شوند تا
  * ویرایش با مدادِ روی سایت و ویرایش از پنل مدیر کاملاً هم‌معنا باشند:
  *  • registerPage.badge / title / description — سربرگ صفحه‌ی /register
+ *  • enrollPage.title / description — تیتر و توضیح بالای فرم مراحل
+ *    ثبت‌نام در صفحه‌ی «ثبت‌نام و پرداخت» (/enroll)؛ در تیتر، توکن {course}
+ *    با نام دوره‌ی انتخاب‌شده جایگزین می‌شود
  *  • enrollTerms.title / body — مرحله‌ی «تایید قوانین» فرم پیش‌ثبت‌نام
  *    (در /register و صفحه‌ی اول مشترک است)
  * متن خالی = بازگشت به پیش‌فرض قطعه (text = null).
@@ -30,6 +33,8 @@ const MANAGED_TEXT_KEYS = [
   "registerPage.badge",
   "registerPage.title",
   "registerPage.description",
+  "enrollPage.title",
+  "enrollPage.description",
   "enrollTerms.title",
   "enrollTerms.body",
 ] as const;

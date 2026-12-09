@@ -32,7 +32,6 @@ export default async function EnrollRoute({ searchParams }: PageProps) {
     db.course.findMany({
       where: { published: true, finished: false },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
-      include: { installmentTemplate: { orderBy: { index: "asc" } } },
     }),
     getSiteTextsServerContext(),
   ]);
