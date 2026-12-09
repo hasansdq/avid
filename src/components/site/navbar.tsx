@@ -70,7 +70,7 @@ function Logo({ settings }: { settings: SiteSettings }) {
   const [logoFailed, setLogoFailed] = React.useState(false);
 
   return (
-    <a href="#home" className="flex items-center gap-3">
+    <a href="#home" className="flex min-w-0 items-center gap-2 sm:gap-3">
       {settings.logoUrl && !logoFailed ? (
         <Image
           src={settings.logoUrl}
@@ -88,7 +88,7 @@ function Logo({ settings }: { settings: SiteSettings }) {
           </span>
         </span>
       )}
-      <span className="leading-tight">
+      <span className="min-w-0 break-words leading-tight">
         <span className="block text-lg font-black tracking-tight text-foreground">
           {settings.siteName}
         </span>
@@ -145,10 +145,10 @@ export function Navbar({
   }
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 px-4 pt-4" style={{ fontFamily }}>
+    <header className="fixed inset-x-0 top-0 z-50 mx-auto w-full max-w-full px-4 pt-4" style={{ fontFamily }}>
       <nav
         className={cn(
-          "mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 rounded-2xl border px-4 transition-all duration-300 md:px-6",
+          "mx-auto flex h-16 w-full min-w-0 max-w-6xl items-center justify-between gap-2 md:gap-4 rounded-2xl border px-4 transition-all duration-300 md:px-6",
           scrolled
             ? "border-border bg-background/85 shadow-xl shadow-black/10 backdrop-blur-xl dark:border-white/10 dark:bg-[#050b09]/80 dark:shadow-black/30"
             : "border-foreground/[0.06] bg-foreground/[0.02] backdrop-blur-md dark:border-white/[0.06] dark:bg-white/[0.02]"

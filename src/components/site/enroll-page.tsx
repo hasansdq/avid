@@ -188,7 +188,7 @@ export function EnrollPage({
                 {/* تصویر دوره */}
                 <Link
                   href={`/course/${course.id}`}
-                  className="relative block aspect-[16/9] w-full overflow-hidden bg-foreground/[0.03]"
+                  className="relative block aspect-video w-full overflow-hidden bg-foreground/[0.03]"
                   aria-label={`مشاهده‌ی جزئیات دوره ${course.title}`}
                 >
                   <CourseCover

@@ -111,7 +111,7 @@ export function CourseCard({
       />
 
       {/* ————— سربرگ تصویری دوره ————— */}
-      <div className="relative aspect-[16/10] w-full shrink-0 overflow-hidden">
+      <div className="relative aspect-video w-full shrink-0 overflow-hidden">
         {showImage ? (
           <Image
             src={course.imageUrl}
@@ -351,7 +351,7 @@ export function CourseListCard({
       className="group flex items-stretch gap-3 rounded-3xl border border-foreground/[0.08] bg-card/85 p-3 shadow-lg shadow-black/[0.05] backdrop-blur-xl transition-all duration-300 hover:-translate-y-0.5 hover:border-teal-500/35 hover:shadow-xl hover:shadow-teal-500/10 active:scale-[0.99] dark:border-white/[0.08] dark:bg-[#08110e]/80 dark:hover:border-teal-400/35"
     >
       {/* تصویر / آیکون — سمت راست */}
-      <div className="relative aspect-square w-28 shrink-0 overflow-hidden rounded-2xl sm:w-32">
+      <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-2xl sm:w-32">
         {showImage ? (
           <Image
             src={course.imageUrl}

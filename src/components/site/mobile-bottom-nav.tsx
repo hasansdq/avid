@@ -307,9 +307,9 @@ export function MobileBottomNav({ items }: { items: MobileNavItemData[] }) {
   return (
     <nav
       aria-label="منوی موبایل"
-      className="fixed inset-x-0 bottom-0 z-[46] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-[46] mx-auto w-full max-w-full md:hidden"
     >
-      <div className="mx-auto max-w-md px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]">
+      <div className="mx-auto w-full max-w-md px-4 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]">
         <div
           ref={boxRef}
           className="relative"
