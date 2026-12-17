@@ -84,6 +84,9 @@ import type {
   PanelReviewQuestion,
 } from "@/components/panel/types";
 
+import { AnswerFileGallery, AnswerFilePicker } from "./exam-answer-files";
+import { acceptsAnswerFiles, DEFAULT_EXAM_UPLOAD_LIMITS, type AnswerFile } from "@/lib/exam-attachments";
+
 /* ————————————————— ابزارهای مشترک ————————————————— */
 
 /** کارت شیشه‌ای هماهنگ با بقیه‌ی پنل */
@@ -191,6 +194,7 @@ function describeUserAnswer(
 
 /** نمایش متنی پاسخ صحیح (برگه‌ی مرور) */
 function describeCorrectAnswer(q: PanelReviewQuestion): string {
+  if (!q.correctAnswer) return "—";
   const opts = q.options as Record<string, unknown>;
   const ans = q.correctAnswer as Record<string, unknown>;
   switch (q.type) {
@@ -340,6 +344,7 @@ export function ExamsSection() {
 
   /** شروع آزمون (بدون رمز — آزمون آزاد/دوره) */
   async function startExam(exam: PanelExam) {
+    if (starting || !exam.canStart) return;
     setStarting(true);
     try {
       const res = await fetch(`/api/panel/exams/${exam.id}/start`, {
@@ -367,7 +372,7 @@ export function ExamsSection() {
 
   /** شروع آزمون رمزدار — با رمز واردشده */
   async function startPasswordExam() {
-    if (!pwdExam) return;
+    if (!pwdExam || !pwdExam.canStart || starting) return;
     if (password.trim().length === 0) {
       toast.error("رمز آزمون را وارد کنید.");
       return;
@@ -551,7 +556,7 @@ export function ExamsSection() {
       {start ? (
         <ExamPlayer
           start={start}
-          onClose={() => setStart(null)}
+          onClose={() => { setStart(null); void load(); }}
           onFinished={load}
         />
       ) : null}
@@ -614,6 +619,7 @@ function ExamCard({
   onLocked: (exam: PanelExam) => void;
 }) {
   const last = exam.myAttempts[0] ?? null;
+  const exhausted = !exam.canStart;
 
   return (
     <div className={cn(CARD, "flex flex-col gap-3 p-4 sm:p-5")}>
@@ -687,26 +693,30 @@ function ExamCard({
         </div>
       ) : null}
 
+      <p className="text-xs font-bold text-muted-foreground">
+        {faDigits(exam.attemptCount)} از {faDigits(exam.maxAttempts)} نوبت شرکت
+        {exhausted ? " — تعداد دفعات مجاز به پایان رسیده است." : exam.activeAttempt ? " — پاسخ‌برگه‌ی فعال دارید." : ""}
+      </p>
       <div className="mt-auto flex items-center gap-2">
         {exam.accessType === "password" ? (
           <Button
             type="button"
-            disabled={starting}
+            disabled={starting || exhausted || exam.questionCount === 0}
             onClick={() => onLocked(exam)}
             className="h-10 flex-1 rounded-xl bg-gradient-to-l from-amber-400 to-amber-600 text-xs font-black text-amber-950 shadow-lg shadow-amber-500/20 hover:shadow-amber-400/30"
           >
             <KeyRound className="size-4" />
-            ورود با رمز
+            {exhausted ? "سقف دفعات تکمیل شده" : exam.activeAttempt ? "ادامه آزمون با رمز" : "ورود با رمز"}
           </Button>
         ) : (
           <Button
             type="button"
-            disabled={starting}
+            disabled={starting || exhausted || exam.questionCount === 0}
             onClick={() => onStart(exam)}
             className="h-10 flex-1 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/25 hover:shadow-teal-400/40"
           >
             <ClipboardCheck className="size-4" />
-            {exam.myAttempts.length > 0 ? "شرکت مجدد" : "شروع آزمون"}
+            {exhausted ? "سقف دفعات تکمیل شده" : exam.activeAttempt ? "ادامه آزمون" : exam.myAttempts.length > 0 ? "شرکت مجدد" : "شروع آزمون"}
           </Button>
         )}
       </div>
@@ -726,6 +736,43 @@ export function ExamPlayer({
   onFinished: () => void;
 }) {
   const { exam, questions } = start;
+  const draftKey = `avid-exam-draft:${start.attemptId}`;
+  const draft = React.useMemo(() => {
+    try { return JSON.parse(sessionStorage.getItem(draftKey) ?? "null") as { answers?: Record<string, unknown>; current?: number } | null; } catch { return null; }
+  }, [draftKey]);
+  const [files, setFiles] = React.useState<AnswerFile[]>(start.answerFiles ?? []);
+  const [uploadBusy, setUploadBusy] = React.useState(false);
+  const uploadLock = React.useRef(false);
+  const limits = start.uploadLimits ?? DEFAULT_EXAM_UPLOAD_LIMITS;
+  const filesEndpoint = `/api/panel/exams/${exam.id}/files?attemptId=${encodeURIComponent(start.attemptId)}`;
+  async function addFiles(questionId: string, selected: File[]) {
+    if (uploadLock.current) return;
+    const remaining = Math.max(0, limits.maxFiles - files.length);
+    if (selected.length > remaining) { toast.error("تعداد فایل‌های انتخابی از ظرفیت باقی‌مانده بیشتر است."); return; }
+    uploadLock.current = true;
+    setUploadBusy(true);
+    try {
+      for (const file of selected) {
+        if (!file.size || file.size > limits.maxMb * 1024 * 1024) { toast.error(`حجم فایل ${file.name} مجاز نیست.`); continue; }
+        const res = await fetch(filesEndpoint + "&questionId=" + encodeURIComponent(questionId), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) }, body: file });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) { toast.error(data?.error ?? "ارسال فایل ناموفق بود."); continue; }
+        setFiles(old => [...old, data as AnswerFile]);
+      }
+    } catch { toast.error("ارتباط برای ارسال فایل برقرار نشد."); }
+    finally { uploadLock.current = false; setUploadBusy(false); }
+  }
+  async function removeFile(id: string) {
+    if (uploadLock.current) return;
+    uploadLock.current = true;
+    setUploadBusy(true);
+    try {
+      const res = await fetch(filesEndpoint + "&fileId=" + encodeURIComponent(id), { method: "DELETE" });
+      if (!res.ok) { const data = await res.json().catch(() => null); throw new Error(data?.error ?? "حذف فایل ناموفق بود."); }
+      setFiles(old => old.filter(f => f.id !== id));
+    } catch (e) { toast.error(e instanceof Error ? e.message : "حذف فایل ناموفق بود."); }
+    finally { uploadLock.current = false; setUploadBusy(false); }
+  }
 
   // سوییچ مدیر: امکان بازگشت به سوالات قبلی (پیش‌فرض روشن)
   const allowBack = exam.allowBack !== false;
@@ -733,11 +780,11 @@ export function ExamPlayer({
   // پاسخ‌های کاربر — به ازای شناسه‌ی هر سوال
   const [answers, setAnswers] = React.useState<Record<string, unknown>>(() => {
     const initial: Record<string, unknown> = {};
-    for (const q of questions) initial[q.id] = defaultAnswerFor(q);
+    for (const q of questions) initial[q.id] = draft?.answers && q.id in draft.answers ? draft.answers[q.id] : defaultAnswerFor(q);
     return initial;
   });
 
-  const [current, setCurrent] = React.useState(0);
+  const [current, setCurrent] = React.useState(() => Math.min(Math.max(0, Number.isInteger(draft?.current) ? draft!.current! : 0), Math.max(0, questions.length - 1)));
   const [phase, setPhase] = React.useState<"exam" | "submitting" | "result">(
     "exam"
   );
@@ -752,10 +799,21 @@ export function ExamPlayer({
   }, [answers]);
 
   const [submitting, setSubmitting] = React.useState(false);
+  const submitLock = React.useRef(false);
+  React.useEffect(() => {
+    if (phase === "result") return;
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ answers, current })); } catch { /* private browsing */ }
+  }, [answers, current, phase, draftKey]);
+  // InstallBanner is mounted outside the exam player; the attribute also handles a newly fired install event.
+  React.useEffect(() => {
+    document.documentElement.setAttribute("data-exam-active", "true");
+    return () => document.documentElement.removeAttribute("data-exam-active");
+  }, []);
 
   /** ثبت نهایی پاسخ‌ها */
   const submit = React.useCallback(async (): Promise<void> => {
-    if (submitting) return;
+    if (submitting || uploadLock.current || submitLock.current) return;
+    submitLock.current = true;
     setSubmitting(true);
     setPhase("submitting");
     try {
@@ -774,6 +832,7 @@ export function ExamPlayer({
         throw new Error(data?.error ?? "خطا در ثبت پاسخ‌ها.");
       }
       setResult(data as unknown as PanelExamResult);
+      try { sessionStorage.removeItem(draftKey); } catch { /* private browsing */ }
       setPhase("result");
       setConfirmOpen(false);
       toast.success("پاسخ‌های شما ثبت شد.");
@@ -784,9 +843,10 @@ export function ExamPlayer({
         error instanceof Error ? error.message : "خطا در ثبت پاسخ‌ها."
       );
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
-  }, [exam.id, start.attemptId, submitting, onFinished]);
+  }, [exam.id, start.attemptId, submitting, onFinished, draftKey]);
 
   // شمارش معکوس (در صورت محدودیت زمانی) + ثبت خودکار در پایان
   React.useEffect(() => {
@@ -803,16 +863,17 @@ export function ExamPlayer({
   }, [exam.durationMinutes, start.startedAt]);
 
   React.useEffect(() => {
-    if (secondsLeft === 0 && phase === "exam") {
+    if (secondsLeft === 0 && phase === "exam" && !uploadBusy) {
       toast.warning("زمان آزمون تمام شد؛ پاسخ‌ها به‌صورت خودکار ثبت شد.");
       void submit();
     }
-  }, [secondsLeft, phase, submit]);
+  }, [secondsLeft, phase, submit, uploadBusy]);
 
   const q = questions[current];
 
   /** آیا این سوال پاسخ دارد؟ (برای نقطه‌های ناوبری) */
   function isAnswered(question: PanelQuestionView): boolean {
+    if (files.some(f => f.questionId === question.id)) return true;
     const a = answers[question.id];
     switch (question.type) {
       case "multiple_choice":
@@ -888,6 +949,7 @@ export function ExamPlayer({
             variant="ghost"
             size="icon"
             onClick={onClose}
+            disabled={uploadBusy || submitting}
             aria-label="بستن آزمون"
             className="size-9 shrink-0 rounded-xl text-muted-foreground"
           >
@@ -956,6 +1018,7 @@ export function ExamPlayer({
               onChange={(value) => setAnswer(q.id, value)}
             />
 
+            {acceptsAnswerFiles(q.type) && <AnswerFilePicker files={files.filter(f => f.questionId === q.id)} count={files.length} limits={limits} busy={uploadBusy} onAdd={selected => void addFiles(q.id, selected)} onRemove={id => void removeFile(id)} />}
             {/* ناوبری قبلی/بعدی + ثبت نهایی */}
             <div className="flex flex-wrap items-center gap-2 pt-2">
               {allowBack ? (
@@ -984,6 +1047,7 @@ export function ExamPlayer({
               ) : null}
               <Button
                 type="button"
+                disabled={uploadBusy}
                 onClick={() => setConfirmOpen(true)}
                 className="ms-auto rounded-xl bg-gradient-to-l from-violet-400 to-violet-600 font-black text-violet-950 shadow-lg shadow-violet-500/25 hover:shadow-violet-400/40"
               >
@@ -1614,7 +1678,7 @@ function ExamResultView({
         {result.hasEssay && result.score === null ? (
           <p className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-[0.7rem] font-bold text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300">
             <AlertCircle className="size-4 shrink-0" />
-            این آزمون دارای سوال تشریحی است؛ نمره‌ی نهایی پس از تصحیح در همین بخش
+            این آزمون دارای پاسخ نیازمند تصحیح مدرس است؛ نمره‌ی نهایی پس از تصحیح در همین بخش
             نمایش داده می‌شود.
           </p>
         ) : null}
@@ -1654,7 +1718,7 @@ function ExamResultView({
                         ? "درست"
                         : correct === false
                           ? "نادرست"
-                          : "تشریحی — در انتظار تصحیح"
+                          : "در انتظار تصحیح مدرس"
                     }
                   />
                 </div>
@@ -1684,10 +1748,11 @@ function ExamResultView({
                   <span className="font-black">پاسخ شما: </span>
                   <MathText as="bdi" value={describeUserAnswer(item, item.userAnswer)} />
                 </p>
-                <p className="text-muted-foreground">
+                <AnswerFileGallery files={item.answerFiles ?? []} />
+                {result.showCorrectAnswers && item.correctAnswer !== null ? <p className="text-muted-foreground">
                   <span className="font-black">پاسخ صحیح: </span>
                   <MathText as="bdi" value={describeCorrectAnswer(item)} />
-                </p>
+                </p> : <p className="text-muted-foreground">پاسخ صحیح پس از آخرین نوبت مجاز نمایش داده می‌شود.</p>}
               </div>
             </div>
           );

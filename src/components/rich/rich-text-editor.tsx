@@ -19,7 +19,6 @@
  */
 
 import * as React from "react";
-import { createPortal } from "react-dom";
 import {
   EditorContent,
   useEditor,
@@ -482,28 +481,6 @@ export function RichTextEditor({
       editor.off("transaction", update);
     };
   }, [editor, bump]);
-
-  /* — تمام‌صفحه: قفل اسکرول پس‌زمینه + خروج با Esc —
-     شنونده روی window با فاز capture نصب می‌شود تا «قبل از» شنونده‌ی
-     Radix (روی document) اجرا شود؛ در نتیجه Esc فقط از تمام‌صفحه
-     خارج می‌شود و دیالوگِ والد باز می‌ماند. */
-  React.useEffect(() => {
-    if (!fullscreen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        setFullscreen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [fullscreen]);
 
   if (!editor) {
     return (
@@ -1406,7 +1383,17 @@ export function RichTextEditor({
     </div>
   );
 
-  return fullscreen ? createPortal(shell, document.body) : shell;
+  return fullscreen ? (
+    <Dialog open onOpenChange={(open) => { if (!open) setFullscreen(false); }}>
+      <DialogContent showCloseButton={false} dir="rtl" className="flex min-h-0 flex-col gap-0 border-0 p-0"
+        style={{ top: 0, left: 0, translate: "none", transform: "none", width: "100%", maxWidth: "100%", height: "100dvh", maxHeight: "100dvh", borderRadius: 0 }}
+        onOpenAutoFocus={(event) => { event.preventDefault(); requestAnimationFrame(() => editor.commands.focus()); }}>
+        <DialogTitle className="sr-only">ویرایشگر متن تمام‌صفحه</DialogTitle>
+        <DialogDescription className="sr-only">برای خروج از حالت تمام‌صفحه از دکمه‌ی کوچک کردن استفاده کنید.</DialogDescription>
+        {shell}
+      </DialogContent>
+    </Dialog>
+  ) : shell;
 }
 
 /* ————————————————————————— ابزار ————————————————————————— */

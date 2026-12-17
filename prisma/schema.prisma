@@ -52,6 +52,8 @@ model SiteSettings {
   // — پس‌زمینه‌ی صفحه‌ی اول — کلید سبک از رجیستری src/lib/homepage-background.ts
   // (atomic-lattice = اتمی مشبک / tech-1 = تکنولوژی ۱) — از «مدیریت صفحه اول» سوئیچ می‌شود
   homepageBackground    String   @default("atomic-lattice")
+  examUploadMaxMb       Int      @default(5)
+  examUploadMaxFiles    Int      @default(10)
   updatedAt             DateTime @updatedAt
 }
 
@@ -833,6 +835,7 @@ model Exam {
   classId         String?
   password        String   @default("") // رمز آزمون رمزدار
   durationMinutes Int      @default(0) // مدت آزمون (دقیقه)؛ صفر = بدون محدودیت زمانی
+  maxAttempts     Int      @default(1)
   allowBack       Boolean  @default(true) // امکان بازگشت به سوالات قبلی هنگام آزمون (سوییچ مدیر)
   published       Boolean  @default(true) // منتشر شده = قابل مشاهده در پنل کاربر
   sortOrder       Int      @default(0) // ترتیب نمایش در پنل مدیر و پنل کاربر — با کشیدن و رها کردن تغییر می‌کند
@@ -890,6 +893,7 @@ model ExamAttempt {
   examId      String
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId     String
+  answerFiles ExamAnswerFile[]
   answers     String    @default("{}") // JSON پاسخ‌های کاربر
   grades      String    @default("{}") // JSON نمره‌ی کسب‌شده‌ی هر سوال (questionId → نمره) — قابل ویرایش توسط مدیر
   score       Float? // نمره‌ی نهایی — null تا تصحیح توسط مدیر
@@ -903,6 +907,22 @@ model ExamAttempt {
 
   @@index([examId, userId])
   @@index([userId])
+}
+
+
+// Private answer attachments: only the owner and authorized graders can read.
+model ExamAnswerFile {
+  id         String      @id @default(cuid())
+  attempt    ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  attemptId  String
+  questionId String
+  name       String
+  mime       String
+  size       Int
+  content    String      // base64; included in database and logical backups
+  createdAt  DateTime    @default(now())
+
+  @@index([attemptId, questionId])
 }
 
 // نشست ورود کاربران سایت

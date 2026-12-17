@@ -11,7 +11,7 @@
  * نسخه‌بندی با SW_VERSION انجام می‌شود؛ تغییر مقدار = بازسازی کش‌ها.
  */
 
-const SW_VERSION = "avid-pwa-v3";
+const SW_VERSION = "avid-pwa-v4";
 const SHELL_CACHE = `${SW_VERSION}-shell`;
 const ASSET_CACHE = `${SW_VERSION}-assets`;
 
@@ -102,7 +102,7 @@ async function handleNavigation(request) {
 async function handleAsset(request) {
   try {
     const fresh = await fetch(request);
-    if (fresh.ok) {
+    if (fresh.ok && !/private|no-store/i.test(fresh.headers.get("Cache-Control") ?? "")) {
       const cache = await caches.open(ASSET_CACHE);
       cache.put(request, fresh.clone()).catch(() => {});
     }
@@ -120,6 +120,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // خارج از دامنه: بدون مداخله
+
+  if (url.pathname.startsWith("/api/")) return; // never cache authenticated API files
 
   // ناوبری صفحه (سند HTML)
   if (request.mode === "navigate") {

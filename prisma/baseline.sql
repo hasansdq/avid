@@ -27,6 +27,9 @@ CREATE TABLE "SiteSettings" (
     "pencilEditorEnabled" BOOLEAN NOT NULL DEFAULT true,
     "registerLocked" BOOLEAN NOT NULL DEFAULT false,
     "registerLockMessage" TEXT NOT NULL DEFAULT 'فعلا دوره جدیدی برای ثبت نام وجود ندارد',
+    "homepageBackground" TEXT NOT NULL DEFAULT 'atomic-lattice',
+    "examUploadMaxMb" INTEGER NOT NULL DEFAULT 5,
+    "examUploadMaxFiles" INTEGER NOT NULL DEFAULT 10,
     "updatedAt" DATETIME NOT NULL
 );
 
@@ -55,15 +58,22 @@ CREATE TABLE "Course" (
     "type" TEXT NOT NULL DEFAULT 'online',
     "level" TEXT NOT NULL DEFAULT 'مقدماتی',
     "ageGroup" TEXT NOT NULL DEFAULT '',
+    "ageMin" INTEGER,
+    "ageMax" INTEGER,
     "hours" INTEGER NOT NULL DEFAULT 0,
     "sessions" INTEGER NOT NULL DEFAULT 0,
     "instructor" TEXT NOT NULL DEFAULT '',
     "price" INTEGER NOT NULL DEFAULT 0,
     "cashTuition" INTEGER NOT NULL DEFAULT 10000000,
     "installmentTuition" INTEGER NOT NULL DEFAULT 12000000,
+    "installmentCount" INTEGER NOT NULL DEFAULT 3,
+    "installmentIntervalDays" INTEGER NOT NULL DEFAULT 30,
     "capacity" INTEGER NOT NULL DEFAULT 0,
     "systemCapacity" INTEGER NOT NULL DEFAULT 0,
     "schedule" TEXT NOT NULL DEFAULT '',
+    "gender" TEXT NOT NULL DEFAULT 'mixed',
+    "startDate" TEXT NOT NULL DEFAULT '',
+    "prerequisites" TEXT NOT NULL DEFAULT '',
     "students" INTEGER NOT NULL DEFAULT 0,
     "icon" TEXT NOT NULL DEFAULT 'Sparkles',
     "imageUrl" TEXT NOT NULL DEFAULT '',
@@ -134,6 +144,26 @@ CREATE TABLE "Playlist" (
 );
 
 -- CreateTable
+CREATE TABLE "PlaylistCourse" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "playlistId" TEXT NOT NULL,
+    "courseId" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "PlaylistCourse_playlistId_fkey" FOREIGN KEY ("playlistId") REFERENCES "Playlist" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "PlaylistCourse_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "PlaylistClass" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "playlistId" TEXT NOT NULL,
+    "classId" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "PlaylistClass_playlistId_fkey" FOREIGN KEY ("playlistId") REFERENCES "Playlist" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "PlaylistClass_classId_fkey" FOREIGN KEY ("classId") REFERENCES "ClassRoom" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE "InstalledFont" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "key" TEXT NOT NULL,
@@ -157,6 +187,18 @@ CREATE TABLE "NavLink" (
     "isButton" BOOLEAN NOT NULL DEFAULT false,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "published" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+
+-- CreateTable
+CREATE TABLE "MobileNavItem" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "slot" TEXT NOT NULL,
+    "label" TEXT NOT NULL,
+    "href" TEXT NOT NULL DEFAULT '',
+    "icon" TEXT NOT NULL DEFAULT 'House',
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -191,6 +233,63 @@ CREATE TABLE "SampleQuestion" (
 );
 
 -- CreateTable
+CREATE TABLE "ExerciseCategory" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL DEFAULT '',
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "published" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+
+-- CreateTable
+CREATE TABLE "ExerciseCategoryCourse" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "categoryId" TEXT NOT NULL,
+    "courseId" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ExerciseCategoryCourse_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "ExerciseCategory" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "ExerciseCategoryCourse_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "Exercise" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL DEFAULT '',
+    "status" TEXT NOT NULL DEFAULT 'draft',
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "categoryId" TEXT NOT NULL,
+    "filesJson" TEXT NOT NULL DEFAULT '',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "Exercise_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "ExerciseCategory" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "ExerciseProgress" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "exerciseId" TEXT NOT NULL,
+    "done" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "ExerciseProgress_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "ExerciseProgress_exerciseId_fkey" FOREIGN KEY ("exerciseId") REFERENCES "Exercise" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "SampleCategoryCourse" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "categoryId" TEXT NOT NULL,
+    "courseId" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "SampleCategoryCourse_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "SampleQuestionCategory" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "SampleCategoryCourse_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE "Testimonial" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
@@ -219,6 +318,16 @@ CREATE TABLE "Enrollment" (
     "groupId" TEXT,
     "groupTitle" TEXT,
     "bringsLaptop" BOOLEAN NOT NULL DEFAULT false,
+    "registrantType" TEXT NOT NULL DEFAULT 'self',
+    "attendeeFirstName" TEXT,
+    "attendeeLastName" TEXT,
+    "attendeeGender" TEXT,
+    "attendeeBirthDate" TEXT,
+    "attendeeAge" INTEGER,
+    "attendeeRelation" TEXT,
+    "attendeePhone" TEXT,
+    "attendeeNationalId" TEXT,
+    "attendeeUserId" TEXT,
     "userId" TEXT,
     "grade" REAL,
     "discountCode" TEXT,
@@ -233,6 +342,7 @@ CREATE TABLE "Enrollment" (
     "paidAt" DATETIME,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Enrollment_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "CourseGroup" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "Enrollment_attendeeUserId_fkey" FOREIGN KEY ("attendeeUserId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
     CONSTRAINT "Enrollment_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
@@ -269,10 +379,14 @@ CREATE TABLE "User" (
     "nationalId" TEXT,
     "status" TEXT NOT NULL DEFAULT 'active',
     "role" TEXT NOT NULL DEFAULT 'student',
+    "gender" TEXT,
+    "birthDate" TEXT,
     "note" TEXT,
     "shabaNumber" TEXT,
+    "parentId" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" DATETIME NOT NULL
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "User_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -369,6 +483,7 @@ CREATE TABLE "Exam" (
     "classId" TEXT,
     "password" TEXT NOT NULL DEFAULT '',
     "durationMinutes" INTEGER NOT NULL DEFAULT 0,
+    "maxAttempts" INTEGER NOT NULL DEFAULT 1,
     "allowBack" BOOLEAN NOT NULL DEFAULT true,
     "published" BOOLEAN NOT NULL DEFAULT true,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
@@ -414,6 +529,19 @@ CREATE TABLE "ExamAttempt" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "ExamAttempt_examId_fkey" FOREIGN KEY ("examId") REFERENCES "Exam" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT "ExamAttempt_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "ExamAnswerFile" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "attemptId" TEXT NOT NULL,
+    "questionId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "mime" TEXT NOT NULL,
+    "size" INTEGER NOT NULL,
+    "content" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ExamAnswerFile_attemptId_fkey" FOREIGN KEY ("attemptId") REFERENCES "ExamAttempt" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -572,6 +700,45 @@ CREATE TABLE "DiscountCode" (
 );
 
 -- CreateTable
+CREATE TABLE "PromoBanner" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL DEFAULT '',
+    "mobileTitle" TEXT NOT NULL DEFAULT '',
+    "discountCodeId" TEXT,
+    "linkUrl" TEXT NOT NULL DEFAULT '',
+    "imageUrl" TEXT NOT NULL DEFAULT '',
+    "desktopHeight" INTEGER NOT NULL DEFAULT 48,
+    "mobileHeight" INTEGER NOT NULL DEFAULT 64,
+    "desktopImageWidth" INTEGER NOT NULL DEFAULT 160,
+    "bgColor" TEXT NOT NULL DEFAULT '#0b5138',
+    "textColor" TEXT NOT NULL DEFAULT '#ffffff',
+    "accentColor" TEXT NOT NULL DEFAULT '#ffd166',
+    "timerColor" TEXT NOT NULL DEFAULT '#ffe9a8',
+    "animation" BOOLEAN NOT NULL DEFAULT true,
+    "dismissible" BOOLEAN NOT NULL DEFAULT true,
+    "collapseOnScroll" BOOLEAN NOT NULL DEFAULT true,
+    "scrollThreshold" INTEGER NOT NULL DEFAULT 80,
+    "secondsMode" TEXT NOT NULL DEFAULT 'always',
+    "animationStyle" TEXT NOT NULL DEFAULT 'confetti',
+    "animationIntensity" INTEGER NOT NULL DEFAULT 50,
+    "imagePosition" TEXT NOT NULL DEFAULT 'center',
+    "fontKey" TEXT NOT NULL DEFAULT '',
+    "titleSize" INTEGER NOT NULL DEFAULT 15,
+    "descSize" INTEGER NOT NULL DEFAULT 12,
+    "mobileTitleSize" INTEGER NOT NULL DEFAULT 13,
+    "codeSize" INTEGER NOT NULL DEFAULT 13,
+    "timerSize" INTEGER NOT NULL DEFAULT 13,
+    "startsAt" DATETIME NOT NULL,
+    "endsAt" DATETIME NOT NULL,
+    "pages" TEXT NOT NULL DEFAULT '["home","courses"]',
+    "published" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "PromoBanner_discountCodeId_fkey" FOREIGN KEY ("discountCodeId") REFERENCES "DiscountCode" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE "PaymentSettings" (
     "id" TEXT NOT NULL PRIMARY KEY DEFAULT 'main',
     "gateway" TEXT NOT NULL DEFAULT 'none',
@@ -718,10 +885,25 @@ CREATE INDEX "CourseInstallment_courseId_idx" ON "CourseInstallment"("courseId")
 CREATE INDEX "Video_playlistId_idx" ON "Video"("playlistId");
 
 -- CreateIndex
+CREATE INDEX "PlaylistCourse_courseId_idx" ON "PlaylistCourse"("courseId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "PlaylistCourse_playlistId_courseId_key" ON "PlaylistCourse"("playlistId", "courseId");
+
+-- CreateIndex
+CREATE INDEX "PlaylistClass_classId_idx" ON "PlaylistClass"("classId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "PlaylistClass_playlistId_classId_key" ON "PlaylistClass"("playlistId", "classId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "InstalledFont_key_key" ON "InstalledFont"("key");
 
 -- CreateIndex
 CREATE INDEX "NavLink_section_idx" ON "NavLink"("section");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "MobileNavItem_slot_key" ON "MobileNavItem"("slot");
 
 -- CreateIndex
 CREATE INDEX "SampleQuestionCategory_published_idx" ON "SampleQuestionCategory"("published");
@@ -731,6 +913,42 @@ CREATE INDEX "SampleQuestion_categoryId_idx" ON "SampleQuestion"("categoryId");
 
 -- CreateIndex
 CREATE INDEX "SampleQuestion_published_idx" ON "SampleQuestion"("published");
+
+-- CreateIndex
+CREATE INDEX "ExerciseCategory_published_idx" ON "ExerciseCategory"("published");
+
+-- CreateIndex
+CREATE INDEX "ExerciseCategoryCourse_courseId_idx" ON "ExerciseCategoryCourse"("courseId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ExerciseCategoryCourse_categoryId_courseId_key" ON "ExerciseCategoryCourse"("categoryId", "courseId");
+
+-- CreateIndex
+CREATE INDEX "Exercise_categoryId_idx" ON "Exercise"("categoryId");
+
+-- CreateIndex
+CREATE INDEX "Exercise_status_idx" ON "Exercise"("status");
+
+-- CreateIndex
+CREATE INDEX "ExerciseProgress_exerciseId_idx" ON "ExerciseProgress"("exerciseId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ExerciseProgress_userId_exerciseId_key" ON "ExerciseProgress"("userId", "exerciseId");
+
+-- CreateIndex
+CREATE INDEX "SampleCategoryCourse_courseId_idx" ON "SampleCategoryCourse"("courseId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "SampleCategoryCourse_categoryId_courseId_key" ON "SampleCategoryCourse"("categoryId", "courseId");
+
+-- CreateIndex
+CREATE INDEX "Enrollment_course_attendeeNationalId_idx" ON "Enrollment"("course", "attendeeNationalId");
+
+-- CreateIndex
+CREATE INDEX "Enrollment_course_attendeePhone_idx" ON "Enrollment"("course", "attendeePhone");
+
+-- CreateIndex
+CREATE INDEX "Enrollment_attendeeUserId_idx" ON "Enrollment"("attendeeUserId");
 
 -- CreateIndex
 CREATE INDEX "AttendanceSession_courseId_idx" ON "AttendanceSession"("courseId");
@@ -749,6 +967,9 @@ CREATE UNIQUE INDEX "User_phone_key" ON "User"("phone");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "User_nationalId_key" ON "User"("nationalId");
+
+-- CreateIndex
+CREATE INDEX "User_parentId_idx" ON "User"("parentId");
 
 -- CreateIndex
 CREATE INDEX "TeacherPayout_teacherId_idx" ON "TeacherPayout"("teacherId");
@@ -806,6 +1027,9 @@ CREATE INDEX "ExamAttempt_examId_userId_idx" ON "ExamAttempt"("examId", "userId"
 
 -- CreateIndex
 CREATE INDEX "ExamAttempt_userId_idx" ON "ExamAttempt"("userId");
+
+-- CreateIndex
+CREATE INDEX "ExamAnswerFile_attemptId_questionId_idx" ON "ExamAnswerFile"("attemptId", "questionId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "UserSession_token_key" ON "UserSession"("token");
@@ -878,6 +1102,12 @@ CREATE INDEX "DiscountCode_active_idx" ON "DiscountCode"("active");
 
 -- CreateIndex
 CREATE INDEX "DiscountCode_courseId_idx" ON "DiscountCode"("courseId");
+
+-- CreateIndex
+CREATE INDEX "PromoBanner_published_idx" ON "PromoBanner"("published");
+
+-- CreateIndex
+CREATE INDEX "PromoBanner_endsAt_idx" ON "PromoBanner"("endsAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "AdminUser_username_key" ON "AdminUser"("username");

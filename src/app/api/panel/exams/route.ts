@@ -59,6 +59,7 @@ export async function GET(req: NextRequest) {
         accessType: true,
         durationMinutes: true,
         allowBack: true,
+        maxAttempts: true,
         course: { select: { title: true } },
         class: { select: { title: true } },
         _count: { select: { questions: true } },
@@ -66,7 +67,7 @@ export async function GET(req: NextRequest) {
     });
 
     // سوابق شرکت این کاربر در همین آزمون‌ها (برای نمایش نمره)
-    // فقط پاسخ‌برگه‌های ثبت‌شده — پاسخ‌برگه‌های رهاشده (totalPoints=0) کنار گذاشته می‌شوند
+    // همه‌ی نوبت‌ها برای محدودیت شرکت؛ فقط پاسخ‌برگه‌های ثبت‌شده در بخش نمره نمایش داده می‌شوند.
     const examIds = exams.map((e) => e.id);
     const attempts =
       examIds.length > 0
@@ -74,8 +75,6 @@ export async function GET(req: NextRequest) {
             where: {
               userId: session.id,
               examId: { in: examIds },
-              finishedAt: { not: null },
-              totalPoints: { gt: 0 },
             },
             orderBy: { finishedAt: "desc" },
             select: {
@@ -102,7 +101,11 @@ export async function GET(req: NextRequest) {
           courseTitle: e.course?.title ?? null,
           classTitle: e.class?.title ?? null,
           questionCount: e._count.questions,
-          myAttempts: attempts.filter((a) => a.examId === e.id),
+          maxAttempts: e.maxAttempts,
+          attemptCount: attempts.filter((a) => a.examId === e.id).length,
+          activeAttempt: attempts.filter((a) => a.examId === e.id && a.finishedAt !== null).length < e.maxAttempts && attempts.some((a) => a.examId === e.id && a.finishedAt === null),
+          canStart: attempts.filter((a) => a.examId === e.id && a.finishedAt !== null).length < e.maxAttempts && (attempts.some((a) => a.examId === e.id && a.finishedAt === null) || attempts.filter((a) => a.examId === e.id).length < e.maxAttempts),
+          myAttempts: attempts.filter((a) => a.examId === e.id && a.finishedAt !== null && a.totalPoints > 0),
         })),
       },
       { headers: { "Cache-Control": "no-store" } }

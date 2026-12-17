@@ -9,6 +9,8 @@ import type {
   QuestionType,
 } from "@/lib/exam";
 
+import type { AnswerFile, ExamUploadLimits } from "@/lib/exam-attachments";
+
 export type PanelInstallmentStatus = "pending" | "paid" | "overdue";
 export type PanelPaymentMethod = "cash" | "installment";
 export type PanelPaymentStatus = "pending" | "paid" | "failed";
@@ -166,6 +168,10 @@ export interface PanelExam {
   /** کلاس هدف آزمون کلاسی (فقط برای اعضای همان کلاس نمایش داده می‌شود) */
   classTitle: string | null;
   questionCount: number;
+  maxAttempts: number;
+  attemptCount: number;
+  activeAttempt: boolean;
+  canStart: boolean;
   myAttempts: PanelExamAttempt[];
 }
 
@@ -186,6 +192,8 @@ export interface PanelExamAttempt {
 export interface PanelExamStart {
   attemptId: string;
   startedAt: string;
+  answerFiles: AnswerFile[];
+  uploadLimits: ExamUploadLimits;
   exam: {
     id: string;
     title: string;
@@ -223,7 +231,8 @@ export interface PanelReviewQuestion {
   userAnswer: unknown;
   correct: boolean | null;
   earned: number;
-  correctAnswer: QuestionAnswer;
+  correctAnswer: QuestionAnswer | null;
+  answerFiles?: AnswerFile[];
 }
 
 /** پاسخ POST /api/panel/exams/[id]/submit — نمره + برگه‌ی مرور */
@@ -234,6 +243,7 @@ export interface PanelExamResult {
   totalPoints: number;
   hasEssay: boolean;
   finishedAt: string;
+  showCorrectAnswers: boolean;
   review: PanelReviewQuestion[];
 }
 

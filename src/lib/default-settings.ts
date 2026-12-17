@@ -37,5 +37,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   registerLockMessage: "فعلا دوره جدیدی برای ثبت نام وجود ندارد",
   // پس‌زمینه‌ی صفحه‌ی اول — پیش‌فرض «اتمی مشبک»
   homepageBackground: "atomic-lattice",
+  examUploadMaxMb: 5,
+  examUploadMaxFiles: 10,
   updatedAt: new Date(),
 };

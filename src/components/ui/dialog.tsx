@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { XIcon } from "lucide-react"
+import { XIcon, Maximize2, Minimize2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
@@ -50,10 +50,15 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  expandable = false,
+  style,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  expandable?: boolean
 }) {
+  const [expanded, setExpanded] = React.useState(false)
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -61,11 +66,21 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           "bg-dialog text-dialog-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
-          className
+          className,
+          expandable && "[&>[data-slot=dialog-header]]:pr-20"
         )}
         {...props}
+        onCloseAutoFocus={(event) => { setExpanded(false); onCloseAutoFocus?.(event) }}
+        style={expanded ? { ...style, top: 0, left: 0, transform: "none", translate: "none", width: "100%", maxWidth: "100%", height: "100dvh", maxHeight: "100dvh", borderRadius: 0, alignContent: "start", overflowY: "auto" } : style}
       >
         {children}
+        {expandable && (
+          <button type="button" aria-label={expanded ? "کوچک کردن پنجره" : "تمام‌صفحه کردن پنجره"} title={expanded ? "کوچک کردن پنجره" : "تمام‌صفحه کردن پنجره"} aria-pressed={expanded}
+            onClick={() => setExpanded(v => !v)}
+            className="absolute top-3 right-11 flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </button>
+        )}
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"

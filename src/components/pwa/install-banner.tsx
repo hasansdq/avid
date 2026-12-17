@@ -133,6 +133,7 @@ export function InstallBanner() {
 
   return (
     <div
+      data-pwa-install-banner
       role="dialog"
       aria-label="نصب وب‌اپلیکیشن آوید"
       dir="rtl"

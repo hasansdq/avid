@@ -1178,7 +1178,7 @@ export function SamplesModule() {
 
       {/* ————————————————— دیالوگ دسته‌بندی ————————————————— */}
       <Dialog open={catDialogOpen} onOpenChange={setCatDialogOpen}>
-        <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl">
+        <DialogContent expandable dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base">
               {editingCat ? "ویرایش دسته‌بندی" : "دسته‌بندی جدید"}
@@ -1368,7 +1368,7 @@ export function SamplesModule() {
 
       {/* ————————————————— دیالوگ نمونه سوال ————————————————— */}
       <Dialog open={itemDialogOpen} onOpenChange={setItemDialogOpen}>
-        <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl">
+        <DialogContent expandable dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base">
               {editingItem ? "ویرایش نمونه سوال" : "بارگذاری نمونه سوال"}

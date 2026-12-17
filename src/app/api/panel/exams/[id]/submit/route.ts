@@ -10,6 +10,8 @@ import {
   type QuestionType,
 } from "@/lib/exam";
 
+import { answerFileSelect } from "@/lib/exam-attachments";
+
 type Params = { params: Promise<{ id: string }> };
 
 /**
@@ -30,6 +32,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
 
+    const user = await db.user.findUnique({ where: { id: session.id }, select: { status: true } });
+    if (!user || user.status === "blocked") return NextResponse.json({ error: "دسترسی مجاز نیست." }, { status: 403 });
     const { id } = await params;
     const body = (await req.json().catch(() => null)) as {
       attemptId?: unknown;
@@ -44,7 +48,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     const exam = await db.exam
-      .findUnique({ where: { id }, select: { id: true, published: true } })
+      .findUnique({ where: { id }, select: { id: true, published: true, maxAttempts: true } })
       .catch(() => null);
     if (!exam) {
       return NextResponse.json(
@@ -90,27 +94,27 @@ export async function POST(req: NextRequest, { params }: Params) {
       answer: parseJsonField<QuestionAnswer>(q.answer, {}),
     }));
 
-    const grade = gradeAttempt(gradingQuestions, answers);
     const finishedAt = new Date();
-
-    // نمره‌ی کسب‌شده‌ی هر سوال ذخیره می‌شود تا مدیر بتواند آن را ویرایش کند؛
-    // نمره‌ی نهایی خودکار از جمع همین مقادیر به دست می‌آید (scoreManual=false).
-    const initialGrades: Record<string, number> = {};
-    for (const g of grade.perQuestion) initialGrades[g.questionId] = g.earned;
-
-    const updated = await db.examAttempt.update({
-      where: { id: attempt.id },
-      data: {
-        answers: JSON.stringify(answers),
-        grades: JSON.stringify(initialGrades),
-        autoScore: grade.autoScore,
-        totalPoints: grade.totalPoints,
-        hasEssay: grade.hasEssay,
-        finishedAt,
-        score: grade.hasEssay ? null : grade.autoScore,
-        scoreManual: false,
-      },
+    const finalized = await db.$transaction(async (tx) => {
+      // Lock the exam before checking already completed attempts (including legacy abandoned sheets).
+      await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
+      const current = await tx.exam.findUnique({ where: { id: exam.id }, select: { maxAttempts: true } });
+      if (!current || await tx.examAttempt.count({ where: { examId: exam.id, userId: session.id, finishedAt: { not: null } } }) >= current.maxAttempts) return null;
+      const locked = await tx.examAttempt.updateMany({ where: { id: attempt.id, userId: session.id, finishedAt: null }, data: { finishedAt } });
+      if (!locked.count) return null;
+      const files = await tx.examAnswerFile.findMany({ where: { attemptId: attempt.id }, select: answerFileSelect });
+      const grade = gradeAttempt(gradingQuestions, answers, new Set(files.map((f) => f.questionId)));
+      const initialGrades: Record<string, number> = {};
+      for (const g of grade.perQuestion) initialGrades[g.questionId] = g.earned;
+      const updated = await tx.examAttempt.update({ where: { id: attempt.id }, data: {
+        answers: JSON.stringify(answers), grades: JSON.stringify(initialGrades), autoScore: grade.autoScore,
+        totalPoints: grade.totalPoints, hasEssay: grade.hasEssay, score: grade.hasEssay ? null : grade.autoScore, scoreManual: false,
+      } });
+      const count = await tx.examAttempt.count({ where: { userId: session.id, examId: exam.id, finishedAt: { not: null } } });
+      return { grade, updated, files, showCorrectAnswers: count >= current.maxAttempts };
     });
+    if (!finalized) return NextResponse.json({ error: "پاسخ‌برگه قبلاً ثبت شده یا سقف دفعات شرکت تکمیل شده است." }, { status: 409 });
+    const { grade, updated, files, showCorrectAnswers } = finalized;
 
     // برگه‌ی مرور — پاسخ کاربر + پاسخ صحیح هر سوال
     const gradeByQuestion = new Map(
@@ -129,7 +133,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         userAnswer: answers[q.id] ?? null,
         correct: g?.correct ?? null,
         earned: g?.earned ?? 0,
-        correctAnswer: parseJsonField<QuestionAnswer>(q.answer, {}),
+        answerFiles: files.filter((f) => f.questionId === q.id),
+        correctAnswer: showCorrectAnswers ? parseJsonField<QuestionAnswer>(q.answer, {}) : null,
       };
     });
 
@@ -141,6 +146,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         totalPoints: grade.totalPoints,
         hasEssay: grade.hasEssay,
         finishedAt,
+        showCorrectAnswers,
         review,
       },
       { headers: { "Cache-Control": "no-store" } }

@@ -216,9 +216,10 @@
 /* — حالت تمام‌صفحه — */
 
 .rt-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
   background: var(--background);
   display: flex;
   flex-direction: column;
@@ -228,6 +229,7 @@
 
 .rt-fullscreen .rt-scroll {
   flex: 1;
+  min-height: 0;
   max-height: none;
 }
 

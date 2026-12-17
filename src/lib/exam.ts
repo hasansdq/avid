@@ -245,9 +245,9 @@ export interface AttemptGrade {
 }
 
 function matchesList(userText: string, accepted: string[] | undefined): boolean {
-  if (!accepted || accepted.length === 0) return false;
+  if (typeof userText !== "string" || !Array.isArray(accepted) || accepted.length === 0) return false;
   const u = normalizeAnswerText(userText);
-  return accepted.some((a) => normalizeAnswerText(a) === u && u !== "");
+  return accepted.some((a) => typeof a === "string" && normalizeAnswerText(a) === u && u !== "");
 }
 
 function sameSequence(user: unknown, expected: number[]): boolean {
@@ -258,7 +258,8 @@ function sameSequence(user: unknown, expected: number[]): boolean {
 /** تصحیح پاسخ‌های کاربر به سوالات آزمون — سوالات عینی خودکار، تشریحی در انتظار مدیر */
 export function gradeAttempt(
   questions: GradingQuestion[],
-  answers: Record<string, UserAnswer>
+  answers: Record<string, UserAnswer>,
+  attachmentQuestionIds: ReadonlySet<string> = new Set()
 ): AttemptGrade {
   let autoScore = 0;
   let autoMax = 0;
@@ -271,7 +272,10 @@ export function gradeAttempt(
     const user = answers[q.id];
     let correct: boolean | null = false;
 
-    switch (q.type) {
+    if (attachmentQuestionIds.has(q.id) && ["fill_blank", "short_answer", "essay"].includes(q.type)) {
+      correct = null;
+      hasEssay = true;
+    } else switch (q.type) {
       case "multiple_choice": {
         correct = user === (q.answer as { answer: number }).answer;
         break;
@@ -336,7 +340,7 @@ export function gradeAttempt(
       earned: correct === true ? q.points : 0,
     });
 
-    if (q.type !== "essay") {
+    if (correct !== null) {
       autoMax += q.points;
       if (correct) autoScore += q.points;
     }

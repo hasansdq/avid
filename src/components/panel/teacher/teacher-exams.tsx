@@ -69,6 +69,7 @@ interface ExamForm {
   classId: string;
   password: string;
   durationMinutes: string;
+  maxAttempts: string;
   allowBack: boolean;
   published: boolean;
 }
@@ -169,6 +170,7 @@ export function TeacherExamsSection() {
       classId: "",
       password: "",
       durationMinutes: "0",
+      maxAttempts: "1",
       allowBack: true,
       published: true,
     });
@@ -186,6 +188,7 @@ export function TeacherExamsSection() {
       classId: exam.classId ?? "",
       password: exam.password ?? "",
       durationMinutes: String(exam.durationMinutes ?? 0),
+      maxAttempts: String(exam.maxAttempts ?? 1),
       allowBack: exam.allowBack ?? true,
       published: exam.published,
     });
@@ -226,6 +229,7 @@ export function TeacherExamsSection() {
         classId: form.classId || "",
         password: form.password,
         durationMinutes: duration,
+        maxAttempts: form.maxAttempts,
         allowBack: form.allowBack,
         published: form.published,
       });
@@ -273,6 +277,7 @@ export function TeacherExamsSection() {
           classId: exam.classId ?? "",
           password: exam.password ?? "",
           durationMinutes: exam.durationMinutes ?? 0,
+          maxAttempts: exam.maxAttempts,
           allowBack: exam.allowBack ?? true,
           published: next,
         }),
@@ -508,7 +513,7 @@ export function TeacherExamsSection() {
 
         {/* ————— دیالوگ ایجاد/ویرایش آزمون ————— */}
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent
+          <DialogContent expandable
             dir="rtl"
             className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-lg"
           >
@@ -692,6 +697,11 @@ export function TeacherExamsSection() {
                   </div>
                 </div>
 
+                <div className="space-y-2">
+                  <Label htmlFor="texam-max-attempts">حداکثر دفعات مجاز شرکت هر کاربر</Label>
+                  <Input id="texam-max-attempts" type="number" min={1} max={100} step={1} value={form.maxAttempts} onChange={(e) => set("maxAttempts", e.target.value)} />
+                  <p className="text-xs text-muted-foreground">پیش‌فرض یک بار؛ هر شروع آزمون یک نوبت محسوب می‌شود.</p>
+                </div>
                 {/* سوییچ: امکان بازگشت به سوالات قبلی */}
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
                   <div className="min-w-0 space-y-0.5">

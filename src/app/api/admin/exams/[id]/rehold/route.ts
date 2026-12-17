@@ -54,6 +54,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           classId: targetClassId,
           password: "",
           durationMinutes: origin.durationMinutes,
+          maxAttempts: origin.maxAttempts,
           allowBack: origin.allowBack,
           published: true, // برگزاری تازه آماده‌ی شرکت است
           sortOrder: origin.sortOrder,

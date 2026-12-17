@@ -106,6 +106,7 @@ export type BackupTableKey =
   | "streamInvitation"
   | "streamParticipant"
   | "examAttempt"
+  | "examAnswerFile"
   | "certificate"
   | "enrollment"
   | "installment"
@@ -190,6 +191,7 @@ const CREATE_ORDER: TableSpec[] = [
   { key: "examQuestion", label: "سؤال‌های آزمون" },
   // پاسخ‌های آزمون: والد = Exam و User — بعد از هر دو
   { key: "examAttempt", label: "پاسخ‌های کاربران به آزمون‌ها" },
+  { key: "examAnswerFile", label: "فایل‌های پاسخ آزمون" },
   // گواهی‌نامه: والد = User و Course — بعد از هر دو
   { key: "certificate", label: "گواهی‌نامه‌ها" },
   // کلاس آنلاین (استریم) — میزبان (hostId) والدش کاربر است
@@ -382,6 +384,7 @@ const RELATIONS: RelationEdge[] = [
   { parent: "user", child: "exam", field: "creatorId", action: "setnull", nullable: true },
   { parent: "exam", child: "examQuestion", field: "examId", action: "cascade", nullable: false },
   { parent: "exam", child: "examAttempt", field: "examId", action: "cascade", nullable: false },
+  { parent: "examAttempt", child: "examAnswerFile", field: "attemptId", action: "cascade", nullable: false },
   { parent: "user", child: "examAttempt", field: "userId", action: "cascade", nullable: false },
   { parent: "user", child: "certificate", field: "userId", action: "cascade", nullable: false },
   { parent: "course", child: "certificate", field: "courseId", action: "setnull", nullable: true },
@@ -714,6 +717,7 @@ const FK_CHILD_SHORT: Record<string, string> = {
   exam: "آزمون",
   examQuestion: "سؤال آزمون",
   examAttempt: "پاسخ آزمون",
+  examAnswerFile: "فایل پاسخ آزمون",
   certificate: "گواهی‌نامه",
   enrollment: "ثبت‌نام",
   installment: "قسط",

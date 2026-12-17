@@ -65,6 +65,7 @@ export async function POST(req: NextRequest) {
         classId: data.accessType === "class" ? data.classId : null,
         password: data.password,
         durationMinutes: data.durationMinutes,
+          maxAttempts: data.maxAttempts,
         allowBack: data.allowBack,
         published: data.published,
       },

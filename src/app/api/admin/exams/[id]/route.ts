@@ -73,6 +73,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           classId: data.accessType === "class" ? data.classId : null,
           password: data.password,
           durationMinutes: data.durationMinutes,
+          maxAttempts: data.maxAttempts,
           allowBack: data.allowBack,
           published: data.published,
         },

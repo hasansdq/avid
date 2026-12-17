@@ -1,4 +1,6 @@
 "use client";
+import { AnswerFileGallery } from "@/components/panel/exam-answer-files";
+import { DEFAULT_EXAM_UPLOAD_LIMITS, MAX_EXAM_UPLOAD_MB, MAX_EXAM_UPLOAD_FILES, type AnswerFile, type ExamUploadLimits } from "@/lib/exam-attachments";
 import { RichContent } from "@/components/rich/rich-content";
 
 import {
@@ -111,6 +113,7 @@ interface ExamForm {
   classId: string;
   password: string;
   durationMinutes: string;
+  maxAttempts: string;
   allowBack: boolean;
   published: boolean;
 }
@@ -130,6 +133,7 @@ interface ClassOption {
 /** سوال در حال ویرایش (options/answer ساختاریافته — نه JSON رشته) */
 interface QuestionDraft {
   key: string;
+  id?: string;
   type: QuestionType;
   text: string;
   image: string;
@@ -150,6 +154,7 @@ function toFloat(v: string): number {
 function draftFromQuestion(q: ExamQuestion): QuestionDraft {
   return {
     key: nextDraftKey(),
+    id: q.id,
     type: (QUESTION_TYPES as readonly string[]).includes(q.type)
       ? (q.type as QuestionType)
       : "multiple_choice",
@@ -164,6 +169,7 @@ function draftFromQuestion(q: ExamQuestion): QuestionDraft {
 
 function draftToPayload(d: QuestionDraft) {
   return {
+    id: d.id,
     type: d.type,
     text: d.text,
     image: d.image,
@@ -404,7 +410,7 @@ export function ExamsModule() {
   const [classes, setClasses] = useState<ClassOption[] | null>(null);
 
   // تب فعال: فهرست آزمون‌ها / بانک آزمون‌ها
-  const [tab, setTab] = useState<"list" | "bank">("list");
+  const [tab, setTab] = useState<"list" | "bank" | "settings">("list");
 
   // دیالوگ آزمون
   const [examDialogOpen, setExamDialogOpen] = useState(false);
@@ -457,6 +463,7 @@ export function ExamsModule() {
       classId: "",
       password: "",
       durationMinutes: "0",
+      maxAttempts: "1",
       allowBack: true,
       published: true,
     });
@@ -473,6 +480,7 @@ export function ExamsModule() {
       classId: exam.classId ?? "",
       password: exam.password ?? "",
       durationMinutes: String(exam.durationMinutes ?? 0),
+      maxAttempts: String(exam.maxAttempts ?? 1),
       allowBack: exam.allowBack ?? true,
       published: exam.published,
     });
@@ -510,6 +518,7 @@ export function ExamsModule() {
         classId: form.classId || "",
         password: form.password,
         durationMinutes: form.durationMinutes,
+        maxAttempts: form.maxAttempts,
         allowBack: form.allowBack,
         published: form.published,
       };
@@ -552,6 +561,7 @@ export function ExamsModule() {
           password: exam.password ?? "",
           durationMinutes: exam.durationMinutes,
           allowBack: exam.allowBack ?? true,
+          maxAttempts: exam.maxAttempts,
           published: next,
         }),
       });
@@ -659,7 +669,7 @@ export function ExamsModule() {
 
       <Tabs
         value={tab}
-        onValueChange={(v) => setTab(v as "list" | "bank")}
+        onValueChange={(v) => setTab(v as "list" | "bank" | "settings")}
         dir="rtl"
         className="gap-4"
       >
@@ -678,6 +688,7 @@ export function ExamsModule() {
             <Library className="size-4 shrink-0 text-rose-600 dark:text-rose-300" />
             بانک آزمون‌ها
           </TabsTrigger>
+          <TabsTrigger value="settings" className="flex-none gap-2 rounded-xl px-3.5 py-2 text-xs font-bold">تنظیمات</TabsTrigger>
         </TabsList>
 
         {/* — تب «آزمون‌ها»: برگزاری‌های فعال (اصلی + برگزاری دوباره) — */}
@@ -967,11 +978,12 @@ export function ExamsModule() {
             </div>
           )}
         </TabsContent>
+        <TabsContent value="settings" className="mt-1"><ExamUploadSettings /></TabsContent>
       </Tabs>
 
       {/* ————— دیالوگ ایجاد/ویرایش آزمون ————— */}
       <Dialog open={examDialogOpen} onOpenChange={setExamDialogOpen}>
-        <DialogContent
+        <DialogContent expandable
           dir="rtl"
           className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-lg"
         >
@@ -1158,6 +1170,11 @@ export function ExamsModule() {
                 </div>
               </div>
 
+              <div className="space-y-2">
+                <Label htmlFor="exam-max-attempts">حداکثر دفعات مجاز شرکت هر کاربر</Label>
+                <Input id="exam-max-attempts" type="number" min={1} max={100} step={1} value={form.maxAttempts} onChange={(e) => set("maxAttempts", e.target.value)} />
+                <p className="text-xs text-muted-foreground">پیش‌فرض یک بار؛ هر شروع آزمون یک نوبت محسوب می‌شود.</p>
+              </div>
               {/* سوییچ: امکان بازگشت به سوالات قبلی هنگام آزمون */}
               <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
                 <div className="min-w-0 space-y-0.5">
@@ -1454,7 +1471,7 @@ export function QuestionsEditor({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
+      <DialogContent expandable
         dir="rtl"
         className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-3xl"
       >
@@ -2209,6 +2226,7 @@ function TableFillEditor({
 /* ————————————————— پاسخ‌برگه‌ها / تصحیح تشریحی ————————————————— */
 
 interface AttemptRow extends ExamAttempt {
+  answerFiles?: AnswerFile[];
   user: { firstName: string; lastName: string; phone: string };
 }
 
@@ -2280,7 +2298,8 @@ export function AttemptsViewer({
     }));
     return gradeAttempt(
       gradingQuestions,
-      parseJsonField<Record<string, unknown>>(a.answers, {})
+      parseJsonField<Record<string, unknown>>(a.answers, {}),
+      new Set((a.answerFiles ?? []).map(f => f.questionId))
     );
   }
 
@@ -2477,7 +2496,7 @@ export function AttemptsViewer({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
+      <DialogContent expandable
         dir="rtl"
         className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-3xl"
       >
@@ -2578,6 +2597,11 @@ export function AttemptsViewer({
 
                   {expanded && questions && draft ? (
                     <div className="space-y-3 border-t border-foreground/[0.07] p-4 dark:border-white/[0.07]">
+                      {(a.answerFiles ?? []).some(f => !questions.some(q => q.id === f.questionId)) && (
+                        <div className="space-y-2 rounded-xl border border-border p-3"><p className="text-xs font-bold">فایل‌های پاسخ سوالات نسخه‌ی قبلی آزمون</p>
+                          <AnswerFileGallery files={(a.answerFiles ?? []).filter(f => !questions.some(q => q.id === f.questionId))} />
+                        </div>
+                      )}
                       {questions.map((q, i) => {
                         const user = answers[q.id];
                         const isEssay = q.type === "essay";
@@ -2630,7 +2654,7 @@ export function AttemptsViewer({
                                     variant="outline"
                                     className="border-amber-500/30 bg-amber-500/10 text-[0.6rem] text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
                                   >
-                                    تشریحی
+                                    در انتظار تصحیح
                                   </Badge>
                                 )
                               ) : null}
@@ -2643,6 +2667,7 @@ export function AttemptsViewer({
                                 className={cn("font-semibold", isEssay ? "text-foreground" : undefined)}
                               />
                             </p>
+                            <AnswerFileGallery files={(a.answerFiles ?? []).filter(f => f.questionId === q.id)} />
                             {isEssay ? (
                               <p className="mt-1 text-[0.7rem] leading-5 text-muted-foreground">
                                 پاسخ نمونه:{" "}
@@ -2782,5 +2807,41 @@ export function AttemptsViewer({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+
+function ExamUploadSettings() {
+  const [limits, setLimits] = useState<ExamUploadLimits>(DEFAULT_EXAM_UPLOAD_LIMITS);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [ready, setReady] = useState(false);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setLimits(await apiFetch<ExamUploadLimits>("/api/admin/exams/settings")); setReady(true); }
+    catch (e) { toastApiError(e); setReady(false); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  async function save() {
+    setSaving(true);
+    try {
+      setLimits(await apiFetch<ExamUploadLimits>("/api/admin/exams/settings", { method: "PATCH", body: JSON.stringify(limits) }));
+      toast.success("تنظیمات آزمون ذخیره شد.");
+    } catch (e) { toastApiError(e); } finally { setSaving(false); }
+  }
+  return (
+    <div className="glass space-y-4 rounded-2xl border border-border p-4 sm:p-6">
+      <h3 className="text-base font-black">تنظیمات ارسال فایل پاسخ آزمون</h3>
+      {loading ? <Loader2 className="size-5 animate-spin text-muted-foreground" /> : !ready ?
+        <Button variant="outline" onClick={() => void load()}>تلاش مجدد</Button> : <>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2"><Label htmlFor="exam-upload-size">حداکثر حجم هر فایل (مگابایت)</Label><Input id="exam-upload-size" type="number" min={1} max={MAX_EXAM_UPLOAD_MB} value={limits.maxMb} onChange={e => setLimits(v => ({ ...v, maxMb: Number(e.target.value) }))} /></div>
+          <div className="space-y-2"><Label htmlFor="exam-upload-count">حداکثر تعداد فایل در کل یک پاسخ‌برگه</Label><Input id="exam-upload-count" type="number" min={1} max={MAX_EXAM_UPLOAD_FILES} value={limits.maxFiles} onChange={e => setLimits(v => ({ ...v, maxFiles: Number(e.target.value) }))} /></div>
+        </div>
+        <p className="text-xs leading-6 text-muted-foreground">محدودیت‌ها برای تمام آزمون‌ها اعمال می‌شوند. تصاویر و PDF فقط برای صاحب پاسخ‌برگه و افراد مجاز به تصحیح قابل دسترسی هستند. فایل‌های از قبل ثبت‌شده حذف نمی‌شوند.</p>
+        <Button type="button" disabled={saving || !Number.isInteger(limits.maxMb) || limits.maxMb < 1 || limits.maxMb > MAX_EXAM_UPLOAD_MB || !Number.isInteger(limits.maxFiles) || limits.maxFiles < 1 || limits.maxFiles > MAX_EXAM_UPLOAD_FILES} onClick={() => void save()} className={cn("rounded-xl", btnGradient)}>{saving ? "در حال ذخیره..." : "ذخیره تنظیمات"}</Button>
+      </>}
+    </div>
   );
 }

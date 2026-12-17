@@ -28,6 +28,8 @@ const CSP = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Keep the proxied request body large enough for the hard-capped exam attachment API.
+  experimental: { proxyClientMaxBodySize: "21mb" },
   // برای بیلد آزمایشی کنار سرور توسعه (بدون دست‌زدن به .next)؛
   // در استقرار مقداردهی نمی‌شود و همان پیش‌فرض .next است.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",

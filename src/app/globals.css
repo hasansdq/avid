@@ -1093,3 +1093,6 @@
 .chat-pop-out {
   animation: chat-fade-out 0.42s ease-in forwards;
 }
+
+/* Do not interrupt active exams with installation prompts. */
+html[data-exam-active="true"] [data-pwa-install-banner] { display: none !important; }

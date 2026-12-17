@@ -7,6 +7,9 @@ import {
   type QuestionOptions,
 } from "@/lib/exam";
 
+import { answerFileSelect } from "@/lib/exam-attachments";
+import { getExamUploadLimits } from "@/lib/exam-attachments-server";
+
 type Params = { params: Promise<{ id: string }> };
 
 /**
@@ -30,6 +33,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
 
+    const user = await db.user.findUnique({ where: { id: session.id }, select: { status: true } });
+    if (!user || user.status === "blocked") return NextResponse.json({ error: "دسترسی مجاز نیست." }, { status: 403 });
     const { id } = await params;
     const exam = await db.exam
       .findUnique({
@@ -90,26 +95,27 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
     }
 
-    // پاسخ‌برگه‌های نیمه‌کاره‌ی قبلی همین کاربر «رهاشده» ثبت می‌شوند
-    const now = new Date();
-    await db.examAttempt.updateMany({
-      where: {
-        userId: session.id,
-        examId: exam.id,
-        finishedAt: null,
-      },
-      data: { finishedAt: now },
+    const questions = await db.examQuestion.findMany({ where: { examId: exam.id }, orderBy: { order: "asc" } });
+    if (!questions.length) return NextResponse.json({ error: "این آزمون هنوز سؤال ندارد." }, { status: 409 });
+    // Serialize creation on SQLite before counting; parallel starts cannot exceed the cap.
+    const attempt = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
+      const latest = await tx.exam.findUnique({ where: { id: exam.id }, select: { maxAttempts: true, published: true } });
+      if (!latest?.published) return null;
+      const where = { userId: session.id, examId: exam.id };
+      const finishedCount = await tx.examAttempt.count({ where: { ...where, finishedAt: { not: null } } });
+      if (finishedCount >= latest.maxAttempts) return null;
+      const active = await tx.examAttempt.findFirst({ where: { ...where, finishedAt: null }, orderBy: { startedAt: "desc" }, select: { id: true, startedAt: true } });
+      if (active) return active; // resume; never reset the timer or create a new attempt
+      const count = await tx.examAttempt.count({ where });
+      if (count >= latest.maxAttempts) return null;
+      return tx.examAttempt.create({ data: where, select: { id: true, startedAt: true } });
     });
-
-    const attempt = await db.examAttempt.create({
-      data: { examId: exam.id, userId: session.id },
-      select: { id: true, startedAt: true },
-    });
-
-    const questions = await db.examQuestion.findMany({
-      where: { examId: exam.id },
-      orderBy: { order: "asc" },
-    });
+    if (!attempt) return NextResponse.json({ error: "تعداد دفعات مجاز شرکت در این آزمون به پایان رسیده است." }, { status: 409 });
+    const [answerFiles, uploadLimits] = await Promise.all([
+      db.examAnswerFile.findMany({ where: { attemptId: attempt.id }, select: answerFileSelect, orderBy: { createdAt: "asc" } }),
+      getExamUploadLimits(),
+    ]);
 
     const panelQuestions: PanelQuestion[] = questions.map((q) => ({
       id: q.id,
@@ -126,6 +132,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       {
         attemptId: attempt.id,
         startedAt: attempt.startedAt,
+        answerFiles,
+        uploadLimits,
         exam: {
           id: exam.id,
           title: exam.title,

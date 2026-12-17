@@ -11,6 +11,8 @@ import {
   type QuestionType,
 } from "@/lib/exam";
 
+import { answerFileSelect } from "@/lib/exam-attachments";
+
 type Params = { params: Promise<{ id: string }> };
 
 /**
@@ -42,6 +44,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       where: { examId: id },
       orderBy: { createdAt: "desc" },
       include: {
+        answerFiles: { select: answerFileSelect },
         user: {
           select: { firstName: true, lastName: true, phone: true },
         },
@@ -111,7 +114,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       answer: parseJsonField<QuestionAnswer>(q.answer, {}),
     }));
     const autoEarned = new Map(
-      gradeAttempt(gradingQuestions, answersMap).perQuestion.map((g) => [
+      gradeAttempt(gradingQuestions, answersMap, new Set((await db.examAnswerFile.findMany({ where: { attemptId }, select: { questionId: true } })).map(f => f.questionId))).perQuestion.map((g) => [
         g.questionId,
         g.earned,
       ])

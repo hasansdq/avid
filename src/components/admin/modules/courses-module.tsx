@@ -1453,7 +1453,7 @@ export function CoursesModule() {
 
       {/* دیالوگ ایجاد/ویرایش */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
+        <DialogContent expandable dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base">
               {editing

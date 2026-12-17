@@ -27,6 +27,7 @@ export interface ExamInput {
   classId: string | null;
   password: string;
   durationMinutes: number;
+  maxAttempts: number;
   allowBack: boolean;
   published: boolean;
 }
@@ -61,6 +62,9 @@ export function parseExamInput(body: unknown): ExamInput | string {
     return "رمز آزمون رمزدار حداقل ۳ نویسه است.";
 
   const durationMinutes = int(b.durationMinutes, 0);
+  const rawAttempts = b.maxAttempts === undefined ? 1 : b.maxAttempts;
+  const maxAttempts = (typeof rawAttempts === "number" || (typeof rawAttempts === "string" && rawAttempts.trim() !== "")) ? Number(rawAttempts) : NaN;
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 100) return "تعداد دفعات مجاز آزمون باید بین ۱ تا ۱۰۰ باشد.";
 
   // توضیح آزمون — متن غنی (HTML پاک‌سازی‌شده یا متن ساده‌ی قدیمی)
   const description = parseRichText(b.description, {
@@ -77,6 +81,7 @@ export function parseExamInput(body: unknown): ExamInput | string {
     classId,
     password: accessType === "password" ? password : "",
     durationMinutes,
+    maxAttempts,
     allowBack: bool(b.allowBack, true),
     published: bool(b.published, true),
   };
@@ -85,6 +90,7 @@ export function parseExamInput(body: unknown): ExamInput | string {
 /* ---------------- سوالات (ذخیره‌ی گروهی) ---------------- */
 
 export interface QuestionRow {
+  id?: string;
   type: string;
   text: string;
   image: string;
@@ -311,6 +317,14 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
         break;
       }
     }
+  }
+  const usedIds = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const id = raw[i]?.id;
+    if (id === undefined || id === null || id === "") continue;
+    if (typeof id !== "string" || id.length > 100 || usedIds.has(id)) return "شناسه‌ی سؤال معتبر نیست.";
+    usedIds.add(id);
+    rows[i].id = id;
   }
   return rows;
 }

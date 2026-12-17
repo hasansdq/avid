@@ -1381,7 +1381,7 @@ export function ClassesModule() {
         open={!!assignmentsClass}
         onOpenChange={(open) => !open && setAssignmentsClass(null)}
       >
-        <DialogContent dir="rtl" className="max-h-[88vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
+        <DialogContent expandable dir="rtl" className="max-h-[88vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base">
               تکالیف کلاس «{assignmentsClass?.title}»
