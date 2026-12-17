@@ -56,9 +56,9 @@ services:
       DATABASE_URL: file:/app/data/custom.db
       TZ: ${TZ:-Asia/Tehran}
       # مبدای رسمی سایت (بند ۱۰) — آدرس بازگشت درگاه پرداخت از همین مقدار
-      # ساخته می‌شود و دیگر به هدرهای قابل‌جعل درخواست متکی نیست؛ خالی =
-      # هدرهای پروکسی (رفتار پیشین).
-      SITE_URL: ${SITE_URL:-}
+      # ساخته می‌شود و دیگر به هدرهای قابل‌جعل درخواست متکی نیست.
+      # پیش‌فرض دامنه اصلی آوید است؛ .env سرور می‌تواند آن را تعیین کند.
+      SITE_URL: ${SITE_URL:-https://avidium.ir}
       STREAM_STUN_URLS: ${STREAM_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
       STREAM_TURN_URLS: ${STREAM_TURN_URLS:-}
       STREAM_TURN_SECRET: ${STREAM_TURN_SECRET:-}
@@ -103,7 +103,7 @@ services:
       DATABASE_URL: file:/app/data/custom.db
       TZ: ${TZ:-Asia/Tehran}
       # مبداهای مجاز اتصال سوکت (بند ۷) — خالی = فقط هم‌مبدأ با Host درخواست
-      SITE_URL: ${SITE_URL:-}
+      SITE_URL: ${SITE_URL:-https://avidium.ir}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       CHAT_AUTH_SECRET: ${CHAT_AUTH_SECRET:?CHAT_AUTH_SECRET is required — set it in .env (openssl rand -hex 32)}
     volumes:
@@ -134,7 +134,7 @@ services:
       DATABASE_URL: file:/app/data/custom.db
       TZ: ${TZ:-Asia/Tehran}
       # مبداهای مجاز اتصال سوکت (بند ۷) — خالی = فقط هم‌مبدأ با Host درخواست
-      SITE_URL: ${SITE_URL:-}
+      SITE_URL: ${SITE_URL:-https://avidium.ir}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
     volumes:
       # پایان خودکار کلاس باید وضعیت جلسه و حضور را ثبت کند.

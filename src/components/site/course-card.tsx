@@ -28,6 +28,8 @@ import {
   type CourseType,
 } from "@/lib/course-theme";
 import { faDigits } from "@/lib/fa";
+import { MathText } from "@/components/math/math-text";
+import { richTextPreview } from "@/lib/rich/rich-html";
 import type { PublicAvailabilityMap } from "@/lib/availability";
 import {
   courseCapacityLabel,
@@ -173,7 +175,7 @@ export function CourseCard({
           <ArrowLeft className="size-3 transition-transform group-hover:-translate-x-0.5" />
         </span>
         <p className="mt-2 text-xs leading-6 text-muted-foreground line-clamp-3">
-          {course.description}
+          <MathText as="span" value={richTextPreview(course.description)} />
         </p>
 
         {/* meta chips */}

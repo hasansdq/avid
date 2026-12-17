@@ -6,6 +6,7 @@ import type { Testimonial } from "@prisma/client";
 import { getCourseTheme } from "@/lib/course-theme";
 import { faDigits } from "@/lib/fa";
 import { SectionHeading, Reveal } from "@/components/reveal";
+import { RichContent } from "@/components/rich/rich-content";
 import { EditableText, renderGradientText } from "@/components/site/editable-texts";
 
 export function Testimonials({ testimonials }: { testimonials: Testimonial[] }) {
@@ -70,7 +71,7 @@ export function Testimonials({ testimonials }: { testimonials: Testimonial[] }) 
                     </div>
 
                     <blockquote className="mt-4 flex-1 text-sm leading-8 text-foreground/90">
-                      {t.text}
+                      <RichContent value={t.text} />
                     </blockquote>
 
                     <figcaption className="mt-6 flex items-center gap-3 border-t border-foreground/[0.07] pt-5 dark:border-white/[0.07]">

@@ -1,4 +1,5 @@
 "use client";
+import { RichContent } from "@/components/rich/rich-content";
 
 import {
   useCallback,
@@ -68,6 +69,10 @@ import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ImageUrlField } from "@/components/admin/shared/image-url-field";
 import { useUploadUrl } from "@/components/admin/shared/upload-url-context";
+import { MathTextarea, MathTextInput } from "@/components/math/math-input";
+import { RichTextField } from "@/components/rich/rich-text-field";
+import { richTextPreview } from "@/lib/rich/rich-html";
+import { MathText } from "@/components/math/math-text";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { PublishSwitch } from "@/components/admin/shared/publish-switch";
 import {
@@ -349,11 +354,11 @@ function EditableList({
         {items.map((item, i) => (
           <div key={i} className="flex items-center gap-2">
             {rowExtra ? rowExtra(i) : null}
-            <Input
+            <MathTextInput
               value={item}
-              onChange={(e) => {
+              onChange={(v) => {
                 const next = [...items];
-                next[i] = e.target.value;
+                next[i] = v;
                 onChange(next);
               }}
               placeholder={placeholder}
@@ -721,7 +726,7 @@ export function ExamsModule() {
                   <TableCell>
                     <div className="flex flex-col gap-0.5">
                       <span className="flex flex-wrap items-center gap-1.5 font-bold text-foreground">
-                        {exam.title}
+                        <MathText as="span" value={exam.title} />
                         {exam.isBankCopy ? (
                           <Badge
                             variant="outline"
@@ -874,7 +879,7 @@ export function ExamsModule() {
                       <TableCell>
                         <div className="flex flex-col gap-0.5">
                           <span className="font-bold text-foreground">
-                            {exam.title}
+                            <MathText as="span" value={exam.title} />
                           </span>
                           {exam.durationMinutes > 0 ? (
                             <span className="flex items-center gap-1 text-[0.65rem] text-muted-foreground">
@@ -984,22 +989,24 @@ export function ExamsModule() {
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="exam-title">عنوان آزمون</Label>
-                <Input
+                <MathTextInput
                   id="exam-title"
+                  preview={false}
                   value={form.title}
-                  onChange={(e) => set("title", e.target.value)}
+                  onChange={(v) => set("title", v)}
                   placeholder="مثلاً: آزمون میان‌ترم طراحی وب"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="exam-desc">توضیح (اختیاری)</Label>
-                <Textarea
+                <RichTextField
                   id="exam-desc"
                   value={form.description}
-                  onChange={(e) => set("description", e.target.value)}
+                  onChange={(v) => set("description", v)}
                   placeholder="توضیح کوتاه درباره‌ی آزمون؛ برای کاربران نمایش داده می‌شود."
-                  className="min-h-20"
+                  minHeight={130}
+                  maxChars={4000}
                 />
               </div>
 
@@ -1593,9 +1600,11 @@ function QuestionCard({
         <Badge variant="outline" className="whitespace-nowrap text-[0.6rem]">
           {QUESTION_TYPE_LABELS[draft.type]}
         </Badge>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-muted-foreground">
-          {draft.text.trim() || "بدون متن"}
-        </span>
+        <MathText
+          as="span"
+          value={richTextPreview(draft.text.trim()) || "بدون متن"}
+          className="min-w-0 flex-1 truncate text-sm font-semibold text-muted-foreground"
+        />
         <span className="shrink-0 text-[0.65rem] font-bold text-muted-foreground">
           {faDigits(toFloat(draft.points))} نمره
         </span>
@@ -1654,19 +1663,29 @@ function QuestionCard({
           {/* متن سوال */}
           <div className="space-y-2">
             <Label htmlFor={`${key}-text`}>متن سوال</Label>
-            <Textarea
-              id={`${key}-text`}
-              value={draft.text}
-              onChange={(e) => update(key, { text: e.target.value })}
-              placeholder={
-                draft.type === "fill_blank"
-                  ? "متن را با ___ به‌عنوان جای خالی بنویسید؛ مثال: پایتخت ایران ___ است."
-                  : draft.type === "table_fill"
+            {draft.type === "fill_blank" ? (
+              /* جای‌خالی: متن ساده — منطق تفکیک ___ به متن بدون HTML نیاز دارد */
+              <MathTextarea
+                id={`${key}-text`}
+                value={draft.text}
+                onChange={(v) => update(key, { text: v })}
+                placeholder="متن را با ___ به‌عنوان جای خالی بنویسید؛ مثال: پایتخت ایران ___ است."
+                className="min-h-20"
+              />
+            ) : (
+              <RichTextField
+                id={`${key}-text`}
+                value={draft.text}
+                onChange={(v) => update(key, { text: v })}
+                placeholder={
+                  draft.type === "table_fill"
                     ? "اختیاری — توضیح جدول (میتواند خالی بماند)"
-                    : "متن سوال را بنویسید..."
-              }
-              className="min-h-20"
-            />
+                    : "متن سوال را بنویسید... (از دکمه‌ی ƒx برای فرمول ریاضی استفاده کنید)"
+                }
+                minHeight={140}
+                maxChars={8000}
+              />
+            )}
           </div>
 
           {/* — فیلدهای اختصاصی هر نوع — */}
@@ -1735,12 +1754,12 @@ function QuestionCard({
           {draft.type === "short_answer" ? (
             <div className="space-y-2">
               <Label htmlFor={`${key}-accepted`}>پاسخ‌های مجاز</Label>
-              <Input
+              <MathTextInput
                 id={`${key}-accepted`}
                 value={((ans.accepted as string[]) ?? []).join("|")}
-                onChange={(e) =>
+                onChange={(v) =>
                   updateAnswer(key, {
-                    accepted: e.target.value.split("|").map((s) => s.trim()).filter(Boolean),
+                    accepted: v.split("|").map((s) => s.trim()).filter(Boolean),
                   })
                 }
                 placeholder="مثال: قرمز|سرخ|Red — با | جدا کنید"
@@ -1749,23 +1768,51 @@ function QuestionCard({
                 هر کدام از این پاسخ‌ها (بدون توجه به فاصله و کوچکی/بزرگی حروف)
                 پذیرفته می‌شود.
               </p>
+              <div className="flex items-center justify-between rounded-xl border border-foreground/[0.08] px-3 py-2.5 dark:border-white/[0.08]">
+                <div>
+                  <Label className="text-xs font-bold">امکان درج فرمول ریاضی برای دانشجو</Label>
+                  <p className="mt-0.5 text-[0.65rem] leading-4 text-muted-foreground">
+                    دانشجو برای نوشتن پاسخ، دکمه‌ی ƒx و ویرایشگر فرمول را می‌بیند.
+                  </p>
+                </div>
+                <Switch
+                  checked={!!opts.allowMath}
+                  onCheckedChange={(v) => updateOptions(key, { allowMath: v })}
+                  aria-label="امکان درج فرمول ریاضی"
+                />
+              </div>
             </div>
           ) : null}
 
           {draft.type === "essay" ? (
             <div className="space-y-2">
               <Label htmlFor={`${key}-sample`}>پاسخ نمونه (راهنمای تصحیح)</Label>
-              <Textarea
+              <RichTextField
                 id={`${key}-sample`}
                 value={(ans.sample as string) ?? ""}
-                onChange={(e) => updateAnswer(key, { sample: e.target.value })}
+                onChange={(v) => updateAnswer(key, { sample: v })}
                 placeholder="پاسخ نمونه‌ی تشریحی — فقط برای راهنمای تصحیح شما؛ کاربر آن را نمی‌بیند."
-                className="min-h-24"
+                minHeight={140}
+                maxChars={8000}
               />
               <p className="text-[0.7rem] leading-5 text-muted-foreground">
                 پاسخ کاربر به‌صورت متن آزاد ذخیره می‌شود و نمره‌ی نهایی توسط شما
                 در «پاسخ‌برگه‌ها» ثبت می‌شود.
               </p>
+              <div className="flex items-center justify-between rounded-xl border border-foreground/[0.08] px-3 py-2.5 dark:border-white/[0.08]">
+                <div>
+                  <Label className="text-xs font-bold">امکان درج فرمول ریاضی برای دانشجو</Label>
+                  <p className="mt-0.5 text-[0.65rem] leading-4 text-muted-foreground">
+                    دانشجو می‌تواند در پاسخ خود فرمول ریاضی بنویسد؛ فرمول‌ها برای
+                    شما (در تصحیح) به‌صورت استاندارد نمایش داده می‌شوند.
+                  </p>
+                </div>
+                <Switch
+                  checked={!!opts.allowMath}
+                  onCheckedChange={(v) => updateOptions(key, { allowMath: v })}
+                  aria-label="امکان درج فرمول ریاضی"
+                />
+              </div>
             </div>
           ) : null}
 
@@ -1870,12 +1917,12 @@ function FillBlankEditor({
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.05] text-[0.65rem] font-black text-muted-foreground dark:bg-white/[0.06]">
             {faDigits(i + 1)}
           </span>
-          <Input
+          <MathTextInput
             value={(blanks[i] ?? []).join("|")}
-            onChange={(e) => {
+            onChange={(v) => {
               const next = Array.from({ length: count }, (_, j) =>
                 j === i
-                  ? e.target.value.split("|").map((s) => s.trim()).filter(Boolean)
+                  ? v.split("|").map((s) => s.trim()).filter(Boolean)
                   : (blanks[j] ?? [])
               );
               updateAnswer(key, { blanks: next });
@@ -1946,9 +1993,11 @@ function MatchingEditor({
         <div className="space-y-2">
           {left.map((l, i) => (
             <div key={i} className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate rounded-lg border border-foreground/[0.1] bg-foreground/[0.02] px-3 py-2 text-sm font-semibold dark:border-white/[0.1] dark:bg-white/[0.02]">
-                {l || `آیتم ${faDigits(i + 1)}`}
-              </span>
+              <RichContent
+                as="span"
+                value={l || `آیتم ${faDigits(i + 1)}`}
+                className="min-w-0 flex-1 truncate rounded-lg border border-foreground/[0.1] bg-foreground/[0.02] px-3 py-2 text-sm font-semibold dark:border-white/[0.1] dark:bg-white/[0.02]"
+              />
               <Select
                 value={String(pairs[i] ?? 0)}
                 onValueChange={(v) => {
@@ -1965,7 +2014,7 @@ function MatchingEditor({
                 <SelectContent>
                   {right.map((r, j) => (
                     <SelectItem key={j} value={String(j)}>
-                      {r || `آیتم ${faDigits(j + 1)}`}
+                      <RichContent as="span" value={r || `آیتم ${faDigits(j + 1)}`} />
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -2079,15 +2128,16 @@ function TableFillEditor({
                   <tr key={r} className="border-t border-foreground/[0.07] dark:border-white/[0.07]">
                     {headers.map((_, c) => (
                       <td key={c} className="p-1">
-                        <input
+                        <MathTextInput
                           value={row[c] ?? ""}
-                          onChange={(e) => setCell(r, c, e.target.value)}
+                          onChange={(v) => setCell(r, c, v)}
                           placeholder={row[c] === undefined || !row[c] ? "خالی = پاسخ کاربر" : ""}
                           aria-label={`خانه ${faDigits(r + 1)},${faDigits(c + 1)}`}
+                          preview={false}
                           className={cn(
-                            "w-full min-w-28 rounded-lg border px-2 py-1.5 text-sm outline-none transition-colors focus:ring-2 focus:ring-ring/50",
+                            "min-w-28 px-2 py-1.5 text-sm",
                             !row[c]
-                              ? "border-dashed border-teal-500/40 bg-teal-500/[0.04] dark:border-teal-400/40 dark:bg-teal-400/[0.03]"
+                              ? "border-dashed border-teal-500/40 bg-teal-500/[0.04] focus-visible:ring-ring/50 dark:border-teal-400/40 dark:bg-teal-400/[0.03]"
                               : "border-transparent bg-foreground/[0.02] dark:bg-white/[0.02]"
                           )}
                         />
@@ -2130,13 +2180,13 @@ function TableFillEditor({
                   <span className="w-24 shrink-0 truncate text-[0.65rem] font-bold text-muted-foreground">
                     {headers[c] || `ستون ${faDigits(c + 1)}`}
                   </span>
-                  <Input
+                  <MathTextInput
                     value={(cells[cellKey] ?? []).join("|")}
-                    onChange={(e) =>
+                    onChange={(v) =>
                       updateAnswer(key, {
                         cells: {
                           ...cells,
-                          [cellKey]: e.target.value
+                          [cellKey]: v
                             .split("|")
                             .map((s) => s.trim())
                             .filter(Boolean),
@@ -2547,7 +2597,10 @@ export function AttemptsViewer({
                           >
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <p className="text-sm font-bold leading-6 text-foreground">
-                                {faDigits(i + 1)}. {q.text || "—"}
+                                <MathText
+                                  as="span"
+                                  value={`${faDigits(i + 1)}. ${richTextPreview(q.text) || "—"}`}
+                                />
                                 <span className="ms-1 text-[0.62rem] font-medium text-muted-foreground">
                                   (
                                   {QUESTION_TYPE_LABELS[
@@ -2584,20 +2637,19 @@ export function AttemptsViewer({
                             </div>
                             <p className="mt-2 text-xs leading-6 text-muted-foreground">
                               <span className="font-bold">پاسخ کاربر: </span>
-                              <bdi
-                                className={cn(
-                                  "font-semibold",
-                                  isEssay ? "text-foreground" : undefined
-                                )}
-                              >
-                                {describeUserAnswer(q, user)}
-                              </bdi>
+                              <MathText
+                                as="bdi"
+                                value={describeUserAnswer(q, user)}
+                                className={cn("font-semibold", isEssay ? "text-foreground" : undefined)}
+                              />
                             </p>
                             {isEssay ? (
                               <p className="mt-1 text-[0.7rem] leading-5 text-muted-foreground">
                                 پاسخ نمونه:{" "}
-                                {parseJsonField<{ sample?: string }>(q.answer, {})
-                                  .sample || "—"}
+                                <MathText
+                                  as="span"
+                                  value={richTextPreview(parseJsonField<{ sample?: string }>(q.answer, {}).sample) || "—"}
+                                />
                               </p>
                             ) : null}
                             {/* نمره‌ی کسب‌شده‌ی این سوال — قابل ویرایش مدیر */}

@@ -4,12 +4,14 @@ import { db } from "@/lib/db";
 import { getPublicAvailability } from "@/lib/course-availability";
 import { toPublicAvailability } from "@/lib/availability";
 import { getSiteTextsServerContext } from "@/lib/site-texts-server";
+import { richTextPreview } from "@/lib/rich/rich-html";
 import { getPublishedLinks } from "@/lib/nav-links";
 import { resolveFontFamilies } from "@/lib/fonts";
 import { Navbar } from "@/components/site/navbar";
 import { Footer } from "@/components/site/footer";
 import { CourseDetail } from "@/components/site/course-detail";
 import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
+import { PromoBannerMount } from "@/components/site/promo-banner-mount";
 import { SiteTextsProvider } from "@/components/site/editable-texts";
 
 /**
@@ -44,7 +46,7 @@ export async function generateMetadata({
   return {
     title: `${course.title} | ${siteName}`,
     description:
-      course.description.slice(0, 160) +
+      richTextPreview(course.description).slice(0, 160) +
       (course.instructor ? ` — مدرس: ${course.instructor}` : ""),
   };
 }
@@ -76,6 +78,7 @@ export default async function CoursePageRoute({ params }: PageProps) {
 
   return (
     <>
+      <PromoBannerMount page="course" />
       <SiteTextsProvider
         enabled={textsCtx.settings.pencilEditorEnabled}
         isAdmin={textsCtx.isAdmin}

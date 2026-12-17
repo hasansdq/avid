@@ -20,6 +20,9 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MathText } from "@/components/math/math-text";
+import { MathTextInput } from "@/components/math/math-input";
+import { RichContent } from "@/components/rich/rich-content";
 import { cn } from "@/lib/utils";
 import { faDigits } from "@/lib/fa";
 
@@ -307,7 +310,7 @@ export function PanelAssignmentsSection() {
                         title="کلیک: نمایش فرم ارسال تکلیف"
                       >
                         <span className="flex items-center gap-1.5 text-sm font-black text-foreground transition-colors group-hover/title:text-cyan-700 dark:group-hover/title:text-cyan-300">
-                          <span className="min-w-0">{a.title}</span>
+                          <span className="min-w-0"><MathText as="span" value={a.title} /></span>
                           <ChevronDown
                             className={cn(
                               "size-4 shrink-0 text-muted-foreground transition-transform",
@@ -316,9 +319,7 @@ export function PanelAssignmentsSection() {
                           />
                         </span>
                         {a.description ? (
-                          <span className="mt-1 block whitespace-pre-line text-xs font-bold leading-6 text-foreground/90">
-                            {a.description}
-                          </span>
+                          <RichContent value={a.description} className="mt-1 block text-xs font-bold leading-6 text-foreground/90" />
                         ) : null}
                       </button>
                       {sub ? (
@@ -429,12 +430,12 @@ export function PanelAssignmentsSection() {
                           />
                         </label>
                         {/* توضیحات دانش‌آموز */}
-                        <Input
+                        <MathTextInput
                           value={notes[a.id] ?? ""}
-                          onChange={(e) =>
+                          onChange={(v) =>
                             setNotes((prev) => ({
                               ...prev,
-                              [a.id]: e.target.value,
+                              [a.id]: v,
                             }))
                           }
                           placeholder="توضیحات..."

@@ -1,0 +1,91 @@
+/* ————— استایل‌های سامانه‌ی فرمول ریاضی (KaTeX + MathLive) ————— */
+
+/* فرمول درون‌متنی: چپ‌به‌راست ایزوله + اسکرول افقی فقط در محدوده‌ی خود فرمول */
+.math-inline {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: bottom;
+  padding: 0.06em 0;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* فرمول مستقل (نمایش بلوکی) */
+.math-display-wrap {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.45rem 0;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.math-display-wrap .katex-display {
+  margin: 0;
+}
+.math-display-wrap .katex-display > .katex {
+  white-space: nowrap;
+}
+
+/* هم‌اندازه شدن فرمول با متن اطراف */
+.math-text .katex,
+.math-chip .katex,
+.math-preview .katex {
+  font-size: 1.16em;
+}
+
+/* نمایش خطای لاتک — بدون شکستن چیدمان */
+.math-error {
+  color: #dc2626;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}
+
+/* ————— فیلد ریاضی‌دار (دکمه ƒx) ————— */
+.math-field {
+  position: relative;
+}
+.math-fab {
+  opacity: 1;
+  transition: opacity 0.15s ease;
+}
+@media (hover: hover) {
+  .math-field:not(:hover):not(:focus-within) .math-fab {
+    opacity: 0.35;
+  }
+}
+
+/* ————— ویرایشگر MathLive در دیالوگ ————— */
+.mathlive-host math-field {
+  display: block;
+  width: 100%;
+  min-height: 7rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: transparent;
+  color: inherit;
+  font-size: 1.3rem;
+  direction: ltr;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.mathlive-host math-field:focus,
+.mathlive-host math-field:focus-within {
+  border-color: var(--ring);
+}
+.mathlive-host math-field::part(virtual-keyboard-toggle) {
+  display: none;
+}
+
+/* میزبان صفحه‌کلید مجازی داخل دیالوگ */
+.mathlive-kb-host {
+  max-height: 16.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mathlive-kb-host:empty {
+  display: none;
+}

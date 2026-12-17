@@ -34,6 +34,8 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CourseCover } from "@/components/site/course-cover";
+import { MathText } from "@/components/math/math-text";
+import { RichContent } from "@/components/rich/rich-content";
 
 /**
  * CourseDetail — صفحه‌ی تکی دوره (/course/[id])
@@ -368,9 +370,10 @@ export function CourseDetail({
                     درباره‌ی این دوره
                   </h2>
                   <div className="mt-4 rounded-3xl border border-foreground/[0.07] bg-foreground/[0.025] p-5 dark:border-white/[0.07] dark:bg-white/[0.03] sm:p-6">
-                    <p className="whitespace-pre-line text-justify text-[0.95rem] leading-8 text-foreground/85 lg:text-base lg:leading-9">
-                      {course.description}
-                    </p>
+                    <RichContent
+                      value={course.description}
+                      className="text-justify text-[0.95rem] leading-8 text-foreground/85 lg:text-base lg:leading-9"
+                    />
                   </div>
                 </div>
               </section>

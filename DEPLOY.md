@@ -212,8 +212,11 @@ vhost تنظیم نشده است.
 آوید):
 
 ```env
-SITE_URL=https://amlm.ir
+SITE_URL=https://avidium.ir
+ALLOWED_ORIGINS=https://www.avidium.ir
 ```
+
+مقدار قدیمی SITE_URL در فایل .env واقعی سرور باید به دامنه جدید تغییر کند؛ پیش‌فرض Compose آن را بازنویسی نمی‌کند. دامنه و callback های /api/payment/callback و /api/payment/installment/callback را در پنل پذیرندگی هر دو درگاه بررسی کنید. دامنه قدیمی را تا تعیین تکلیف تراکنش‌های در جریان فعال نگه دارید.
 
 پس از ذخیره، برای اعمال روی همه‌ی سرویس‌ها (وب، چت، استریم):
 

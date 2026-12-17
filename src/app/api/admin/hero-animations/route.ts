@@ -1,20 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
-import { HERO_ANIMATION_KEYS, type HeroAnimationKey } from "@/lib/hero-animations";
+import {
+  HERO_ANIMATION_DEFAULTS,
+  HERO_ANIMATION_KEYS,
+  type HeroAnimationKey,
+} from "@/lib/hero-animations";
 
 /**
  * «انیمیشن‌های هیرو» — زیرمجموعه‌ی سکشن هیرو در مدیریت صفحه‌ی اول — GET / PUT
- *   GET  → وضعیت روشن/خاموش انیمیشن (ادغام رکورد با پیش‌فرضِ «روشن»)
+ *   GET  → وضعیت روشن/خاموش هر انیمیشن (ادغام رکورد با پیش‌فرضِ همان کلید)
  *   PUT  → ذخیره‌ی وضعیت (upsert؛ کلید + سه بولین)
  *
- * فقط انیمیشن «اتم ↔ اثر انگشت» (کلید scene) قابل کنترل است؛ نمادهای
- * شناور، آیکون‌ها و متن‌ها تابع این سوئیچ‌ها نیستند و همیشه نمایان‌اند.
- * مخفی‌سازی کل هیرو از سوئیچ‌های خودِ سکشن هیرو
- * (endpoint مربوط به homepage-sections) انجام می‌شود.
+ * سه کلید قابل کنترل: scene (اتم ↔ اثر انگشت — پیش‌فرض خاموش)، symbols
+ * (نمادهای شناور هیرو) و chips (آیکون‌های شناور پس‌زمینه‌ی «اتمی مشبک»).
+ * متن‌ها و دکمه‌های هیرو تابع این سوئیچ‌ها نیستند؛ مخفی‌سازی کل هیرو از
+ * سوئیچ‌های خودِ سکشن هیرو (endpoint مربوط به homepage-sections) انجام می‌شود.
  *
  * رکورد فقط وقتی ساخته/بروزرسانی می‌شود که مدیر سوئیچی را تغییر دهد؛
- * نبود رکورد = انیمیشن در هر سه پلتفرم روشن (پیش‌فرض ایمن).
+ * نبود رکورد = مقدار پیش‌فرضِ همان کلید.
  */
 
 function isAnimationKey(value: unknown): value is HeroAnimationKey {
@@ -34,11 +38,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       animations: HERO_ANIMATION_KEYS.map((key) => {
         const row = byKey.get(key);
+        const fallback = HERO_ANIMATION_DEFAULTS[key];
         return {
           key,
-          mobile: row?.mobile ?? true,
-          tablet: row?.tablet ?? true,
-          desktop: row?.desktop ?? true,
+          mobile: row?.mobile ?? fallback.mobile,
+          tablet: row?.tablet ?? fallback.tablet,
+          desktop: row?.desktop ?? fallback.desktop,
           updatedAt: row?.updatedAt ?? null,
         };
       }),

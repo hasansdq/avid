@@ -8,6 +8,7 @@ import {
   ClipboardPen,
   CreditCard,
   DatabaseBackup,
+  Dumbbell,
   FileQuestion,
   FolderOpen,
   GraduationCap,
@@ -15,6 +16,7 @@ import {
   LayoutDashboard,
   LayoutPanelTop,
   LayoutTemplate,
+  Megaphone,
   MessageSquare,
   MessagesSquare,
   MonitorPlay,
@@ -41,11 +43,13 @@ import { VideosModule } from "./videos-module";
 import { ExamsModule } from "./exams-module";
 import { CertificatesModule } from "./certificates-module";
 import { SamplesModule } from "./samples-module";
+import { ExercisesModule } from "./exercises-module";
 import { TestimonialsModule } from "./testimonials-module";
 import { EnrollmentsModule } from "./enrollments-module";
 import { PaymentModule } from "./payment-module";
 import { PaymentsModule } from "./payments-module";
 import { RegisterPageModule } from "./register-page-module";
+import { PromoBannersModule } from "./promo-banner-module";
 import { MobileNavModule } from "./mobile-nav-module";
 import { UsersModule } from "./users-module";
 import { ClassesModule } from "./classes-module";
@@ -144,6 +148,13 @@ export const MODULES: AdminModule[] = [
     component: RegisterPageModule,
   },
   {
+    key: "promoBanners",
+    label: "بنر تخفیف",
+    description: "کمپین‌های بنر زمان‌دار بالای هدر — زمان‌بندی جلالی، کد تخفیف متصل و پیش‌نمایش زنده",
+    icon: Megaphone,
+    component: PromoBannersModule,
+  },
+  {
     key: "mobileNav",
     label: "تنظیمات منوی موبایل",
     description:
@@ -164,6 +175,13 @@ export const MODULES: AdminModule[] = [
     description: "لیست پیش‌ثبت‌نام‌های دریافت‌شده و وضعیت پرداخت هر مورد",
     icon: ClipboardList,
     component: EnrollmentsModule,
+  },
+  {
+    key: "exercises",
+    label: "تمرین‌ها",
+    description: "دسته‌بندی تمرین‌ها، اختصاص به دوره‌ها و مدیریت تمرین‌ها با پیوست",
+    icon: Dumbbell,
+    component: ExercisesModule,
   },
   {
     key: "payment",
@@ -270,7 +288,7 @@ export const NAV_CATEGORIES: NavCategory[] = [
     key: "course-management",
     label: "مدیریت دوره‌ها",
     icon: GraduationCap,
-    items: ["courses", "enrollments"],
+    items: ["courses", "enrollments", "exercises"],
   },
   {
     key: "post-types",
@@ -298,6 +316,7 @@ export const NAV_CATEGORIES: NavCategory[] = [
       "homepageSections",
       "headerFooter",
       "registerPage",
+      "promoBanners",
       "mobileNav",
       "testimonials",
     ],

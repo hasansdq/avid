@@ -5,6 +5,7 @@ import { SamplesPage } from "@/components/site/samples-page";
 import { SiteTextsProvider } from "@/components/site/editable-texts";
 import { getSiteTextsServerContext } from "@/lib/site-texts-server";
 import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
+import { PromoBannerMount } from "@/components/site/promo-banner-mount";
 import { getPublishedCategoriesWithItems } from "@/lib/sample-questions-server";
 import { SAMPLE_QUESTIONS_GALLERY_SECTION } from "@/lib/sample-questions";
 
@@ -48,6 +49,7 @@ export default async function SamplesRoute() {
 
   return (
     <>
+      <PromoBannerMount page="samples" />
       <SiteTextsProvider
         enabled={textsCtx.settings.pencilEditorEnabled}
         isAdmin={textsCtx.isAdmin}

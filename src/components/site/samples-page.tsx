@@ -42,6 +42,9 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { LogoMark } from "@/components/admin/shared/logo-mark";
 import { EditableText, renderGradientText } from "@/components/site/editable-texts";
 import { Reveal } from "@/components/reveal";
+import { MathText } from "@/components/math/math-text";
+import { RichContent } from "@/components/rich/rich-content";
+import { richTextPreview } from "@/lib/rich/rich-html";
 
 /**
  * SamplesPage — صفحه‌ی مستقل «نمونه سوالات» (/samples).
@@ -139,7 +142,7 @@ function CategoryCard({
           strokeWidth={2.1}
         />
         <span className="line-clamp-2 text-xs font-black leading-5 text-white drop-shadow-sm sm:text-sm md:text-base">
-          {cat.title}
+          <MathText as="span" value={cat.title} />
         </span>
         <span className="text-[0.6rem] font-bold text-white/80 sm:text-[0.65rem]">
           {faDigits(cat.items.length)} نمونه سوال
@@ -224,7 +227,7 @@ function ItemCard({
       <div className="flex flex-1 flex-col gap-2.5 p-4">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="line-clamp-1 text-sm font-black text-foreground">
-            {item.title}
+            <MathText as="span" value={item.title} />
           </h3>
           <span
             className={cn(
@@ -242,9 +245,7 @@ function ItemCard({
         </div>
 
         {item.description ? (
-          <p className="line-clamp-2 text-xs leading-6 text-muted-foreground">
-            {item.description}
-          </p>
+          <MathText as="p" value={richTextPreview(item.description)} className="line-clamp-2 text-xs leading-6 text-muted-foreground" />
         ) : null}
 
         <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-foreground/[0.07] pt-3 text-[0.65rem] font-semibold text-muted-foreground dark:border-white/[0.07]">
@@ -583,9 +584,7 @@ export function SamplesPage({
                         {activeCat.title}
                       </h2>
                       {activeCat.description ? (
-                        <p className="mt-1.5 text-xs leading-6 text-muted-foreground sm:text-sm">
-                          {activeCat.description}
-                        </p>
+                        <RichContent value={activeCat.description} className="mt-1.5 text-xs leading-6 text-muted-foreground sm:text-sm" />
                       ) : null}
                       <p className="mt-2 text-[0.65rem] font-bold text-muted-foreground">
                         {faDigits(activeCat.items.length)} نمونه سوال در این دسته
@@ -748,7 +747,7 @@ export function SamplesPage({
               </div>
               {lightbox.description ? (
                 <DialogDescription className="px-4 py-3 text-right text-xs leading-6 text-muted-foreground">
-                  {lightbox.description}
+                  <RichContent value={lightbox.description} />
                 </DialogDescription>
               ) : (
                 <DialogDescription className="sr-only">

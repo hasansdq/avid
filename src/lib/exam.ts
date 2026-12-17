@@ -82,6 +82,11 @@ export interface MatchingOptions {
 export interface OrderingOptions {
   items: string[];
 }
+/** گزینه‌های مشترک سوالات تشریحی/پاسخ کوتاه — امکان درج فرمول برای دانشجو */
+export interface MathEnabledOptions {
+  /** دانشجو دکمه ƒ(x) برای نوشتن پاسخ ریاضی دارد */
+  allowMath?: boolean;
+}
 export interface TableFillOptions {
   headers: string[];
   rows: string[][];
@@ -92,6 +97,7 @@ export type QuestionOptions =
   | MatchingOptions
   | OrderingOptions
   | TableFillOptions
+  | MathEnabledOptions
   | Record<string, never>;
 
 export interface FillBlankAnswer {
@@ -148,6 +154,9 @@ export function parseJsonField<T>(raw: string, fallback: T): T {
 export function normalizeAnswerText(input: string): string {
   return input
     .trim()
+    // حذف جداکننده‌های فرمول ($...$ و $$...$$) — نشانه‌گذاری است نه محتوا؛
+    // ساختار LaTeX درون آن دست‌نخورده می‌ماند (بدون فرض معادل‌سازی ریاضی)
+    .replace(/\$+\s?/g, "")
     .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) =>
       String(d.charCodeAt(0) & 0x0f)
     )

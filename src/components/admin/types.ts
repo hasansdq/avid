@@ -12,6 +12,8 @@ import type {
   Exam,
   ExamAttempt,
   ExamQuestion,
+  Exercise,
+  ExerciseCategory,
   InstalledFont,
   Installment,
   NavLink,
@@ -26,6 +28,7 @@ import type {
   User,
   Video,
 } from "@prisma/client";
+import type { ExerciseFileMeta } from "@/lib/exercises";
 
 /** انواع موجودیت‌های دامنه — مستقیم از Prisma Client */
 export type {
@@ -42,6 +45,8 @@ export type {
   Exam,
   ExamAttempt,
   ExamQuestion,
+  Exercise,
+  ExerciseCategory,
   InstalledFont,
   Installment,
   NavLink,
@@ -154,11 +159,32 @@ export type EnrollmentWithInstallments = Enrollment & {
 export type SampleQuestionCategoryWithCount = SampleQuestionCategory & {
   _count: { items: number };
   publishedItems: number;
+  /** دوره‌های اختصاص‌یافته — نمای «نمونه سوالات»ی دوره در پنل کاربر */
+  courses: { id: string; title: string; published: boolean }[];
 };
 
 /** نمونه سوال + دسته (پاسخ GET /api/admin/sample-questions/items) */
 export type SampleQuestionWithCategory = SampleQuestion & {
   category?: { id: string; title: string } | null;
+};
+
+/** لیست پخش + دوره‌ها/کلاس‌های اختصاص‌یافته (پاسخ GET /api/admin/playlists) */
+export type PlaylistWithMeta = Playlist & {
+  courses: { id: string; title: string; published: boolean }[];
+  classes: { id: string; title: string }[];
+  _count?: { videos: number };
+};
+
+/** دسته‌ی تمرین + شمار تمرین‌ها + دوره‌های اختصاص‌یافته (پاسخ GET /api/admin/exercises/categories) */
+export type ExerciseCategoryWithMeta = ExerciseCategory & {
+  _count: { items: number };
+  courses: { id: string; title: string; published: boolean }[];
+};
+
+/** تمرین + دسته + پیوست‌ها (پاسخ GET /api/admin/exercises/items) */
+export type ExerciseWithMeta = Exercise & {
+  category: { id: string; title: string } | null;
+  files: ExerciseFileMeta[];
 };
 
 /** کلیدهای ماژول‌های پنل مدیریت */
@@ -168,6 +194,7 @@ export type ModuleKey =
   | "homepageSections"
   | "settings"
   | "courses"
+  | "exercises"
   | "videos"
   | "exams"
   | "certificates"
@@ -184,6 +211,7 @@ export type ModuleKey =
   | "fonts"
   | "headerFooter"
   | "registerPage"
+  | "promoBanners"
   | "mobileNav"
   | "gallery"
   | "backup"

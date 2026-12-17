@@ -31,7 +31,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
@@ -601,17 +601,17 @@ export function StreamsModule() {
                 <Label htmlFor="stream-desc" className="text-xs font-bold">
                   توضیحات (اختیاری)
                 </Label>
-                <Textarea
+                {/* توضیحات — ویرایشگر متن کلاسیک */}
+                <RichTextField
                   id="stream-desc"
                   value={form.description}
-                  onChange={(e) =>
-                    setForm((p) =>
-                      p ? { ...p, description: e.target.value } : p
-                    )
+                  onChange={(v) =>
+                    setForm((p) => (p ? { ...p, description: v } : p))
                   }
-                  maxLength={600}
+                  maxChars={600}
+                  minHeight={140}
                   placeholder="موضوع جلسه، لینک‌های مرتبط و..."
-                  className="min-h-20 rounded-xl text-sm"
+                  className="rounded-xl text-sm"
                 />
               </div>
 

@@ -48,6 +48,9 @@
     "examples",
     "skills",
     ".zscripts",
-    "mini-services"
+    "mini-services",
+    "tmp-scripts",
+    "tool-results",
+    "agent-ctx"
   ]
 }

@@ -34,7 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
 import { cn } from "@/lib/utils";
 import { faDate, faDigits } from "@/lib/fa";
 import {
@@ -536,12 +536,13 @@ export function TeacherExamsSection() {
 
                 <div className="space-y-2">
                   <Label htmlFor="texam-desc">توضیح (اختیاری)</Label>
-                  <Textarea
+                  <RichTextField
                     id="texam-desc"
                     value={form.description}
-                    onChange={(e) => set("description", e.target.value)}
+                    onChange={(v) => set("description", v)}
                     placeholder="توضیح کوتاه درباره‌ی آزمون؛ برای کاربران نمایش داده می‌شود."
-                    className="min-h-20"
+                    minHeight={130}
+                    maxChars={4000}
                   />
                 </div>
 

@@ -2,10 +2,12 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Check,
   ChevronDown,
   Info,
   Loader2,
   Monitor,
+  Palette,
   Smartphone,
   Tablet,
 } from "lucide-react";
@@ -22,6 +24,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { apiFetch, toastApiError } from "@/components/admin/api";
+import {
+  HOMEPAGE_BACKGROUNDS,
+  type HomepageBackgroundKey,
+} from "@/lib/homepage-background";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { tileGradient } from "@/components/admin/shared/styles";
 import {
@@ -57,6 +63,70 @@ const PLATFORM_COLUMNS = [
   { field: "tablet", icon: Tablet },
   { field: "desktop", icon: Monitor },
 ] as const;
+
+/**
+ * پیش‌نمایش کوچکِ هر سبک پس‌زمینه — نمای ایستای شماتیک (بدون انیمیشن)
+ * با همان خانواده‌ی رنگ: «اتمی مشبک» (شبکه + هاله‌ها + ذرات) و
+ * «تکنولوژی ۱» (مدارها + گره‌ها + جریان داده).
+ */
+function BackgroundPreview({ which }: { which: HomepageBackgroundKey }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="relative h-24 w-full overflow-hidden rounded-xl border border-foreground/[0.06] bg-gradient-to-br from-teal-500/[0.08] via-background to-violet-500/[0.08] dark:border-white/[0.08]"
+    >
+      {which === "atomic-lattice" ? (
+        <>
+          {/* شبکه‌ی مشبک */}
+          <div
+            className="absolute inset-0 opacity-70"
+            style={{
+              backgroundImage:
+                "linear-gradient(to right, rgba(13,148,136,0.14) 1px, transparent 1px), linear-gradient(to bottom, rgba(13,148,136,0.14) 1px, transparent 1px)",
+              backgroundSize: "14px 14px",
+              maskImage: "radial-gradient(ellipse at 50% 45%, black 45%, transparent 100%)",
+              WebkitMaskImage:
+                "radial-gradient(ellipse at 50% 45%, black 45%, transparent 100%)",
+            }}
+          />
+          <span className="absolute -right-4 -top-6 size-16 rounded-full bg-teal-400/40 blur-xl dark:bg-teal-500/30" />
+          <span className="absolute -bottom-8 left-6 size-20 rounded-full bg-violet-400/30 blur-xl dark:bg-violet-500/25" />
+          <span className="absolute left-[30%] top-[30%] size-1.5 rounded-full bg-teal-500/70" />
+          <span className="absolute left-[60%] top-[55%] size-1 rounded-full bg-emerald-500/70" />
+          <span className="absolute left-[42%] top-[70%] size-1.5 rounded-full bg-violet-500/60" />
+        </>
+      ) : (
+        <>
+          {/* مدارهای الکترونیکی */}
+          <svg
+            className="absolute inset-0 size-full"
+            viewBox="0 0 200 80"
+            preserveAspectRatio="xMidYMid slice"
+          >
+            <path className="tech-trace" d="M-5 18 L60 18 L72 30 L130 30 L142 42 L205 42" />
+            <path className="tech-trace tech-trace--soft" d="M205 62 L120 62 L108 50 L40 50 L28 62 L-5 62" />
+            <path className="tech-trace" d="M30 -5 L30 28 L42 40 L42 60" />
+            <circle className="tech-node" cx="60" cy="18" r="2.4" />
+            <circle className="tech-node" cx="130" cy="30" r="2.4" />
+            <circle className="tech-node" cx="120" cy="62" r="2" />
+            <circle className="tech-node" cx="30" cy="28" r="2" />
+            {/* پالس ایستا برای نشاندادن مفهوم */}
+            <circle className="tech-pulse" cx="142" cy="42" r="2.4" />
+            <circle className="tech-pulse--violet" cx="28" cy="62" r="2" />
+          </svg>
+          {/* جریان داده + گره */}
+          <span className="absolute left-[70%] top-0 h-10 w-0.5 rounded-full bg-gradient-to-b from-transparent to-teal-500/50" />
+          <span className="absolute left-[18%] top-[62%] flex size-2">
+            <span className="absolute inset-0 rounded-full border border-violet-500/50" />
+            <span className="relative size-2 rounded-full bg-violet-500" />
+          </span>
+          <span className="absolute -left-4 -top-4 size-14 rounded-full bg-teal-400/30 blur-lg dark:bg-teal-500/25" />
+          <span className="font-mono absolute right-3 top-2 text-[0.55rem] font-black text-teal-600/70 dark:text-teal-300/70" dir="ltr">01</span>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** وضعیت خلاصه‌ی هر سطر: کجا نمایان/مخفی است */
 function summarize(v: SectionVisibility): string {
@@ -94,6 +164,10 @@ export function HomepageSectionsModule() {
   const [savingAnim, setSavingAnim] = useState<string | null>(null);
   const [heroOpen, setHeroOpen] = useState(false);
 
+  /* پس‌زمینه‌ی صفحه‌ی اول — سبک انتخابی */
+  const [bgStyle, setBgStyle] = useState<HomepageBackgroundKey | null>(null);
+  const [bgSaving, setBgSaving] = useState(false);
+
   /* بارگذاری اولیه */
   const load = useCallback(async () => {
     try {
@@ -113,6 +187,15 @@ export function HomepageSectionsModule() {
     } catch (error) {
       toastApiError(error);
       setAnimations([]);
+    }
+    try {
+      const data = await apiFetch<{ style: HomepageBackgroundKey }>(
+        "/api/admin/homepage-background"
+      );
+      setBgStyle(data.style);
+    } catch (error) {
+      toastApiError(error);
+      setBgStyle(null);
     }
   }, []);
 
@@ -204,6 +287,33 @@ export function HomepageSectionsModule() {
     [animations]
   );
 
+  /* انتخاب سبک پس‌زمینه — ذخیره‌ی فوری با به‌روزرسانی خوش‌بینانه */
+  const selectBackground = useCallback(
+    async (next: HomepageBackgroundKey) => {
+      if (bgSaving || bgStyle === next) return;
+      const prev = bgStyle;
+      setBgStyle(next);
+      setBgSaving(true);
+      try {
+        await apiFetch("/api/admin/homepage-background", {
+          method: "PUT",
+          body: JSON.stringify({ style: next }),
+        });
+        toast.success(
+          `پس‌زمینه‌ی «${
+            HOMEPAGE_BACKGROUNDS.find((b) => b.key === next)?.label ?? next
+          }» فعال شد — با رفرش صفحه‌ی اصلی اعمال می‌شود.`
+        );
+      } catch (error) {
+        setBgStyle(prev);
+        toastApiError(error);
+      } finally {
+        setBgSaving(false);
+      }
+    },
+    [bgSaving, bgStyle]
+  );
+
   const summary = useMemo(
     () => (key: HomepageSectionKey) => {
       const s = sections?.find((x) => x.key === key);
@@ -216,7 +326,7 @@ export function HomepageSectionsModule() {
     <div className="space-y-6">
       <ModuleHeader
         title="مدیریت صفحه اول سایت"
-        description="سکشن‌های صفحه‌ی اصلی و انیمیشن‌های هیرو به تفکیک پلتفرم — سوئیچ‌های سکشن، کل سکشن را مخفی می‌کنند؛ سوئیچ‌های انیمیشن‌ها فقط صحنه‌ی اتم ↔ اثر انگشت را (نمادهای شناور همیشه نمایان‌اند)."
+        description="سکشن‌های صفحه‌ی اصلی، انیمیشن‌های هیرو و پس‌زمینه به تفکیک پلتفرم — سوئیچ‌های سکشن کل سکشن را مخفی می‌کنند؛ سوئیچ‌های انیمیشن‌ها صحنه‌ی اتم ↔ اثر انگشت، نمادهای شناور هیرو و آیکون‌های شناور پس‌زمینه را جداگانه کنترل می‌کنند."
       />
 
       {/* راهنمای بریک‌پوینت‌ها */}
@@ -239,14 +349,82 @@ export function HomepageSectionsModule() {
               دسکتاپ ≥ ۱۰۲۴px
             </span>
             . سکشن «هیرو» دو گروه سوئیچ جدا دارد: سوئیچ‌های خودِ سطر هیرو کل
-            سکشن هیرو را مخفی می‌کنند و زیرمجموعه‌ی «انیمیشن‌ها» فقط
-            صحنه‌ی «اتم ↔ اثر انگشت» را روشن/خاموش می‌کند — نمادهای شناور
-            (π، ∑، ∞، &lt;/&gt;)، آیکون‌ها و متن‌ها همیشه نمایان می‌مانند.
+            سکشن هیرو را مخفی می‌کنند و زیرمجموعه‌ی «انیمیشن‌ها» سه چیز را
+            جداگانه کنترل می‌کند: صحنه‌ی «اتم ↔ اثر انگشت» (پیش‌فرض خاموش)،
+            نمادهای شناور هیرو (π، ∑، ∞، √x، λ، &lt;/&gt;) و آیکون‌های شناور
+            پس‌زمینه‌ی «اتمی مشبک» (مغز، کد، …) — متن‌ها همیشه نمایان می‌مانند.
             تغییرات بلافاصله ذخیره می‌شوند و در رفرش بعدی صفحه‌ی اصلی
             سایت اعمال می‌گردند.
           </div>
         </CardContent>
       </Card>
+
+      {/* ————— پس‌زمینه‌ی صفحه‌ی اول — سوئیچ بین سبک‌ها ————— */}
+      <section aria-label="پس‌زمینه‌ی صفحه‌ی اول">
+        <Card className="border-teal-600/20 bg-teal-500/[0.04] dark:border-teal-400/20 dark:bg-teal-400/[0.05]">
+          <CardContent className="p-4 sm:p-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/15 text-teal-700 dark:text-teal-300">
+                <Palette className="size-4.5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-black text-foreground">پس‌زمینه</h3>
+                <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                  سبک پس‌زمینه‌ی تزئینی پشت صفحه‌ی اول — المان‌های متحرک هر
+                  سبک فقط در دسکتاپ فعال‌اند؛ موبایل و تبلت نسخه‌ی ایستا را
+                  می‌بینند. تغییرات بلافاصله ذخیره می‌شوند.
+                </p>
+              </div>
+              {bgSaving ? (
+                <Loader2 className="size-4 animate-spin text-teal-600 dark:text-teal-300" />
+              ) : null}
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="انتخاب سبک پس‌زمینه"
+              className="mt-4 grid gap-3 sm:grid-cols-2"
+            >
+              {HOMEPAGE_BACKGROUNDS.map((bg) => {
+                const selected = bgStyle === bg.key;
+                return (
+                  <button
+                    key={bg.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => void selectBackground(bg.key)}
+                    disabled={bgSaving || bgStyle === null}
+                    className={cn(
+                      "group relative overflow-hidden rounded-2xl border-2 p-3 text-right transition-all duration-200 disabled:cursor-not-allowed",
+                      selected
+                        ? "border-teal-500/60 bg-teal-500/[0.06] shadow-lg shadow-teal-500/10 dark:border-teal-400/60 dark:bg-teal-400/[0.07]"
+                        : "border-foreground/[0.08] bg-background/60 hover:border-teal-500/35 dark:border-white/[0.08]"
+                    )}
+                  >
+                    {/* نشان انتخاب */}
+                    {selected ? (
+                      <span className="absolute left-3 top-3 flex size-6 items-center justify-center rounded-full bg-teal-600 text-white shadow-md shadow-teal-500/30 dark:bg-teal-400 dark:text-black">
+                        <Check className="size-3.5" strokeWidth={3} />
+                      </span>
+                    ) : null}
+
+                    {/* پیش‌نمایش کوچک */}
+                    <BackgroundPreview which={bg.key} />
+
+                    <p className="mt-3 text-sm font-black text-foreground">
+                      {bg.label}
+                    </p>
+                    <p className="mt-1 text-[0.7rem] leading-5 text-muted-foreground">
+                      {bg.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      </section>
 
       {/* جدول سکشن‌ها × سوئیچ‌ها */}
       {sections === null ? (
@@ -390,7 +568,7 @@ export function HomepageSectionsModule() {
                               <span aria-hidden="true">—</span>
                               انیمیشن‌ها
                               <span className="font-normal text-muted-foreground">
-                                (زیرمجموعه‌ی هیرو — جدا از سوئیچ‌های خودِ هیرو؛ فقط صحنه‌ی اتم ↔ اثر انگشت)
+                                (زیرمجموعه‌ی هیرو — جدا از سوئیچ‌های خودِ هیرو؛ صحنه‌ی اتم ↔ اثر انگشت، نمادهای شناور هیرو و آیکون‌های شناور پس‌زمینه)
                               </span>
                             </p>
 

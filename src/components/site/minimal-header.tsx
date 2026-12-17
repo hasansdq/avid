@@ -11,12 +11,28 @@ import { Button } from "@/components/ui/button";
 /**
  * هدر مینیمال صفحات مستقل «ثبت‌نام در دوره‌ها» و «ثبت‌نام و پرداخت» —
  * لوگو + نام سایت، تغییر تم و دکمه‌ی بازگشت به سایت (بدون منوی کامل).
+ * با sticky=true هدر هنگام اسکرول بالای صفحه می‌ماند (نوار جستجوی
+ * صفحه‌ی دوره‌ها زیر آن می‌چسبد).
  */
-export function MinimalHeader({ settings }: { settings: SiteSettings }) {
+export function MinimalHeader({
+  settings,
+  sticky = false,
+}: {
+  settings: SiteSettings;
+  /** هدر چسبان — در اسکرول بالای صفحه ثابت می‌ماند */
+  sticky?: boolean;
+}) {
   const [logoFailed, setLogoFailed] = React.useState(false);
 
   return (
-    <header className="px-4 pt-5">
+    <header
+      className={
+        sticky
+          ? "sticky z-40 px-4 pb-2 pt-3 backdrop-blur-xl transition-[top] duration-500 ease-in-out supports-[backdrop-filter]:bg-background/80 max-md:[padding-top:calc(env(safe-area-inset-top,0px)+0.75rem)]"
+          : "px-4 pt-5"
+      }
+      style={sticky ? { top: "var(--promo-h, 0px)" } : undefined}
+    >
       <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 rounded-2xl border border-foreground/[0.06] bg-foreground/[0.02] px-4 backdrop-blur-md md:px-6 dark:border-white/[0.06] dark:bg-white/[0.02]">
         <Link href="/" className="flex items-center gap-3" aria-label="بازگشت به صفحه اصلی">
           {settings.logoUrl && !logoFailed ? (

@@ -33,6 +33,9 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FontStylesheets } from "@/components/font-loader";
+import { RichContent } from "@/components/rich/rich-content";
+import { RichTextField } from "@/components/rich/rich-text-field";
+import { isRichSiteTextKey } from "@/lib/rich/rich-html";
 import {
   findSiteTextSlot,
   siteTextMaxLen,
@@ -295,7 +298,11 @@ export function EditableText({
     customText !== null
       ? renderText
         ? renderText(customText)
-        : customText
+        : isRichSiteTextKey(k)
+          ? customText
+            ? <RichContent value={customText} />
+            : null
+          : customText
       : children;
 
   const hiddenTitle = hidden
@@ -565,6 +572,8 @@ function SiteTextEditorDialog({
 
   // سقف طول متن به تفکیک جایگاه — قوانین ثبت‌نام بلندتر از بقیه است
   const maxLen = slot ? siteTextMaxLen(slot.key) : SITE_TEXT_MAX_LEN;
+  // جایگاه‌های غنی (هیرو/فوتر/قوانین) با ویرایشگر کلاسیک ویرایش می‌شوند
+  const isRich = slot ? isRichSiteTextKey(slot.key) : false;
 
   return (
     <Dialog open={open} onOpenChange={(o) => (busy ? undefined : onDismiss())}>
@@ -589,19 +598,31 @@ function SiteTextEditorDialog({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label htmlFor="st-text">متن</Label>
-              <span className="text-[0.7rem] tabular-nums text-muted-foreground">
-                {text.length.toLocaleString("fa-IR")}/
-                {maxLen.toLocaleString("fa-IR")}
-              </span>
+              {isRich ? null : (
+                <span className="text-[0.7rem] tabular-nums text-muted-foreground">
+                  {text.length.toLocaleString("fa-IR")}/
+                  {maxLen.toLocaleString("fa-IR")}
+                </span>
+              )}
             </div>
-            <Textarea
-              id="st-text"
-              dir="rtl"
-              value={text}
-              maxLength={maxLen}
-              onChange={(e) => setText(e.target.value)}
-              className="min-h-24 leading-7"
-            />
+            {isRich ? (
+              <RichTextField
+                id="st-text"
+                value={text}
+                onChange={setText}
+                minHeight={180}
+                maxChars={maxLen}
+              />
+            ) : (
+              <Textarea
+                id="st-text"
+                dir="rtl"
+                value={text}
+                maxLength={maxLen}
+                onChange={(e) => setText(e.target.value)}
+                className="min-h-24 leading-7"
+              />
+            )}
             <p className="text-[0.7rem] leading-5 text-muted-foreground">
               {slot?.mirrorNumberSettingsField
                 ? "این جایگاه عددی است — یک عدد وارد کنید (مثلاً ۳۲۰ یا 320)؛ مقدار در تنظیمات شمارنده‌های سایت هم به‌روز می‌شود. خالی کردن = مقدار فعلی تنظیمات."

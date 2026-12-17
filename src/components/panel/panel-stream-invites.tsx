@@ -5,6 +5,8 @@ import { Radio, UserCheck } from "lucide-react";
 import type { PanelStreamInvite } from "@/components/stream/types";
 import { faDigits } from "@/lib/fa";
 import { cn } from "@/lib/utils";
+import { MathText } from "@/components/math/math-text";
+import { richTextPreview } from "@/lib/rich/rich-html";
 
 /**
  * باکس «دعوت به کلاس» — مستطیلی، درست زیر کارت مشخصات کاربر در پنل.
@@ -128,7 +130,7 @@ export function StreamInviteBox() {
                 ) : null}
                 {s.description ? (
                   <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">
-                    {s.description}
+                    <MathText as="span" value={richTextPreview(s.description)} />
                   </p>
                 ) : null}
               </div>

@@ -145,7 +145,10 @@ export function Navbar({
   }
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 mx-auto w-full max-w-full px-4 pt-4" style={{ fontFamily }}>
+    <header
+      className="fixed inset-x-0 z-50 mx-auto w-full max-w-full px-4 pt-4 transition-[top] duration-500 ease-in-out"
+      style={{ fontFamily, top: "var(--promo-h, 0px)" }}
+    >
       <nav
         className={cn(
           "mx-auto flex h-16 w-full min-w-0 max-w-6xl items-center justify-between gap-2 md:gap-4 rounded-2xl border px-4 transition-all duration-300 md:px-6",

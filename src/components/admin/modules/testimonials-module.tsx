@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
@@ -375,13 +375,14 @@ export function TestimonialsModule() {
                 />
               </Field>
               <Field label="متن نظر" htmlFor="t-text">
-                <Textarea
+                {/* متن نظر — ویرایشگر متن کلاسیک */}
+                <RichTextField
                   id="t-text"
                   value={form.text}
-                  onChange={(e) => set("text", e.target.value)}
+                  onChange={(v) => set("text", v)}
                   placeholder="تجربه کاربر از دوره و نتایج آن..."
-                  className="min-h-24"
-                  maxLength={600}
+                  minHeight={140}
+                  maxChars={600}
                 />
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">

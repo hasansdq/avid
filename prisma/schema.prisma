@@ -49,6 +49,9 @@ model SiteSettings {
   registerLocked        Boolean  @default(false)
   // پیام نمایش‌داده‌شده هنگام قفل بودن صفحه‌ی ثبت‌نام
   registerLockMessage   String   @default("فعلا دوره جدیدی برای ثبت نام وجود ندارد")
+  // — پس‌زمینه‌ی صفحه‌ی اول — کلید سبک از رجیستری src/lib/homepage-background.ts
+  // (atomic-lattice = اتمی مشبک / tech-1 = تکنولوژی ۱) — از «مدیریت صفحه اول» سوئیچ می‌شود
+  homepageBackground    String   @default("atomic-lattice")
   updatedAt             DateTime @updatedAt
 }
 
@@ -148,6 +151,12 @@ model Course {
   teacher   User?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
   teacherId String?
 
+  // — پیوند دسته‌های نمونه‌سؤال و دسته‌های تمرینِ اختصاص‌یافته به این دوره —
+  // حذف دوره، ردیف‌های پیوند را آبشاری پاک می‌کند (خودِ دسته‌ها می‌مانند)
+  sampleCategoryLinks   SampleCategoryCourse[]
+  exerciseCategoryLinks ExerciseCategoryCourse[]
+  playlistLinks         PlaylistCourse[]
+
   // — کدهای تخفیف اختصاصیِ این دوره — حذف دوره، این کدها را آبشاری حذف می‌کند
   discountCodes DiscountCode[]
 
@@ -224,6 +233,38 @@ model Playlist {
   updatedAt   DateTime @updatedAt
 
   videos      Video[]
+
+  // — اختصاص لیست پخش به دوره‌ها/کلاس‌ها (پنل مدیر) — وقتی حداقل یکی
+  // اختصاص یافته باشد، فقط فراگیران همان دوره‌ها/کلاس‌ها به ویدئوهای
+  // این لیست دسترسی دارند (فیلتر در /api/videos اعمال می‌شود)
+  courseLinks PlaylistCourse[]
+  classLinks  PlaylistClass[]
+}
+
+// پیوند لیست پخش به دوره — حذف هر طرف، پیوند را آبشاری پاک می‌کند
+model PlaylistCourse {
+  id         String    @id @default(cuid())
+  playlistId String
+  courseId   String
+  playlist   Playlist  @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  course     Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+
+  @@unique([playlistId, courseId])
+  @@index([courseId])
+}
+
+// پیوند لیست پخش به کلاس — حذف هر طرف، پیوند را آبشاری پاک می‌کند
+model PlaylistClass {
+  id         String    @id @default(cuid())
+  playlistId String
+  classId    String
+  playlist   Playlist  @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  classRoom  ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+
+  @@unique([playlistId, classId])
+  @@index([classId])
 }
 
 // فونت‌های نصب‌شده سایت — ۵ فونت پیش‌فرض + فونت‌های آپلودی مدیر
@@ -292,6 +333,8 @@ model SampleQuestionCategory {
   sortOrder   Int               @default(0)
   published   Boolean           @default(true)
   items       SampleQuestion[]
+  // — دوره‌هایی که این دسته به آن‌ها اختصاص یافته (پنل مدیر: هر دسته ۰..n دوره) —
+  courseLinks SampleCategoryCourse[]
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
@@ -319,6 +362,91 @@ model SampleQuestion {
 
   @@index([categoryId])
   @@index([published])
+}
+
+// ————————————————— تمرین‌ها —————————————————
+
+// دسته‌بندی تمرین‌ها — مدیر آن را می‌سازد و به ۰..n دوره اختصاص می‌دهد؛
+// در پنل کاربر، صفحه‌ی «تمرین‌ها»ی هر دوره فقط دسته‌های همین دوره را نشان می‌دهد.
+model ExerciseCategory {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  sortOrder   Int      @default(0)
+  published   Boolean  @default(true)
+  // دوره‌هایی که این دسته به آن‌ها اختصاص یافته (چندبه‌چند صریح)
+  courseLinks ExerciseCategoryCourse[]
+  items       Exercise[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([published])
+}
+
+// پیوند دسته‌ی تمرین به دوره — حذف هر طرف، پیوند را آبشاری پاک می‌کند.
+model ExerciseCategoryCourse {
+  id         String           @id @default(cuid())
+  categoryId String
+  courseId   String
+  category   ExerciseCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  course     Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdAt  DateTime         @default(now())
+
+  @@unique([categoryId, courseId])
+  @@index([courseId])
+}
+
+// تمرین — عنوان/توضیحات/پیوست‌های چندگانه (آپلود یا لینک) با وضعیت انتشار.
+// پیوست‌ها به‌صورت JSON در filesJson ذخیره می‌شوند (الگوی چندفایلی تکالیف):
+// [{url, name, ext, size, kind}] — kind از روی پسوند/لینک تشخیص داده می‌شود.
+model Exercise {
+  id          String           @id @default(cuid())
+  title       String
+  description String           @default("")
+  // — وضعیت انتشار: published (منتشر شده) | draft (پیش‌نویس) | deprecated (منسوخ) —
+  // فقط «منتشرشده» برای کاربران قابل مشاهده است.
+  status      String           @default("draft")
+  sortOrder   Int              @default(0)
+  categoryId  String
+  category    ExerciseCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  filesJson   String           @default("") // JSON آرایه‌ی پیوست‌ها — @/lib/exercises
+  // — پیشرفت کاربران — هر کاربر تمرین را برای خودش «انجام شده/انجام نشده» علامت می‌زند
+  progresses  ExerciseProgress[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([categoryId])
+  @@index([status])
+}
+
+// پیشرفت تمرین برای هر کاربر — پیش‌فرض «انجام نشده» (بدون رکورد = انجام نشده)
+model ExerciseProgress {
+  id         String   @id @default(cuid())
+  userId     String
+  exerciseId String
+  done       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, exerciseId])
+  @@index([exerciseId])
+}
+
+// پیوند دسته‌ی نمونه‌سؤال به دوره — مدیر هر دسته‌ی نمونه‌سؤال را به
+// ۰..n دوره اختصاص می‌دهد؛ پنل کاربر فقط دسته‌های دوره‌ی خود را می‌بیند.
+model SampleCategoryCourse {
+  id         String                 @id @default(cuid())
+  categoryId String
+  courseId   String
+  category   SampleQuestionCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  course     Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdAt  DateTime               @default(now())
+
+  @@unique([categoryId, courseId])
+  @@index([courseId])
 }
 
 // نظرات کاربران
@@ -511,6 +639,8 @@ model User {
 
   sessions   UserSession[]
   enrollments Enrollment[]
+  // — وضعیت «انجام شده/انجام نشده»ی تمرین‌ها برای این کاربر —
+  exerciseProgresses ExerciseProgress[]
   // — ثبت‌نام‌هایی که این کاربر در آن‌ها «شخص دیگر» است (ثبت‌نام توسط
   // شخص دیگری) — برای پنل خودش —
   attendedEnrollments Enrollment[] @relation("EnrollmentAttendee")
@@ -582,6 +712,8 @@ model ClassRoom {
   teacherId String?
 
   @@index([teacherId])
+  // — لیست‌های پخش اختصاص‌یافته به این کلاس —
+  playlistLinks PlaylistClass[]
 }
 
 // عضویت کاربر در کلاس — یک ردیف برای هر جفت (کاربر، کلاس)؛ حذف کاربر یا
@@ -988,8 +1120,67 @@ model DiscountCode {
   course   Course? @relation(fields: [courseId], references: [id], onDelete: Cascade)
   courseId String?
 
+  // — بنرهای تخفیف متصل به این کد — پایان زمان بنر، کد را منقضی می‌کند
+  promoBanners PromoBanner[]
+
   @@index([active])
   @@index([courseId])
+}
+
+// ————————————————— بنر تخفیف زمان‌دار —————————————————
+
+// کمپین بنر تخفیف بالای هدر سایت — زمان‌بندی جلالی (ورودی مدیر) به وقت
+// تهران و ذخیره‌ی قطعی UTC؛ فقط کمپینِ «منتشرشده و در بازه‌ی زمانی» رندر
+// می‌شود. پایان زمان: بنر مخفی و کد تخفیف متصل منقضی می‌شود.
+model PromoBanner {
+  id          String   @id @default(cuid())
+  title       String // عنوان جشنواره (دسکتاپ)
+  description String   @default("") // توضیح کوتاه پیشنهاد (دسکتاپ)
+  mobileTitle String   @default("") // عنوان کوتاه موبایل — خالی یعنی همان title
+  // کد تخفیف متصل (اختیاری) — با پایان زمان کمپین منقضی می‌شود
+  discountCode   DiscountCode? @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
+  discountCodeId String?
+  // لینک اختیاری (دوره یا فهرست دوره‌های مشمول)
+  linkUrl     String   @default("")
+  // تصویر اختصاصی جشنواره — فقط دسکتاپ؛ عرض ثابت desktopImageWidth
+  imageUrl    String   @default("")
+  // — ارتفاع بنر (پیکسل) — جداگانه برای دسکتاپ و موبایل
+  desktopHeight Int    @default(48)
+  mobileHeight  Int    @default(64)
+  desktopImageWidth Int @default(160)
+  // — رنگ‌ها (hex با #) —
+  bgColor     String   @default("#0b5138") // پس‌زمینه (سبز جشنواره)
+  textColor   String   @default("#ffffff") // متن
+  accentColor String   @default("#ffd166") // کادر/دکمه‌ی کپی
+  timerColor  String   @default("#ffe9a8") // تایمر
+  // انیمیشن پس‌زمینه (کانفتی/درخشش) — خاموش/روشن
+  animation   Boolean  @default(true)
+  dismissible Boolean @default(true)
+  collapseOnScroll Boolean @default(true)
+  scrollThreshold Int @default(80)
+  secondsMode String @default("always")
+  animationStyle String @default("confetti")
+  animationIntensity Int @default(50)
+  imagePosition String @default("center")
+  // — فونت و اندازه‌ی متن‌ها —
+  fontKey        String @default("") // کلید فونت نصب‌شده — خالی یعنی فونت پیش‌فرض سایت
+  titleSize      Int    @default(15)
+  descSize       Int    @default(12)
+  mobileTitleSize Int   @default(13)
+  codeSize       Int    @default(13)
+  timerSize      Int    @default(13)
+  // — زمان‌بندی (UTC قطعی — ورودی مدیر به وقت تهران بوده) —
+  startsAt    DateTime
+  endsAt      DateTime
+  // صفحات نمایش — JSON آرایه‌ی کلید صفحه (home/courses/course/videos/samples)
+  pages       String   @default("[\"home\",\"courses\"]")
+  // انتشار — false یعنی پیش‌نویس (فقط پنل مدیر)
+  published   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([published])
+  @@index([endsAt])
 }
 
 // تنظیمات درگاه پرداخت (رکورد یگانه با id = "main")

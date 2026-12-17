@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { bad, str } from "@/lib/api-helpers";
 import { generateInviteSlug } from "@/lib/classes";
+import { parseRichText } from "@/lib/rich/rich-html";
 
 /**
  * GET /api/admin/classes — لیست کلاس‌ها با شمارنده‌ی اعضا (نزولی بر اساس ایجاد).
@@ -41,7 +42,13 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const title = str(body?.title);
-    const description = str(body?.description).slice(0, 400);
+    // توضیحات کلاس — متن غنی (HTML پاک‌سازی‌شده یا متن ساده)
+    const parsedDescription = parseRichText(body?.description, {
+      field: "توضیحات کلاس",
+      max: 400,
+    });
+    if (!parsedDescription.ok) return bad(parsedDescription.error);
+    const description = parsedDescription.value;
 
     if (title.length < 2 || title.length > 80) {
       return bad("عنوان کلاس باید بین ۲ تا ۸۰ نویسه باشد.");

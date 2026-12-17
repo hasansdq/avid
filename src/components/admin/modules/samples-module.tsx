@@ -7,6 +7,7 @@ import {
   Eye,
   FileQuestion,
   Film,
+  GraduationCap,
   Link2,
   Loader2,
   Pencil,
@@ -42,6 +43,10 @@ import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { PublishSwitch } from "@/components/admin/shared/publish-switch";
 import { btnGradient } from "@/components/admin/shared/styles";
+import { MathTextInput } from "@/components/math/math-input";
+import { MathText } from "@/components/math/math-text";
+import { RichTextField } from "@/components/rich/rich-text-field";
+import { richTextPreview } from "@/lib/rich/rich-html";
 import type {
   SampleQuestionCategoryWithCount,
   SampleQuestionWithCategory,
@@ -135,6 +140,8 @@ interface CategoryForm {
   icon: string;
   sortOrder: string;
   published: boolean;
+  /** دوره‌های اختصاص‌یافته — نمای «نمونه سوالات»ی دوره در پنل کاربر */
+  courseIds: string[];
 }
 
 interface FileValue {
@@ -435,6 +442,9 @@ export function SamplesModule() {
     SampleQuestionCategoryWithCount[] | null
   >(null);
   const [items, setItems] = useState<SampleQuestionWithCategory[] | null>(null);
+  const [courses, setCourses] = useState<
+    { id: string; title: string; published: boolean }[] | null
+  >(null);
   const [loading, setLoading] = useState(true);
 
   // — دیالوگ دسته —
@@ -455,16 +465,22 @@ export function SamplesModule() {
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      const [cats, its] = await Promise.all([
+      const [cats, its, crs] = await Promise.all([
         apiFetch<SampleQuestionCategoryWithCount[]>(
           "/api/admin/sample-questions/categories"
         ),
         apiFetch<SampleQuestionWithCategory[]>(
           "/api/admin/sample-questions/items"
         ),
+        apiFetch<{ id: string; title: string; published: boolean }[]>(
+          "/api/admin/courses"
+        ),
       ]);
       setCategories(cats);
       setItems(its);
+      setCourses(
+        crs.map((c) => ({ id: c.id, title: c.title, published: c.published }))
+      );
     } catch (error) {
       toastApiError(error);
     } finally {
@@ -486,6 +502,7 @@ export function SamplesModule() {
       icon: "BookOpen",
       sortOrder: String(categories ? categories.length + 1 : 1),
       published: true,
+      courseIds: [],
     });
     setCatDialogOpen(true);
   }
@@ -498,6 +515,7 @@ export function SamplesModule() {
       icon: cat.icon,
       sortOrder: String(cat.sortOrder),
       published: cat.published,
+      courseIds: cat.courses.map((c) => c.id),
     });
     setCatDialogOpen(true);
   }
@@ -520,6 +538,7 @@ export function SamplesModule() {
       icon: catForm.icon,
       sortOrder,
       published: catForm.published,
+      courseIds: catForm.courseIds,
     };
 
     setCatSaving(true);
@@ -853,7 +872,7 @@ export function SamplesModule() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="truncate text-sm font-bold text-foreground">
-                          {cat.title}
+                          <MathText as="span" value={cat.title} />
                         </p>
                         {!cat.published ? (
                           <span className="select-none rounded-full border border-amber-600/25 bg-amber-500/10 px-2 py-0.5 text-[0.6rem] font-black text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300">
@@ -875,9 +894,8 @@ export function SamplesModule() {
                   </div>
 
                   {cat.description ? (
-                    <p className="line-clamp-2 text-xs leading-6 text-foreground/70">
-                      {cat.description}
-                    </p>
+                    /* پیش‌نمایش توضیح دسته — استخراج متن ساده از HTML غنی */
+                    <MathText as="p" value={richTextPreview(cat.description)} className="line-clamp-2 text-xs leading-6 text-foreground/70" />
                   ) : null}
 
                   <div className="flex items-center justify-between border-t border-foreground/[0.07] pt-3 dark:border-white/[0.07]">
@@ -1074,7 +1092,7 @@ export function SamplesModule() {
                   <div className="flex flex-1 flex-col gap-2.5 p-4">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <p className="line-clamp-1 text-sm font-bold text-foreground">
-                        {item.title}
+                        <MathText as="span" value={item.title} />
                       </p>
                       {item.category ? (
                         <span className="select-none rounded-full border border-teal-600/20 bg-teal-500/[0.07] px-2 py-0.5 text-[0.6rem] font-bold text-teal-700 dark:border-teal-400/20 dark:bg-teal-400/[0.08] dark:text-teal-300">
@@ -1093,9 +1111,8 @@ export function SamplesModule() {
                     </div>
 
                     {item.description ? (
-                      <p className="line-clamp-2 text-xs leading-6 text-muted-foreground">
-                        {item.description}
-                      </p>
+                      /* پیش‌نمایش توضیح نمونه سوال — استخراج متن ساده از HTML غنی */
+                      <MathText as="p" value={richTextPreview(item.description)} className="line-clamp-2 text-xs leading-6 text-muted-foreground" />
                     ) : null}
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.65rem] font-semibold text-muted-foreground">
@@ -1175,22 +1192,24 @@ export function SamplesModule() {
           {catForm ? (
             <div className="grid gap-4">
               <Field label="عنوان دسته" htmlFor="sq-cat-title">
-                <Input
+                <MathTextInput
                   id="sq-cat-title"
+                  preview={false}
                   value={catForm.title}
-                  onChange={(e) => setCat("title", e.target.value)}
+                  onChange={(v) => setCat("title", v)}
                   placeholder="مثلاً: شیمی"
                   maxLength={80}
                 />
               </Field>
               <Field label="توضیح کوتاه" htmlFor="sq-cat-desc">
-                <Textarea
+                {/* توضیح دسته — ویرایشگر متن کلاسیک */}
+                <RichTextField
                   id="sq-cat-desc"
                   value={catForm.description}
-                  onChange={(e) => setCat("description", e.target.value)}
+                  onChange={(v) => setCat("description", v)}
                   placeholder="یک خط توضیح برای نمایش در صفحه‌ی نمونه سوالات…"
-                  className="min-h-20"
-                  maxLength={300}
+                  minHeight={130}
+                  maxChars={300}
                 />
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1260,6 +1279,69 @@ export function SamplesModule() {
                   onCheckedChange={(v) => setCat("published", v)}
                 />
               </div>
+
+              {/* — اختصاص دسته به دوره‌ها (۰ تا چند) — نمای «نمونه سوالات»ی دوره در پنل کاربر — */}
+              <div className="space-y-2">
+                <Label className="text-sm font-bold">اختصاص به دوره‌ها</Label>
+                <p className="text-[0.7rem] leading-5 text-muted-foreground">
+                  این دسته با دکمه‌ی «نمونه سوالات» در صفحه‌ی دوره‌های انتخاب‌شده
+                  (پنل کاربر) نمایش داده می‌شود.
+                </p>
+                <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-border bg-foreground/[0.02] p-2.5 dark:bg-white/[0.03]">
+                  {courses === null ? (
+                    <p className="text-xs text-muted-foreground">
+                      در حال بارگذاری دوره‌ها…
+                    </p>
+                  ) : courses.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      هنوز دوره‌ای ساخته نشده است.
+                    </p>
+                  ) : (
+                    courses.map((c) => {
+                      const checked = catForm.courseIds.includes(c.id);
+                      return (
+                        <label
+                          key={c.id}
+                          className={cn(
+                            "flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs transition-colors",
+                            checked
+                              ? "bg-teal-500/10 text-foreground dark:bg-teal-400/10"
+                              : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setCat(
+                                "courseIds",
+                                checked
+                                  ? catForm.courseIds.filter((x) => x !== c.id)
+                                  : [...catForm.courseIds, c.id]
+                              )
+                            }
+                            className="size-4 accent-teal-600"
+                          />
+                          <GraduationCap className="size-4 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate font-bold">
+                            {c.title}
+                          </span>
+                          {!c.published ? (
+                            <span className="shrink-0 rounded-full border border-foreground/15 bg-foreground/[0.05] px-1.5 py-0.5 text-[0.55rem] text-muted-foreground">
+                              پیش‌نویس
+                            </span>
+                          ) : null}
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+                {catForm.courseIds.length > 0 ? (
+                  <p className="text-[0.65rem] font-bold text-teal-700 dark:text-teal-300">
+                    {faDigits(catForm.courseIds.length)} دوره انتخاب شده
+                  </p>
+                ) : null}
+              </div>
             </div>
           ) : null}
 
@@ -1299,22 +1381,24 @@ export function SamplesModule() {
           {itemForm ? (
             <div className="grid gap-4">
               <Field label="عنوان" htmlFor="sq-item-title">
-                <Input
+                <MathTextInput
                   id="sq-item-title"
+                  preview={false}
                   value={itemForm.title}
-                  onChange={(e) => setItem("title", e.target.value)}
+                  onChange={(v) => setItem("title", v)}
                   placeholder="مثلاً: آزمون جامع شیمی — نوبت اول"
                   maxLength={120}
                 />
               </Field>
               <Field label="توضیح (اختیاری)" htmlFor="sq-item-desc">
-                <Textarea
+                {/* توضیح نمونه سوال — ویرایشگر متن کلاسیک */}
+                <RichTextField
                   id="sq-item-desc"
                   value={itemForm.description}
-                  onChange={(e) => setItem("description", e.target.value)}
+                  onChange={(v) => setItem("description", v)}
                   placeholder="توضیح کوتاه محتوای این نمونه سوال…"
-                  className="min-h-20"
-                  maxLength={500}
+                  minHeight={140}
+                  maxChars={500}
                 />
               </Field>
 

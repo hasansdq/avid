@@ -41,6 +41,10 @@ import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
 import { btnGradient } from "@/components/admin/shared/styles";
+import { MathTextInput } from "@/components/math/math-input";
+import { MathText } from "@/components/math/math-text";
+import { RichTextField } from "@/components/rich/rich-text-field";
+import { richTextPreview } from "@/lib/rich/rich-html";
 import type { ClassMemberRow, ClassRoomWithCount } from "@/components/admin/types";
 import { faDate, faDigits } from "@/lib/fa";
 import { cn } from "@/lib/utils";
@@ -822,7 +826,8 @@ export function ClassesModule() {
                     {c.title}
                   </p>
                   <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">
-                    {c.description || "بدون توضیحات"}
+                    {/* پیش‌نمایش توضیح کلاس — استخراج متن ساده از HTML غنی */}
+                    {richTextPreview(c.description) || "بدون توضیحات"}
                   </p>
                 </div>
                 <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-foreground/[0.03] px-2.5 py-1 text-[0.65rem] font-bold text-muted-foreground dark:bg-white/[0.03]">
@@ -947,17 +952,18 @@ export function ClassesModule() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="c-desc">توضیحات (اختیاری)</Label>
-                <Textarea
+                {/* توضیحات کلاس — ویرایشگر متن کلاسیک */}
+                <RichTextField
                   id="c-desc"
                   value={form.description}
-                  onChange={(e) =>
+                  onChange={(v) =>
                     setForm((prev) =>
-                      prev ? { ...prev, description: e.target.value } : prev
+                      prev ? { ...prev, description: v } : prev
                     )
                   }
                   placeholder="توضیح کوتاه درباره‌ی این کلاس..."
-                  className="min-h-24"
-                  maxLength={400}
+                  minHeight={130}
+                  maxChars={400}
                 />
                 <p className="text-[0.7rem] leading-5 text-muted-foreground">
                   حداکثر ۴۰۰ نویسه — برای کاربران در صفحه‌ی دعوت نمایش داده می‌شود.
@@ -1411,12 +1417,13 @@ export function ClassesModule() {
               <div className="mt-3 grid gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="a-title">عنوان تکلیف *</Label>
-                  <Input
+                  <MathTextInput
                     id="a-title"
+                    preview={false}
                     value={assignmentForm.title}
-                    onChange={(e) =>
+                    onChange={(v) =>
                       setAssignmentForm((prev) =>
-                        prev ? { ...prev, title: e.target.value } : prev
+                        prev ? { ...prev, title: v } : prev
                       )
                     }
                     placeholder="مثلاً: حل تمرین‌های فصل ۳"
@@ -1425,17 +1432,18 @@ export function ClassesModule() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="a-desc">توضیحات</Label>
-                  <Textarea
+                  {/* توضیحات تکلیف — ویرایشگر متن کلاسیک */}
+                  <RichTextField
                     id="a-desc"
                     value={assignmentForm.description}
-                    onChange={(e) =>
+                    onChange={(v) =>
                       setAssignmentForm((prev) =>
-                        prev ? { ...prev, description: e.target.value } : prev
+                        prev ? { ...prev, description: v } : prev
                       )
                     }
                     placeholder="شرح تکلیف، سوالات یا راهنمای تحویل..."
-                    className="min-h-20"
-                    maxLength={2000}
+                    minHeight={180}
+                    maxChars={2000}
                   />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -1622,12 +1630,11 @@ export function ClassesModule() {
                         <div className="flex items-start gap-2.5">
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-bold text-foreground">
-                              {a.title}
+                              <MathText as="span" value={a.title} />
                             </p>
                             {a.description ? (
-                              <p className="mt-0.5 line-clamp-2 text-[0.7rem] leading-5 text-muted-foreground">
-                                {a.description}
-                              </p>
+                              /* پیش‌نمایش توضیح تکلیف — استخراج متن ساده از HTML غنی */
+                              <MathText as="p" value={richTextPreview(a.description)} className="mt-0.5 line-clamp-2 text-[0.7rem] leading-5 text-muted-foreground" />
                             ) : null}
                             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.65rem] font-semibold text-muted-foreground">
                               {a.dueDate ? (
@@ -1758,9 +1765,7 @@ export function ClassesModule() {
                                               ارسال: {faDate(s.createdAt)}
                                             </p>
                                             {s.note ? (
-                                              <p className="mt-1 rounded-lg bg-foreground/[0.04] px-2 py-1 text-[0.65rem] leading-5 text-muted-foreground dark:bg-white/[0.04]">
-                                                {s.note}
-                                              </p>
+                                              <MathText as="p" value={s.note} className="mt-1 rounded-lg bg-foreground/[0.04] px-2 py-1 text-[0.65rem] leading-5 text-muted-foreground dark:bg-white/[0.04]" />
                                             ) : null}
                                           </div>
                                           {(s.files ?? []).length > 0 ? (

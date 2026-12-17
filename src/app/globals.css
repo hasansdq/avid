@@ -238,6 +238,42 @@
     opacity: 0.9;
   }
 }
+
+/* ———— پس‌زمینه‌ی «تکنولوژی ۱» — جریان داده‌ی نزولی ———— */
+@keyframes tech-stream {
+  0% {
+    transform: translate3d(0, -35vh, 0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(0, 115vh, 0);
+    opacity: 0;
+  }
+}
+.animate-tech-stream {
+  animation: tech-stream linear infinite;
+}
+
+/* ———— پس‌زمینه‌ی «تکنولوژی ۱» — نبض حلقه‌ای گره‌ها ———— */
+@keyframes tech-ring {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+.animate-tech-ring {
+  animation: tech-ring 3.2s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
 @keyframes spin-slow {
   to {
     transform: rotate(360deg);
@@ -320,6 +356,45 @@
 }
 
 /* شبکه تکنولوژیک — رنگ‌های متناسب با هر حالت */
+/* ———— پس‌زمینه‌ی «تکنولوژی ۱» — مدارهای الکترونیکی ———— */
+.tech-trace {
+  stroke: rgba(13, 148, 136, 0.17);
+  fill: none;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dark .tech-trace {
+  stroke: rgba(45, 212, 191, 0.14);
+}
+.tech-trace--soft {
+  stroke: rgba(124, 58, 237, 0.12);
+}
+.dark .tech-trace--soft {
+  stroke: rgba(167, 139, 250, 0.11);
+}
+.tech-node {
+  fill: rgba(13, 148, 136, 0.22);
+  stroke: rgba(13, 148, 136, 0.4);
+  stroke-width: 1;
+}
+.dark .tech-node {
+  fill: rgba(45, 212, 191, 0.16);
+  stroke: rgba(45, 212, 191, 0.35);
+}
+.tech-pulse {
+  fill: #14b8a6;
+  filter: drop-shadow(0 0 6px rgba(20, 184, 166, 0.9));
+}
+.tech-pulse--violet {
+  fill: #8b5cf6;
+  filter: drop-shadow(0 0 6px rgba(139, 92, 246, 0.9));
+}
+.tech-pulse--emerald {
+  fill: #10b981;
+  filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.9));
+}
+
 .bg-grid-tech {
   background-image: linear-gradient(
       to right,

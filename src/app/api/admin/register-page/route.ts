@@ -9,6 +9,7 @@ import {
 } from "@/lib/site-texts";
 import { getPublicAvailability } from "@/lib/course-availability";
 import { getPaymentSettings, isPaymentEnabled } from "@/lib/payment";
+import { isRichSiteTextKey, parseRichText } from "@/lib/rich/rich-html";
 
 /**
  * مدیریت صفحه‌ی ثبت‌نام در دوره‌ها (/register) — ماژول
@@ -172,8 +173,18 @@ export async function PUT(req: NextRequest) {
         if (typeof raw !== "string") {
           return bad(`متن «${key}» باید رشته باشد.`);
         }
-        const t = raw.trim();
         const maxLen = siteTextMaxLen(key);
+        // جایگاه‌های غنی (قوانین ثبت‌نام و…) — HTML پاک‌سازی‌شده
+        if (isRichSiteTextKey(key)) {
+          const parsed = parseRichText(raw, {
+            field: `«${findSiteTextSlot(key)?.label ?? key}»`,
+            max: maxLen,
+          });
+          if (!parsed.ok) return bad(parsed.error);
+          patches.push({ key, text: parsed.value || null });
+          continue;
+        }
+        const t = raw.trim();
         if (t.length > maxLen) {
           return bad(
             `متن «${findSiteTextSlot(key)?.label ?? key}» حداکثر ${maxLen.toLocaleString("fa-IR")} نویسه می‌تواند باشد.`

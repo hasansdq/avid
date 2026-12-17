@@ -11,6 +11,11 @@ import {
   isQuestionType,
   type QuestionType,
 } from "@/lib/exam";
+import {
+  looksLikeRichHtml,
+  parseRichText,
+  richHtmlToPlainText,
+} from "@/lib/rich/rich-html";
 
 /* ---------------- آزمون (ایجاد/ویرایش) ---------------- */
 
@@ -57,9 +62,16 @@ export function parseExamInput(body: unknown): ExamInput | string {
 
   const durationMinutes = int(b.durationMinutes, 0);
 
+  // توضیح آزمون — متن غنی (HTML پاک‌سازی‌شده یا متن ساده‌ی قدیمی)
+  const description = parseRichText(b.description, {
+    field: "توضیح آزمون",
+    max: 4000,
+  });
+  if (!description.ok) return description.error;
+
   return {
     title,
-    description: str(b.description),
+    description: description.value,
     accessType,
     courseId,
     classId,
@@ -114,8 +126,24 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
     if (!isQuestionType(type)) return `${label}: نوع سوال معتبر نیست.`;
     const t = type as QuestionType;
 
-    const text = str(q.text);
-    if (!nonEmptyStr(text) && t !== "table_fill")
+    // متن سوال — متن غنی (HTML پاک‌سازی‌شده) برای همه‌ی انواع؛ به‌جز
+    // جای‌خالی که منطق تفکیک ___ به متن ساده نیاز دارد → HTML به متن
+    // ساده (با $فرمول$) تبدیل می‌شود تا جای‌خالی‌ها سالم بمانند.
+    let text: string;
+    if (t === "fill_blank") {
+      const rawText = str(q.text);
+      text = looksLikeRichHtml(rawText)
+        ? richHtmlToPlainText(rawText)
+        : rawText;
+    } else {
+      const parsedText = parseRichText(q.text, {
+        field: `${label}: متن سوال`,
+        max: 8000,
+      });
+      if (!parsedText.ok) return parsedText.error;
+      text = parsedText.value;
+    }
+    if (!nonEmptyStr(looksLikeRichHtml(text) ? richHtmlToPlainText(text) : text) && t !== "table_fill")
       return `${label}: متن سوال خالی است.`;
 
     const points = float(q.points, 1);
@@ -182,19 +210,24 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
           return `${label}: حداقل یک پاسخ صحیح لازم است (پاسخ‌های مجاز با | جدا شوند).`;
         rows.push({
           type, text, image, video, points,
-          options: JSON.stringify({}),
+          options: JSON.stringify({ allowMath: bool(options.allowMath, false) }),
           answer: JSON.stringify({ accepted }),
           order: n,
         });
         break;
       }
       case "essay": {
-        const sample = typeof (answer as { sample?: unknown }).sample === "string"
-          ? ((answer as { sample: string }).sample)
-          : "";
+        // پاسخ نمونه (راهنمای تصحیح) — متن غنی پاک‌سازی‌شده
+        const rawSample = (answer as { sample?: unknown }).sample;
+        const parsedSample = parseRichText(rawSample, {
+          field: `${label}: پاسخ نمونه`,
+          max: 8000,
+        });
+        if (!parsedSample.ok) return parsedSample.error;
+        const sample = parsedSample.value;
         rows.push({
           type, text, image, video, points,
-          options: JSON.stringify({}),
+          options: JSON.stringify({ allowMath: bool(options.allowMath, false) }),
           answer: JSON.stringify({ sample }),
           order: n,
         });

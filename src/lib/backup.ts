@@ -88,6 +88,14 @@ export type BackupTableKey =
   | "examQuestion"
   | "sampleQuestionCategory"
   | "sampleQuestion"
+  | "exerciseCategory"
+  | "exercise"
+  | "exerciseProgress"
+  | "exerciseCategoryCourse"
+  | "sampleCategoryCourse"
+  | "playlistCourse"
+  | "playlistClass"
+  | "promoBanner"
   | "user"
   | "teacherPayout"
   | "classRoom"
@@ -150,17 +158,31 @@ const CREATE_ORDER: TableSpec[] = [
   // کدهای تخفیف — ممکن است دوره‌ی اختصاصی داشته باشند (courseId →
   // Course)؛ پس از دوره‌ها درج می‌شوند تا ارجاع‌ها معتبر باشند.
   { key: "discountCode", label: "کدهای تخفیف" },
+  // بنرهای تخفیف — والد: کد تخفیف (بالاتر)؛ فقط در بکاپ «کل سایت»
+  { key: "promoBanner", label: "بنرهای تخفیف" },
   { key: "courseGroup", label: "گروه‌های دوره" },
   { key: "courseInstallment", label: "قالب اقساط دوره" },
   { key: "playlist", label: "لیست‌های پخش" },
+  // پیوندهای لیست پخش به دوره/کلاس — والد: لیست پخش (اینجا) + دوره/کلاس (بالاتر)
+  { key: "playlistCourse", label: "پیوند لیست پخش به دوره" },
   { key: "video", label: "ویدئوها" },
   { key: "sampleQuestionCategory", label: "دسته‌های نمونه‌سؤال" },
   { key: "sampleQuestion", label: "نمونه‌سؤال‌ها" },
+  // تمرین‌ها — دسته‌ها و تمرین‌های منتسب به دوره‌ها (پنل مدیر)
+  { key: "exerciseCategory", label: "دسته‌های تمرین" },
+  { key: "exercise", label: "تمرین‌ها" },
+  // وضعیت «انجام شد/انجام نشده»ی تمرین‌ها — والد: کاربر و تمرین (هر دو بالاتر)
+  { key: "exerciseProgress", label: "وضعیت انجام تمرین‌ها" },
+  // پیوند دسته‌ها به دوره‌ها — والد: دسته + دوره (بالاتر)
+  { key: "exerciseCategoryCourse", label: "پیوند دسته تمرین به دوره" },
+  { key: "sampleCategoryCourse", label: "پیوند دسته نمونه‌سؤال به دوره" },
   // کلاس حضوری — استادِ کلاس (teacherId) والدش کاربر است؛ آزمون و
   // دعوت استریم والدش همین جدول‌اند → حتماً قبل از آن‌ها.
   { key: "classRoom", label: "کلاس‌های حضوری" },
   // عضویت کلاس — فرزندِ کاربر و کلاس
   { key: "classMembership", label: "اعضای کلاس‌ها" },
+  // پیوند لیست پخش به کلاس — والد: لیست پخش (بالاتر) و کلاس (بالای همین‌جا)
+  { key: "playlistClass", label: "پیوند لیست پخش به کلاس" },
   { key: "assignment", label: "تکالیف کلاس‌ها" },
   { key: "assignmentSubmission", label: "ارسال‌های تکالیف" },
   // آزمون — والد: Course (بالاتر) و ClassRoom (این‌جا بالاتر) → بعد از هر دو
@@ -254,12 +276,12 @@ export const BACKUP_SECTIONS: BackupSectionSpec[] = [
   {
     key: "courses",
     label: "دوره‌ها",
-    tables: ["course", "courseGroup", "courseInstallment", "exam", "examQuestion"],
+    tables: ["course", "courseGroup", "courseInstallment", "exam", "examQuestion", "exerciseCategory", "exercise", "exerciseCategoryCourse", "sampleCategoryCourse"],
   },
   {
     key: "videos",
     label: "ویدئوها",
-    tables: ["playlist", "video"],
+    tables: ["playlist", "video", "playlistCourse", "playlistClass"],
   },
   {
     key: "users",
@@ -342,6 +364,9 @@ const RELATIONS: RelationEdge[] = [
   // بازیابی/جایگزینی دوره‌ها، کدهای اختصاصیِ همان دوره‌ها را آبشاری پاک
   // می‌کند (به‌عنوان «خطر از دست رفتن داده» گزارش و نیازمند force است).
   { parent: "course", child: "discountCode", field: "courseId", action: "cascade", nullable: true },
+  // — کد تخفیف متصل بنر تخفیف — PromoBanner.discountCodeId → DiscountCode
+  // (SetNull): حذف/جایگزینی کدها فقط پیوند بنرها را قطع می‌کند.
+  { parent: "discountCode", child: "promoBanner", field: "discountCodeId", action: "setnull", nullable: true },
   { parent: "course", child: "courseGroup", field: "courseId", action: "cascade", nullable: false },
   { parent: "course", child: "courseInstallment", field: "courseId", action: "cascade", nullable: false },
   { parent: "course", child: "attendanceSession", field: "courseId", action: "cascade", nullable: false },
@@ -365,7 +390,20 @@ const RELATIONS: RelationEdge[] = [
   { parent: "enrollment", child: "installment", field: "enrollmentId", action: "cascade", nullable: false },
   { parent: "enrollment", child: "installmentPayment", field: "enrollmentId", action: "cascade", nullable: false },
   { parent: "sampleQuestionCategory", child: "sampleQuestion", field: "categoryId", action: "setnull", nullable: true },
+  // — تمرین‌ها و پیوندهای دسته‌ها به دوره‌ها —
+  { parent: "exerciseCategory", child: "exercise", field: "categoryId", action: "cascade", nullable: false },
+  { parent: "user", child: "exerciseProgress", field: "userId", action: "cascade", nullable: false },
+  { parent: "exercise", child: "exerciseProgress", field: "exerciseId", action: "cascade", nullable: false },
+  { parent: "exerciseCategory", child: "exerciseCategoryCourse", field: "categoryId", action: "cascade", nullable: false },
+  { parent: "course", child: "exerciseCategoryCourse", field: "courseId", action: "cascade", nullable: false },
+  { parent: "sampleQuestionCategory", child: "sampleCategoryCourse", field: "categoryId", action: "cascade", nullable: false },
+  { parent: "course", child: "sampleCategoryCourse", field: "courseId", action: "cascade", nullable: false },
   { parent: "playlist", child: "video", field: "playlistId", action: "setnull", nullable: true },
+  // — پیوندهای لیست پخش به دوره/کلاس (دسترسی ویدئوها) —
+  { parent: "playlist", child: "playlistCourse", field: "playlistId", action: "cascade", nullable: false },
+  { parent: "course", child: "playlistCourse", field: "courseId", action: "cascade", nullable: false },
+  { parent: "playlist", child: "playlistClass", field: "playlistId", action: "cascade", nullable: false },
+  { parent: "classRoom", child: "playlistClass", field: "classId", action: "cascade", nullable: false },
   { parent: "chatConversation", child: "chatMessage", field: "conversationId", action: "cascade", nullable: false },
   // — واریزی‌های درآمد استاد — حذف کاربرِ استاد، واریزی‌هایش را آبشاری
   // پاک می‌کند؛ این یال همان چیزی است که «خطر حذف آبشاری واریزی‌های
@@ -668,6 +706,7 @@ export interface BackupForeignKeyIssue {
 /** عبارت‌های فارسی جدول‌های فرزند برای پیام خطای کلید خارجی */
 const FK_CHILD_SHORT: Record<string, string> = {
   discountCode: "کد تخفیف",
+  promoBanner: "بنر تخفیف",
   courseGroup: "گروه دوره",
   courseInstallment: "قالب اقساط",
   attendanceSession: "جلسه حضور و غیاب",
@@ -680,7 +719,13 @@ const FK_CHILD_SHORT: Record<string, string> = {
   installment: "قسط",
   installmentPayment: "تلاش پرداخت",
   sampleQuestion: "نمونه‌سؤال",
+  exercise: "تمرین",
+  exerciseProgress: "وضعیت انجام تمرین",
+  exerciseCategoryCourse: "پیوند دسته تمرین به دوره",
+  sampleCategoryCourse: "پیوند دسته نمونه‌سؤال به دوره",
   video: "ویدئو",
+  playlistCourse: "پیوند لیست پخش به دوره",
+  playlistClass: "پیوند لیست پخش به کلاس",
   chatMessage: "پیام چت",
   classRoom: "کلاس حضوری",
   classMembership: "عضویت کلاس",
@@ -698,11 +743,14 @@ const FK_REFERENCED_PHRASES: Record<
   user: { thing: "کاربران", backupOf: "کاربران" },
   course: { thing: "دوره‌ها", backupOf: "دوره‌ها" },
   courseGroup: { thing: "گروه‌های دوره", backupOf: "دوره‌ها" },
+  discountCode: { thing: "کدهای تخفیف", backupOf: "دوره‌ها" },
   exam: { thing: "آزمون‌ها", backupOf: "دوره‌ها" },
   attendanceSession: { thing: "جلسات حضور و غیاب", backupOf: "کل سایت" },
   enrollment: { thing: "ثبت‌نام‌ها", backupOf: "کل سایت" },
   playlist: { thing: "لیست‌های پخش", backupOf: "ویدئوها" },
   sampleQuestionCategory: { thing: "دسته‌های نمونه‌سؤال", backupOf: "نمونه‌سؤال‌ها" },
+  exerciseCategory: { thing: "دسته‌های تمرین", backupOf: "دوره‌ها" },
+  exercise: { thing: "تمرین‌ها", backupOf: "دوره‌ها" },
   chatConversation: { thing: "گفتگوهای چت", backupOf: "کل سایت" },
   classRoom: { thing: "کلاس‌های حضوری", backupOf: "کل سایت" },
   liveStream: { thing: "کلاس‌های آنلاین", backupOf: "کل سایت" },

@@ -15,6 +15,15 @@ import {
   saveStreamedFile,
 } from "@/lib/media";
 import { SAMPLE_QUESTIONS_DIR_NAME } from "@/lib/sample-questions";
+import {
+  EXERCISES_DIR_NAME,
+  EXERCISE_AUDIO_EXTS,
+  EXERCISE_EXCEL_EXTS,
+  EXERCISE_IMAGE_EXTS,
+  EXERCISE_POWERPOINT_EXTS,
+  EXERCISE_WORD_EXTS,
+  EXERCISE_ZIP_EXTS,
+} from "@/lib/exercises";
 
 /**
  * آپلود مستقیم فایل از پنل مدیریت — POST /api/admin/upload
@@ -34,6 +43,9 @@ import { SAMPLE_QUESTIONS_DIR_NAME } from "@/lib/sample-questions";
  *      → public/uploads/certificates — فایل گواهینامه‌ها
  *  • kind=sample-question: تصویر ≤۱۰MB / PDF ≤۳۲MB / ویدئو ≤۲۵۶MB
  *      → public/uploads/sample-questions — نمونه سوالات
+ *  • kind=exercise: تصویر ≤۱۰MB / ویدئو ≤۲۵۶MB / صدا ≤۳۲MB / PDF ≤۳۲MB /
+ *      ZIP ≤۶۴MB / ورد و پاورپوینت و اکسل ≤۳۲MB
+ *      → public/uploads/exercises — پیوست‌های تمرین‌ها
  *
  * فایل با استریم (بدون بافر کامل در حافظه) روی دیسک نوشته می‌شود؛
  * پس از نوشتن، متادیتای آن در جدول گالری (UploadedFile) ثبت می‌شود و
@@ -52,6 +64,9 @@ const VIDEO_MAX_BYTES = 256 * MB;
 const CERT_MAX_BYTES = 10 * MB;
 const SQ_IMAGE_MAX_BYTES = 10 * MB;
 const SQ_PDF_MAX_BYTES = 32 * MB;
+const EXERCISE_AUDIO_MAX_BYTES = 32 * MB;
+const EXERCISE_DOC_MAX_BYTES = 32 * MB;
+const EXERCISE_ZIP_MAX_BYTES = 64 * MB;
 
 /** تصویر عمومی */
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"]);
@@ -85,9 +100,25 @@ const MIME_EXT: Record<string, string> = {
   "video/quicktime": "mov",
   "video/x-matroska": "mkv",
   "application/pdf": "pdf",
+  "audio/mpeg": "mp3",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/ogg": "ogg",
+  "audio/mp4": "m4a",
+  "audio/x-m4a": "m4a",
+  "application/zip": "zip",
+  "application/x-zip-compressed": "zip",
+  "application/msword": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+    "docx",
+  "application/vnd.ms-powerpoint": "ppt",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+    "pptx",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
 };
 
-const KINDS = new Set(["image", "video", "certificate", "sample-question"]);
+const KINDS = new Set(["image", "video", "certificate", "sample-question", "exercise"]);
 
 /** بخش پیش‌فرض گالری برای هر kind (وقتی فرم section نفرستاده باشد) */
 function defaultSectionForKind(kind: string): string {
@@ -96,6 +127,8 @@ function defaultSectionForKind(kind: string): string {
       return "certificates";
     case "sample-question":
       return "sampleQuestions";
+    case "exercise":
+      return "exercises";
     case "video":
       return "videos";
     default:
@@ -154,6 +187,30 @@ export async function POST(req: NextRequest) {
       maxBytes = CERT_MAX_BYTES;
       if (!CERT_EXTS.has(ext)) {
         return bad("فرمت فایل گواهینامه باید PDF، PNG، JPG، WebP یا GIF باشد.");
+      }
+    } else if (kind === "exercise") {
+      // پیوست تمرین — سقف حجم متناسب با نوع فایل
+      folder = EXERCISES_DIR_NAME;
+      if (EXERCISE_IMAGE_EXTS.has(ext)) {
+        maxBytes = SQ_IMAGE_MAX_BYTES;
+      } else if (ext === "pdf") {
+        maxBytes = SQ_PDF_MAX_BYTES;
+      } else if (VIDEO_EXTS.has(ext)) {
+        maxBytes = VIDEO_MAX_BYTES;
+      } else if (EXERCISE_AUDIO_EXTS.has(ext)) {
+        maxBytes = EXERCISE_AUDIO_MAX_BYTES;
+      } else if (EXERCISE_ZIP_EXTS.has(ext)) {
+        maxBytes = EXERCISE_ZIP_MAX_BYTES;
+      } else if (
+        EXERCISE_WORD_EXTS.has(ext) ||
+        EXERCISE_POWERPOINT_EXTS.has(ext) ||
+        EXERCISE_EXCEL_EXTS.has(ext)
+      ) {
+        maxBytes = EXERCISE_DOC_MAX_BYTES;
+      } else {
+        return bad(
+          "فرمت پیوست تمرین باید تصویر، ویدئو، صدا، PDF، ZIP، ورد، پاورپوینت یا اکسل باشد."
+        );
       }
     } else {
       // sample-question — سقف حجم متناسب با نوع فایل

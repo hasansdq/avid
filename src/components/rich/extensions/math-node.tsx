@@ -1,0 +1,218 @@
+"use client";
+
+/**
+ * نود فرمول ریاضی برای ویرایشگر غنی — یکپارچه با سیستم فرمول‌نویسی پروژه.
+ *
+ *  • ذخیره‌سازی: <span data-math="1" data-display="0|1">LaTeX</span>
+ *    (همان ساختاری که در دیتابیس و نمایش RichContent استفاده می‌شود)
+ *  • نمایش زنده با KaTeX (ارقام فارسی، رندر محلی)
+ *  • کلیک روی فرمول → ویرایش با ویرایشگر MathLive (دیالوگ مشترک پروژه)
+ *  • تایپ $…$ یا $$…$$ در انتهای عبارت → تبدیل خودکار به فرمول
+ *  • Paste از Word (OMML) و متن $…$ در لایه‌ی word-paste مدیریت می‌شود
+ */
+
+import { Node, InputRule, mergeAttributes } from "@tiptap/core";
+import {
+  NodeViewWrapper,
+  ReactNodeViewRenderer,
+  type NodeViewProps,
+} from "@tiptap/react";
+import { latexToHtml } from "@/lib/math/render";
+import { cn } from "@/lib/utils";
+import * as React from "react";
+
+export interface MathFormulaOptions {
+  /** باز کردن ویرایشگر فرمول هنگام کلیک روی نود */
+  onEdit: (latex: string, display: boolean, pos: number) => void;
+}
+
+/** ریجکس امن تایپ $…$ (lookbehind در مرورگرهای قدیمی در دسترس نیست) */
+const inlineMathInputRe = (() => {
+  try {
+    return new RegExp("(?<!\\$)\\$([^$\\n]+)\\$(?!\\$)$");
+  } catch {
+    return null;
+  }
+})();
+
+const displayMathInputRe = /\$\$([^$\n]+)\$\$$/;
+
+/** نکته‌های تبدیل در تایپ — همان معیارهای پارسر متن پروژه (بدون فاصله در لبه‌ها) */
+function validInlineLatex(latex: string): boolean {
+  return latex.length > 0 && !/^\s|\s$/.test(latex) && !latex.includes("$");
+}
+
+/* ————————————————————————— نمایش نود ————————————————————————— */
+
+function MathNodeView({ node, selected, extension, getPos }: NodeViewProps) {
+  const latex = String(node.attrs.latex ?? "");
+  const display = Boolean(node.attrs.display);
+  const options = extension.options as MathFormulaOptions;
+  return (
+    <NodeViewWrapper
+      as="span"
+      dir="ltr"
+      title="فرمول ریاضی — برای ویرایش کلیک کنید"
+      className={cn(
+        "rt-math",
+        display && "rt-math--display",
+        selected && "rt-math--selected",
+      )}
+      onClick={(e) => {
+        e.preventDefault();
+        const pos = typeof getPos === "function" ? getPos() : undefined;
+        if (typeof pos === "number") options.onEdit(latex, display, pos);
+      }}
+      dangerouslySetInnerHTML={{ __html: latexToHtml(latex, display) }}
+    />
+  );
+}
+
+/* ————————————————————————— تعریف نود ————————————————————————— */
+
+export const MathFormula = Node.create<MathFormulaOptions>({
+  name: "mathFormula",
+  group: "inline",
+  inline: true,
+  atom: true,
+  draggable: true,
+
+  addOptions() {
+    return {
+      onEdit: () => {},
+    };
+  },
+
+  addAttributes() {
+    return {
+      latex: {
+        default: "",
+        parseHTML: (el) => el.textContent ?? "",
+      },
+      display: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-display") === "1",
+        renderHTML: () => ({}), // در تگِ بیرونی ساخته می‌شود
+      },
+    };
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: "span[data-math]",
+        getAttrs: (el) => {
+          const node = el as HTMLElement;
+          return {
+            latex: node.textContent ?? "",
+            display: node.getAttribute("data-display") === "1",
+          };
+        },
+      },
+    ];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return [
+      "span",
+      mergeAttributes(HTMLAttributes, {
+        "data-math": "1",
+        "data-display": node.attrs.display ? "1" : "0",
+      }),
+      node.attrs.latex,
+    ];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(MathNodeView);
+  },
+
+  addInputRules() {
+    const rules: InputRule[] = [
+      new InputRule({
+        find: displayMathInputRe,
+        handler: ({ state, range, match, chain }) => {
+          void state;
+          const latex = (match[1] ?? "").trim();
+          if (!latex || latex.includes("$")) return;
+          chain()
+            .deleteRange(range)
+            .insertContent({
+              type: this.name,
+              attrs: { latex, display: true },
+            })
+            .run();
+        },
+      }),
+    ];
+    if (inlineMathInputRe) {
+      rules.push(
+        new InputRule({
+          find: inlineMathInputRe,
+          handler: ({ state, range, match, chain }) => {
+            void state;
+            const latex = (match[1] ?? "");
+            if (!validInlineLatex(latex)) return;
+            chain()
+              .deleteRange(range)
+              .insertContent({
+                type: this.name,
+                attrs: { latex: latex.trim(), display: false },
+              })
+              .run();
+          },
+        }),
+      );
+    }
+    return rules;
+  },
+
+  addCommands() {
+    return {
+      insertMathFormula:
+        (latex: string, display: boolean) =>
+        ({ commands }) =>
+          commands.insertContent({
+            type: this.name,
+            attrs: { latex, display },
+          }),
+      updateMathFormula:
+        (pos: number, latex: string, display: boolean) =>
+        ({ tr, dispatch }) => {
+          const node = tr.doc.nodeAt(pos);
+          if (!node || node.type.name !== this.name) return false;
+          if (dispatch) {
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, latex, display });
+          }
+          return true;
+        },
+      deleteMathFormula:
+        (pos: number) =>
+        ({ tr, dispatch }) => {
+          const node = tr.doc.nodeAt(pos);
+          if (!node || node.type.name !== this.name) return false;
+          if (dispatch) tr.delete(pos, pos + node.nodeSize);
+          return true;
+        },
+    };
+  },
+});
+
+/* ————————————————————————— تعریف تایپ دستورها ————————————————————————— */
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    mathFormula: {
+      /** درج فرمول ریاضی در محل مکان‌نما */
+      insertMathFormula: (latex: string, display: boolean) => ReturnType;
+      /** به‌روزرسانی فرمول موجود در جایگاه pos */
+      updateMathFormula: (
+        pos: number,
+        latex: string,
+        display: boolean,
+      ) => ReturnType;
+      /** حذف فرمول موجود در جایگاه pos */
+      deleteMathFormula: (pos: number) => ReturnType;
+    };
+  }
+}

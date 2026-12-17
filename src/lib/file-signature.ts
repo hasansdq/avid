@@ -20,6 +20,11 @@ export type SniffedKind =
   | "quicktime"
   | "matroska"
   | "ogg"
+  | "zip"
+  | "ole2"
+  | "mp3"
+  | "wav"
+  | "m4a"
   | "woff"
   | "woff2"
   | "ttf"
@@ -59,10 +64,34 @@ function sniffBinary(bytes: Uint8Array): SniffedKind {
   )
     return "matroska";
   if (asciiAt(bytes, 0, 4) === "OggS") return "ogg";
+  // ZIP — فایل فشرده و قالب‌های OpenOffice/XML (docx/pptx/xlsx) همه با PK شروع می‌شوند
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[3] === 0x04) return "zip";
+  // آرشیو خالی / تقسیم‌شده (PK\x05\x6 / PK\x07\x8)
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x05 || bytes[2] === 0x07))
+    return "zip";
+  // OLE2 — قالب‌های قدیمی آفیس (doc/xls/ppt)
+  if (
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  )
+    return "ole2";
+  // MP3 — ID3 یا نقطه‌ی همگام فریم MPEG (0xFF + 3 بیت بالای بایت بعد)
+  if (asciiAt(bytes, 0, 3) === "ID3") return "mp3";
+  if (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) return "mp3";
+  // WAV — RIFF....WAVE
+  if (asciiAt(bytes, 0, 4) === "RIFF" && asciiAt(bytes, 8, 4) === "WAVE")
+    return "wav";
   // ISO BMFF — برند مشخص‌گر قالب
   if (asciiAt(bytes, 4, 4) === "ftyp") {
     const brand = asciiAt(bytes, 8, 4).toLowerCase();
     if (brand === "avif" || brand === "avis") return "avif";
+    if (brand === "m4a " || brand === "m4b ") return "m4a";
     if (brand.startsWith("qt")) return "quicktime";
     return "mp4"; // isom/mp41/mp42/avc1/M4V و …
   }
@@ -122,6 +151,17 @@ const EXT_ACCEPTS: Record<string, readonly SniffedKind[]> = {
   mkv: ["matroska"],
   ogv: ["ogg"],
   ogg: ["ogg"],
+  // فایل‌های تمرین‌ها
+  zip: ["zip"],
+  docx: ["zip"],
+  pptx: ["zip"],
+  xlsx: ["zip"],
+  doc: ["ole2"],
+  ppt: ["ole2"],
+  xls: ["ole2"],
+  mp3: ["mp3"],
+  wav: ["wav"],
+  m4a: ["m4a"],
   woff: ["woff"],
   woff2: ["woff2"],
   ttf: ["ttf"],

@@ -30,6 +30,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { btnGradient, tileGradient } from "@/components/admin/shared/styles";
@@ -329,7 +330,17 @@ export function RegisterPageModule() {
             پیش‌فرض
           </button>
         </div>
-        {t.longText || t.key.endsWith("description") ? (
+        {t.key === "enrollTerms.body" ? (
+          /* متن قوانین — ویرایشگر کلاسیک (هر ماده یک پاراگراف/خط) */
+          <RichTextField
+            id={`rp-${t.key}`}
+            value={value}
+            onChange={(v) => setDrafts((d) => ({ ...d, [t.key]: v }))}
+            placeholder={t.default}
+            minHeight={240}
+            maxChars={maxLen}
+          />
+        ) : t.longText || t.key.endsWith("description") ? (
           <Textarea
             id={`rp-${t.key}`}
             dir="rtl"

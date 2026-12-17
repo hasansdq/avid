@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requireTeacher, ownsStream } from "@/lib/teacher";
 import { bad, str } from "@/lib/api-helpers";
 import { validateInviteSlugInput } from "@/lib/classes";
+import { parseRichText } from "@/lib/rich/rich-html";
 import {
   invitationViews,
   isStreamStatus,
@@ -118,7 +119,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       data.title = title;
     }
     if (typeof body?.description === "string") {
-      data.description = str(body.description).slice(0, 600);
+      const parsedDescription = parseRichText(body.description, {
+        field: "توضیحات استریم",
+        max: 600,
+      });
+      if (!parsedDescription.ok) return bad(parsedDescription.error);
+      data.description = parsedDescription.value;
     }
     if (body?.status !== undefined) {
       if (!isStreamStatus(body.status)) return bad("وضعیت کلاس معتبر نیست.");

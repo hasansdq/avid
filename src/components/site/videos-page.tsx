@@ -31,6 +31,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { MathText } from "@/components/math/math-text";
+import { RichContent } from "@/components/rich/rich-content";
+import { richTextPreview } from "@/lib/rich/rich-html";
 import { VideoSourcePlayer } from "@/components/site/video-source-player";
 import { useVideoViews } from "@/components/site/use-video-views";
 import { LogoMark } from "@/components/admin/shared/logo-mark";
@@ -475,7 +478,10 @@ export function VideosPage() {
                       </h2>
                       {playlist.description ? (
                         <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-muted-foreground">
-                          {playlist.description}
+                          <MathText
+                            as="span"
+                            value={richTextPreview(playlist.description)}
+                          />
                         </p>
                       ) : null}
                     </div>
@@ -556,7 +562,7 @@ export function VideosPage() {
                   </div>
                   {activeItem.description ? (
                     <DialogDescription className="mt-3 text-right text-xs leading-6 text-muted-foreground">
-                      {activeItem.description}
+                      <RichContent value={activeItem.description} />
                     </DialogDescription>
                   ) : (
                     <DialogDescription className="sr-only">
@@ -757,7 +763,7 @@ function StandaloneVideoCard({
                 </DialogTitle>
                 {video.description ? (
                   <DialogDescription className="mt-2 text-right text-sm leading-7 text-muted-foreground">
-                    {video.description}
+                    <RichContent value={video.description} />
                   </DialogDescription>
                 ) : null}
               </div>

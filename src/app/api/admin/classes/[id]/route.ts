@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { bad, str } from "@/lib/api-helpers";
 import { validateInviteSlugInput } from "@/lib/classes";
+import { parseRichText } from "@/lib/rich/rich-html";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -40,7 +41,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
     // — توضیحات (اختیاری) —
     if ("description" in body) {
-      data.description = str(body.description).slice(0, 400);
+      const parsedDescription = parseRichText(body.description, {
+        field: "توضیحات کلاس",
+        max: 400,
+      });
+      if (!parsedDescription.ok) return bad(parsedDescription.error);
+      data.description = parsedDescription.value;
     }
 
     // — شناسه‌ی لینک دعوت (اختیاری؛ فقط اگر متفاوت با کنونی باشد) —

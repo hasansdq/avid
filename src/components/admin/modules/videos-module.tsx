@@ -1,7 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  useMemo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Lock,
+  School,
+  GraduationCap,
+  Search,
   Eye,
   Film,
   FileVideo,
@@ -44,7 +49,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
+import { richTextPreview } from "@/lib/rich/rich-html";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
@@ -58,7 +64,7 @@ import {
 } from "@/components/admin/shared/sortable-rows";
 import { btnGradient } from "@/components/admin/shared/styles";
 import { TableSkeleton } from "@/components/admin/shared/table-skeleton";
-import type { Playlist, Video } from "@/components/admin/types";
+import type { PlaylistWithMeta, Video } from "@/components/admin/types";
 import { COURSE_LEVELS } from "@/lib/course-theme";
 import {
   PLAYLIST_VISIBILITIES,
@@ -98,6 +104,9 @@ interface PlaylistForm {
   published: boolean;
   /** مخاطب نمایش: مهمان / کاربر / هر دو */
   visibility: "guest" | "user" | "both";
+  /** دوره‌ها/کلاس‌های اختصاص‌یافته — خالی یعنی فقط تابعِ visibility */
+  courseIds: string[];
+  classIds: string[];
 }
 
 function toInt(v: string): number {
@@ -108,8 +117,16 @@ function toInt(v: string): number {
 /** ماژول ویدئوها — مدیریت ویدئوها و لیست‌های پخش سایت */
 export function VideosModule() {
   const [videos, setVideos] = useState<Video[] | null>(null);
-  const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
+  const [playlists, setPlaylists] = useState<PlaylistWithMeta[] | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // — جستجو در لیست‌های پخش و ویدئوها —
+  const [playlistQuery, setPlaylistQuery] = useState("");
+  const [videoQuery, setVideoQuery] = useState("");
+
+  // — دوره‌ها و کلاس‌ها برای اختصاص لیست پخش —
+  const [courses, setCourses] = useState<{ id: string; title: string; published: boolean }[] | null>(null);
+  const [classLists, setClassLists] = useState<{ id: string; title: string }[] | null>(null);
 
   // دیالوگ ویدئو
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -123,19 +140,23 @@ export function VideosModule() {
 
   // دیالوگ لیست پخش
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false);
-  const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
+  const [editingPlaylist, setEditingPlaylist] = useState<PlaylistWithMeta | null>(null);
   const [playlistForm, setPlaylistForm] = useState<PlaylistForm | null>(null);
   const [savingPlaylist, setSavingPlaylist] = useState(false);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      const [videoList, playlistList] = await Promise.all([
+      const [videoList, playlistList, courseList, classList] = await Promise.all([
         apiFetch<Video[]>("/api/admin/videos"),
-        apiFetch<Playlist[]>("/api/admin/playlists"),
+        apiFetch<PlaylistWithMeta[]>("/api/admin/playlists"),
+        apiFetch<{ id: string; title: string; published: boolean }[]>("/api/admin/courses"),
+        apiFetch<{ id: string; title: string }[]>("/api/admin/classes"),
       ]);
       setVideos(videoList);
       setPlaylists(playlistList);
+      setCourses(courseList.map((c) => ({ id: c.id, title: c.title, published: c.published })));
+      setClassLists(classList.map((c) => ({ id: c.id, title: c.title })));
     } catch (error) {
       toastApiError(error);
     } finally {
@@ -148,9 +169,35 @@ export function VideosModule() {
   }, [load]);
 
   /** عنوان لیست پخشِ ویدئو (برای ستون جدول) */
-  const playlistById = new Map<string, Playlist>(
+  const playlistById = new Map<string, PlaylistWithMeta>(
     (playlists ?? []).map((p) => [p.id, p])
   );
+
+  /* ————— جستجو — فیلتر سمت کلاینت بر عنوان/توضیحات ————— */
+  const normalize = (v: string) => v.trim().toLowerCase();
+
+  const playlistSearching = normalize(playlistQuery).length > 0;
+  const visiblePlaylists = useMemo(() => {
+    const q = normalize(playlistQuery);
+    if (!q || !playlists) return playlists ?? [];
+    return playlists.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+    );
+  }, [playlistQuery, playlists]);
+
+  const videoSearching = normalize(videoQuery).length > 0;
+  const visibleVideos = useMemo(() => {
+    const q = normalize(videoQuery);
+    if (!q || !videos) return videos ?? [];
+    return videos.filter(
+      (v) =>
+        v.title.toLowerCase().includes(q) ||
+        v.description.toLowerCase().includes(q) ||
+        v.level.toLowerCase().includes(q)
+    );
+  }, [videoQuery, videos]);
 
   /** تعداد ویدئوهای یک لیست پخش */
   function countVideos(playlistId: string): number {
@@ -371,11 +418,13 @@ export function VideosModule() {
       sortOrder: String(nextOrder),
       published: true,
       visibility: "both",
+      courseIds: [],
+      classIds: [],
     });
     setPlaylistDialogOpen(true);
   }
 
-  function openPlaylistEdit(playlist: Playlist) {
+  function openPlaylistEdit(playlist: PlaylistWithMeta) {
     setEditingPlaylist(playlist);
     setPlaylistForm({
       title: playlist.title,
@@ -386,18 +435,20 @@ export function VideosModule() {
       visibility: isPlaylistVisibility(playlist.visibility)
         ? playlist.visibility
         : "both",
+      courseIds: (playlist.courses ?? []).map((c) => c.id),
+      classIds: (playlist.classes ?? []).map((c) => c.id),
     });
     setPlaylistDialogOpen(true);
   }
 
-  async function togglePlaylistPublish(playlist: Playlist, next: boolean) {
+  async function togglePlaylistPublish(playlist: PlaylistWithMeta, next: boolean) {
     setPlaylists(
       (prev) =>
         prev?.map((p) => (p.id === playlist.id ? { ...p, published: next } : p)) ??
         prev
     );
     try {
-      await apiFetch<Playlist>(`/api/admin/playlists/${playlist.id}`, {
+      await apiFetch<PlaylistWithMeta>(`/api/admin/playlists/${playlist.id}`, {
         method: "PUT",
         body: JSON.stringify({ ...playlist, published: next }),
       });
@@ -414,7 +465,7 @@ export function VideosModule() {
     }
   }
 
-  async function handleDeletePlaylist(playlist: Playlist) {
+  async function handleDeletePlaylist(playlist: PlaylistWithMeta) {
     try {
       await apiFetch(`/api/admin/playlists/${playlist.id}`, {
         method: "DELETE",
@@ -443,18 +494,20 @@ export function VideosModule() {
       sortOrder: toInt(playlistForm.sortOrder),
       published: playlistForm.published,
       visibility: playlistForm.visibility,
+      courseIds: playlistForm.courseIds,
+      classIds: playlistForm.classIds,
     };
 
     setSavingPlaylist(true);
     try {
       if (editingPlaylist) {
-        await apiFetch<Playlist>(`/api/admin/playlists/${editingPlaylist.id}`, {
+        await apiFetch<PlaylistWithMeta>(`/api/admin/playlists/${editingPlaylist.id}`, {
           method: "PUT",
           body: JSON.stringify(payload),
         });
         toast.success("لیست پخش با موفقیت ویرایش شد");
       } else {
-        await apiFetch<Playlist>("/api/admin/playlists", {
+        await apiFetch<PlaylistWithMeta>("/api/admin/playlists", {
           method: "POST",
           body: JSON.stringify(payload),
         });
@@ -499,14 +552,26 @@ export function VideosModule() {
               </p>
             </div>
           </div>
-          <Button
-            onClick={openPlaylistCreate}
-            size="sm"
-            className={`rounded-xl ${btnGradient}`}
-          >
-            <Plus className="size-4" />
-            افزودن لیست پخش
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={playlistQuery}
+                onChange={(e) => setPlaylistQuery(e.target.value)}
+                placeholder="جستجوی لیست پخش…"
+                aria-label="جستجوی لیست‌های پخش"
+                className="w-56 rounded-xl pr-9 text-xs"
+              />
+            </div>
+            <Button
+              onClick={openPlaylistCreate}
+              size="sm"
+              className={`rounded-xl ${btnGradient}`}
+            >
+              <Plus className="size-4" />
+              افزودن لیست پخش
+            </Button>
+          </div>
         </div>
 
         {loading && !playlists ? (
@@ -550,7 +615,18 @@ export function VideosModule() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {playlists.map((playlist) => (
+            {visiblePlaylists.length === 0 ? (
+              <div className="glass col-span-full flex flex-col items-center gap-2 rounded-2xl px-6 py-8 text-center">
+                <Search className="size-6 text-muted-foreground" />
+                <p className="text-sm font-black text-foreground">
+                  لیست پخشی مطابق جستجو پیدا نشد
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  عبارت دیگری امتحان کنید.
+                </p>
+              </div>
+            ) : null}
+            {visiblePlaylists.map((playlist) => (
               <div
                 key={playlist.id}
                 className="glass flex items-center gap-3 rounded-2xl p-3 transition-colors hover:border-foreground/20"
@@ -579,10 +655,30 @@ export function VideosModule() {
                       <Users className="size-2.5" />
                       {playlistVisibilityLabel(playlist.visibility)}
                     </Badge>
+                    {(playlist.courses?.length ?? 0) +
+                      (playlist.classes?.length ?? 0) >
+                    0 ? (
+                      <Badge
+                        className="rounded-full border-0 bg-amber-500/15 px-2 py-0.5 text-[0.6rem] font-black text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"
+                        title="دسترسی محدود — فقط فراگیران دوره‌ها/اعضای کلاس‌های اختصاص‌یافته"
+                      >
+                        <Lock className="size-2.5" />
+                        {(playlist.courses?.length ?? 0) > 0
+                          ? `${faDigits(playlist.courses.length)} دوره`
+                          : null}
+                        {(playlist.courses?.length ?? 0) > 0 &&
+                        (playlist.classes?.length ?? 0) > 0
+                          ? " + "
+                          : null}
+                        {(playlist.classes?.length ?? 0) > 0
+                          ? `${faDigits(playlist.classes.length)} کلاس`
+                          : null}
+                      </Badge>
+                    ) : null}
                   </div>
                   {playlist.description ? (
                     <p className="mt-0.5 truncate text-[0.65rem] text-muted-foreground/80">
-                      {playlist.description}
+                      {richTextPreview(playlist.description)}
                     </p>
                   ) : null}
                 </div>
@@ -626,6 +722,30 @@ export function VideosModule() {
       </section>
 
       {/* ————— جدول ویدئوها ————— */}
+      <section className="space-y-3" aria-label="مدیریت ویدئوها">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/10">
+              <MonitorPlay className="size-5 text-teal-700 dark:text-teal-300" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-black text-foreground">ویدئوها</h2>
+              <p className="text-xs leading-5 text-muted-foreground">
+                شمار بازدید هر ویدئو در ستون «بازدید» نمایش داده می‌شود.
+              </p>
+            </div>
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={videoQuery}
+              onChange={(e) => setVideoQuery(e.target.value)}
+              placeholder="جستجوی ویدئو…"
+              aria-label="جستجوی ویدئوها"
+              className="w-56 rounded-xl pr-9 text-xs"
+            />
+          </div>
+        </div>
       {loading && !videos ? (
         <TableSkeleton rows={5} cols={7} />
       ) : !videos || videos.length === 0 ? (
@@ -641,8 +761,9 @@ export function VideosModule() {
         </EmptyState>
       ) : (
         <SortableRows
-          ids={videos.map((v) => v.id)}
+          ids={visibleVideos.map((v) => v.id)}
           onReorder={(ids) => void handleReorder(ids)}
+          disabled={videoSearching}
         >
         <div className="glass overflow-hidden rounded-2xl">
           <div className="max-h-[70vh] overflow-y-auto">
@@ -662,8 +783,20 @@ export function VideosModule() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {videos.map((video) => (
-                  <SortableTableRow key={video.id} id={video.id}>
+                {visibleVideos.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-10 text-center">
+                      <span className="mx-auto flex size-10 items-center justify-center rounded-xl bg-foreground/[0.04]">
+                        <Search className="size-5 text-muted-foreground" />
+                      </span>
+                      <p className="mt-3 text-sm font-black text-foreground">
+                        ویدئویی مطابق جستجو پیدا نشد
+                      </p>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+                {visibleVideos.map((video) => (
+                  <SortableTableRow key={video.id} id={video.id} enabled={!videoSearching}>
                     <TableCell className="max-w-72">
                       <div className="flex items-center gap-3">
                         {video.thumbnail.trim() ? (
@@ -764,6 +897,7 @@ export function VideosModule() {
         </div>
         </SortableRows>
       )}
+      </section>
 
       {/* دیالوگ ایجاد/ویرایش ویدئو */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -792,13 +926,14 @@ export function VideosModule() {
               </div>
               <div className="sm:col-span-2">
                 <Field label="توضیحات" htmlFor="video-description">
-                  <Textarea
+                  {/* توضیحات ویدئو — ویرایشگر متن کلاسیک */}
+                  <RichTextField
                     id="video-description"
                     value={form.description}
-                    onChange={(e) => set("description", e.target.value)}
+                    onChange={(v) => set("description", v)}
                     placeholder="توضیح کوتاه درباره محتوای ویدئو..."
-                    className="min-h-20"
-                    maxLength={600}
+                    minHeight={140}
+                    maxChars={600}
                   />
                 </Field>
               </div>
@@ -1018,17 +1153,18 @@ export function VideosModule() {
               </div>
               <div className="sm:col-span-2">
                 <Field label="توضیحات" htmlFor="playlist-description">
-                  <Textarea
+                  {/* توضیحات لیست پخش — ویرایشگر متن کلاسیک */}
+                  <RichTextField
                     id="playlist-description"
                     value={playlistForm.description}
-                    onChange={(e) =>
+                    onChange={(v) =>
                       setPlaylistForm((prev) =>
-                        prev ? { ...prev, description: e.target.value } : prev
+                        prev ? { ...prev, description: v } : prev
                       )
                     }
                     placeholder="توضیح کوتاه درباره مجموعه ویدئوها..."
-                    className="min-h-20"
-                    maxLength={600}
+                    minHeight={140}
+                    maxChars={600}
                   />
                 </Field>
               </div>
@@ -1095,6 +1231,116 @@ export function VideosModule() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+
+              {/* — اختصاص لیست پخش به دوره‌ها/کلاس‌ها — وقتی حداقل یکی
+                  انتخاب شود، فقط فراگیران همان دوره‌ها/کلاس‌ها به
+                  ویدئوهای این لیست دسترسی دارند — */}
+              <div className="mt-3 space-y-3 border-t border-border/60 pt-3">
+                <div>
+                  <p className="mb-1.5 text-xs font-black text-foreground">
+                    <GraduationCap className="me-1 inline size-3.5 text-teal-600 dark:text-teal-300" />
+                    اختصاص به دوره‌ها
+                  </p>
+                  <p className="mb-2 text-[0.65rem] leading-5 text-muted-foreground">
+                    فقط فراگیران دوره‌های انتخاب‌شده این لیست پخش را می‌بینند.
+                  </p>
+                  <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-border bg-foreground/[0.02] p-2 dark:bg-white/[0.03]">
+                    {courses === null ? (
+                      <p className="text-xs text-muted-foreground">در حال بارگذاری…</p>
+                    ) : courses.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">دوره‌ای ثبت نشده است.</p>
+                    ) : (
+                      courses.map((c) => {
+                        const checked = playlistForm.courseIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={cn(
+                              "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors",
+                              checked
+                                ? "bg-teal-500/10 text-foreground dark:bg-teal-400/10"
+                                : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPlaylistForm((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        courseIds: checked
+                                          ? prev.courseIds.filter((x) => x !== c.id)
+                                          : [...prev.courseIds, c.id],
+                                      }
+                                    : prev
+                                )
+                              }
+                              className="size-3.5 accent-teal-600"
+                            />
+                            <span className="min-w-0 flex-1 truncate font-bold">
+                              {c.title}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-1.5 text-xs font-black text-foreground">
+                    <School className="me-1 inline size-3.5 text-violet-600 dark:text-violet-300" />
+                    اختصاص به کلاس‌ها
+                  </p>
+                  <p className="mb-2 text-[0.65rem] leading-5 text-muted-foreground">
+                    فقط اعضای کلاس‌های انتخاب‌شده این لیست پخش را می‌بینند.
+                  </p>
+                  <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-border bg-foreground/[0.02] p-2 dark:bg-white/[0.03]">
+                    {classLists === null ? (
+                      <p className="text-xs text-muted-foreground">در حال بارگذاری…</p>
+                    ) : classLists.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">کلاسی ثبت نشده است.</p>
+                    ) : (
+                      classLists.map((c) => {
+                        const checked = playlistForm.classIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={cn(
+                              "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors",
+                              checked
+                                ? "bg-violet-500/10 text-foreground dark:bg-violet-400/10"
+                                : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPlaylistForm((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        classIds: checked
+                                          ? prev.classIds.filter((x) => x !== c.id)
+                                          : [...prev.classIds, c.id],
+                                      }
+                                    : prev
+                                )
+                              }
+                              className="size-3.5 accent-violet-600"
+                            />
+                            <span className="min-w-0 flex-1 truncate font-bold">
+                              {c.title}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               </div>
 
               {/* وضعیت انتشار لیست پخش: منتشر شده (در سایت) یا پیش‌نویس (فقط پنل مدیر) */}

@@ -54,6 +54,10 @@ import {
   type TableFillOptions,
 } from "@/lib/exam";
 import { Button } from "@/components/ui/button";
+import { MathText } from "@/components/math/math-text";
+import { RichContent } from "@/components/rich/rich-content";
+import { richTextPreview } from "@/lib/rich/rich-html";
+import { MathTextarea, MathTextInput } from "@/components/math/math-input";
 import {
   Dialog,
   DialogContent,
@@ -616,7 +620,7 @@ function ExamCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-black leading-6 text-foreground">
-            {exam.title}
+            <MathText as="span" value={exam.title} />
           </p>
           {exam.courseTitle ? (
             <p className="mt-1 flex items-center gap-1.5 text-[0.7rem] font-bold text-muted-foreground">
@@ -639,9 +643,7 @@ function ExamCard({
       </div>
 
       {exam.description ? (
-        <p className="line-clamp-2 text-xs leading-6 text-muted-foreground">
-          {exam.description}
-        </p>
+        <MathText as="p" value={richTextPreview(exam.description)} className="line-clamp-2 text-xs leading-6 text-muted-foreground" />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.65rem] font-bold text-muted-foreground">
@@ -856,7 +858,7 @@ export function ExamPlayer({
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-black text-foreground">
-              {exam.title}
+              <MathText as="span" value={exam.title} />
             </p>
             <p className="text-[0.65rem] font-bold text-muted-foreground">
               {phase === "result"
@@ -1099,9 +1101,9 @@ function QuestionView({
             onChange={(next) => onChange(next)}
           />
         ) : (
-          <p className="whitespace-pre-wrap text-sm font-bold leading-7 text-foreground">
-            {question.text}
-          </p>
+          <div className="text-sm font-bold leading-7 text-foreground">
+            <RichContent value={question.text} />
+          </div>
         )}
 
         <QuestionMedia image={question.image} video={question.video} />
@@ -1138,9 +1140,11 @@ function QuestionView({
                     <CheckCircle2 className="size-3 text-teal-950" />
                   ) : null}
                 </span>
-                <span className="min-w-0 flex-1 text-sm font-bold leading-6 text-foreground">
-                  {option}
-                </span>
+                <RichContent
+                  as="span"
+                  value={option}
+                  className="min-w-0 flex-1 text-sm font-bold leading-6 text-foreground"
+                />
               </button>
             );
           })}
@@ -1179,25 +1183,44 @@ function QuestionView({
       {question.type === "short_answer" ? (
         <div className="space-y-2">
           <Label htmlFor={`sa-${question.id}`}>پاسخ کوتاه شما</Label>
-          <Input
-            id={`sa-${question.id}`}
-            value={typeof value === "string" ? value : ""}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="پاسخ خود را بنویسید..."
-          />
+          {opts.allowMath ? (
+            <MathTextInput
+              id={`sa-${question.id}`}
+              value={typeof value === "string" ? value : ""}
+              onChange={(v) => onChange(v)}
+              placeholder="پاسخ خود را بنویسید..."
+            />
+          ) : (
+            <Input
+              id={`sa-${question.id}`}
+              value={typeof value === "string" ? value : ""}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder="پاسخ خود را بنویسید..."
+            />
+          )}
         </div>
       ) : null}
 
       {question.type === "essay" ? (
         <div className="space-y-2">
           <Label htmlFor={`es-${question.id}`}>پاسخ تشریحی شما</Label>
-          <Textarea
-            id={`es-${question.id}`}
-            value={typeof value === "string" ? value : ""}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="پاسخ خود را کامل بنویسید؛ پس از ثبت، توسط مدرس تصحیح می‌شود..."
-            className="min-h-36"
-          />
+          {opts.allowMath ? (
+            <MathTextarea
+              id={`es-${question.id}`}
+              value={typeof value === "string" ? value : ""}
+              onChange={(v) => onChange(v)}
+              placeholder="پاسخ خود را کامل بنویسید؛ با دکمه‌ی ƒx می‌توانید فرمول ریاضی درج کنید."
+              className="min-h-36"
+            />
+          ) : (
+            <Textarea
+              id={`es-${question.id}`}
+              value={typeof value === "string" ? value : ""}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder="پاسخ خود را کامل بنویسید؛ پس از ثبت، توسط مدرس تصحیح می‌شود..."
+              className="min-h-36"
+            />
+          )}
         </div>
       ) : null}
 
@@ -1249,7 +1272,7 @@ function FillBlankInput({
     <p className="text-sm font-bold leading-9 text-foreground">
       {parts.map((part, i) => (
         <React.Fragment key={i}>
-          <span className="whitespace-pre-wrap">{part}</span>
+          <RichContent as="span" value={part} />
           {i < parts.length - 1 ? (
             <input
               type="text"
@@ -1293,9 +1316,11 @@ function MatchingInput({
       <div className="space-y-2">
         {left.map((l, i) => (
           <div key={i} className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 rounded-xl border border-foreground/[0.1] bg-foreground/[0.02] px-3 py-2.5 text-sm font-bold leading-6 text-foreground dark:border-white/[0.1] dark:bg-white/[0.02]">
-              {l}
-            </span>
+            <RichContent
+              as="span"
+              value={l}
+              className="min-w-0 flex-1 rounded-xl border border-foreground/[0.1] bg-foreground/[0.02] px-3 py-2.5 text-sm font-bold leading-6 text-foreground dark:border-white/[0.1] dark:bg-white/[0.02]"
+            />
             <Select
               value={values[i] !== undefined && values[i] >= 0 ? String(values[i]) : ""}
               onValueChange={(v) => {
@@ -1312,7 +1337,7 @@ function MatchingInput({
               <SelectContent>
                 {right.map((r, j) => (
                   <SelectItem key={j} value={String(j)}>
-                    {r}
+                    <RichContent as="span" value={r} />
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1369,9 +1394,11 @@ function OrderingRow({
       <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.05] text-xs font-black tabular-nums text-foreground dark:bg-white/[0.05]">
         {faDigits(pos + 1)}
       </span>
-      <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">
-        {label}
-      </span>
+      <RichContent
+        as="span"
+        value={label}
+        className="min-w-0 flex-1 truncate text-sm font-bold text-foreground"
+      />
       <Button
         type="button"
         variant="ghost"
@@ -1498,7 +1525,7 @@ function TableFillInput({
                   key={c}
                   className="px-3 py-2 text-center text-xs font-black text-muted-foreground"
                 >
-                  {h}
+                  <RichContent value={h} />
                 </th>
               ))}
             </tr>
@@ -1526,9 +1553,11 @@ function TableFillInput({
                           className="w-full min-w-24 rounded-lg border border-dashed border-teal-500/40 bg-teal-500/[0.04] px-2 py-1.5 text-center text-sm font-bold text-foreground outline-none transition-colors focus:ring-2 focus:ring-teal-500/25 dark:border-teal-400/40 dark:bg-teal-400/[0.03]"
                         />
                       ) : (
-                        <span className="block px-2 py-1.5 text-center font-bold text-muted-foreground">
-                          {cell}
-                        </span>
+                        <RichContent
+                          as="span"
+                          value={cell}
+                          className="block px-2 py-1.5 text-center font-bold text-muted-foreground"
+                        />
                       )}
                     </td>
                   );
@@ -1641,9 +1670,9 @@ function ExamResultView({
                   onChange={() => undefined}
                 />
               ) : (
-                <p className="whitespace-pre-wrap text-sm font-bold leading-7 text-foreground">
-                  {item.text}
-                </p>
+                <div className="text-sm font-bold leading-7 text-foreground">
+                  <RichContent value={item.text} />
+                </div>
               )}
 
               {item.image || item.video ? (
@@ -1653,11 +1682,11 @@ function ExamResultView({
               <div className="space-y-1.5 rounded-xl bg-foreground/[0.03] p-3 text-xs leading-6 dark:bg-white/[0.03]">
                 <p className="text-foreground">
                   <span className="font-black">پاسخ شما: </span>
-                  <bdi>{describeUserAnswer(item, item.userAnswer)}</bdi>
+                  <MathText as="bdi" value={describeUserAnswer(item, item.userAnswer)} />
                 </p>
                 <p className="text-muted-foreground">
                   <span className="font-black">پاسخ صحیح: </span>
-                  <bdi>{describeCorrectAnswer(item)}</bdi>
+                  <MathText as="bdi" value={describeCorrectAnswer(item)} />
                 </p>
               </div>
             </div>

@@ -91,6 +91,7 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
+        { source: "/uploads/exercises/:path*", destination: "/api/uploads/exercises/:path*" },
         {
           source: "/uploads/stream-chat/:path*",
           destination: "/api/uploads/stream-chat/:path*",

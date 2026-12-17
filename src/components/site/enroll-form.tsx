@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { RichContent } from "@/components/rich/rich-content";
+import { looksLikeRichHtml } from "@/lib/rich/rich-html";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -156,8 +158,14 @@ const DEFAULT_ENROLL_TERMS: string[] = [
   "۶. حضور و انجام تکالیف دوره‌های حضوری/ترکیبی طبق برنامه‌ی اعلام‌شده الزامی است.",
 ];
 
-/** متن سفارشی قوانین (ویرایش مدادی) — هر خط یک ماده */
+/** متن سفارشی قوانین (ویرایش مدادی) — متن غنی یا هر خطِ ساده یک ماده */
 function renderTermsBody(text: string): React.ReactNode {
+  if (!text) return null;
+  // متن غنی (HTML ویرایشگر کلاسیک) — نمایش با قالب‌بندی کامل
+  if (looksLikeRichHtml(text)) {
+    return <RichContent value={text} />;
+  }
+  // متن ساده‌ی قدیمی — هر خط یک ماده
   const items = text
     .split(/\n+/)
     .map((s) => s.trim())
@@ -237,6 +245,34 @@ export function EnrollForm({
 
   // — مرحله —
   const [stage, setStage] = React.useState<Stage>(1);
+  const formRef = React.useRef<HTMLFormElement>(null);
+  const previousStage = React.useRef(stage);
+  // Scroll after React commits the new step, not on ordinary input changes.
+  React.useEffect(() => {
+    if (previousStage.current === stage) return;
+    previousStage.current = stage;
+    const frame = window.requestAnimationFrame(() => {
+      const form = formRef.current;
+      if (!form) return;
+      // Reserve room for the fixed/sticky site header and active promo banner.
+      const promoHeight = parseFloat(window.getComputedStyle(document.documentElement)
+        .getPropertyValue("--promo-h")) || 0;
+      let offset = Math.max(0, promoHeight);
+      for (const header of document.querySelectorAll("header")) {
+        const position = window.getComputedStyle(header).position;
+        if ((position === "fixed" || position === "sticky") && header.getBoundingClientRect().height > 0) {
+          offset = Math.max(offset, Math.max(0, promoHeight) + header.getBoundingClientRect().height,
+            header.getBoundingClientRect().bottom);
+        }
+      }
+      window.scrollTo({
+        top: Math.max(0, window.scrollY + form.getBoundingClientRect().top - offset - 16),
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [stage]);
+
   const [user, setUser] = React.useState<SessionUser | null>(null);
   const [sessionChecked, setSessionChecked] = React.useState(false);
   /** کاربر از قبل وارد شده بود → مرحله‌های ۱ و ۲ (تایید شماره/ثبت‌نام) نمایش داده نمی‌شوند */
@@ -1564,6 +1600,7 @@ export function EnrollForm({
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
       className="gradient-border relative rounded-[1.75rem] bg-card/85 p-7 shadow-2xl shadow-black/10 backdrop-blur-xl dark:bg-[#08110e]/80 dark:shadow-black/30 md:p-9"
     >

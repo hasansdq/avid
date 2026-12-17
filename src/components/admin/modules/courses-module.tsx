@@ -72,6 +72,7 @@ import {
 } from "@/lib/course-theme";
 import { faDigits } from "@/lib/fa";
 import { ageRangeLabel } from "@/lib/age";
+import { RichTextField } from "@/components/rich/rich-text-field";
 
 /** پیش‌نویس گروه زمانی در فرم دوره (همه‌چیز رشته؛ هنگام ذخیره تبدیل می‌شود) */
 interface GroupDraft {
@@ -1485,13 +1486,14 @@ export function CoursesModule() {
               </div>
               <div className="sm:col-span-2">
                 <Field label="توضیحات" htmlFor="course-description">
-                  <Textarea
+                  {/* توضیحات — ویرایشگر متن کلاسیک */}
+                  <RichTextField
                     id="course-description"
                     value={form.description}
-                    onChange={(e) => set("description", e.target.value)}
+                    onChange={(v) => set("description", v)}
                     placeholder="توضیح کوتاهی درباره محتوا و نتایج دوره..."
-                    className="min-h-20"
-                    maxLength={600}
+                    minHeight={140}
+                    maxChars={600}
                   />
                 </Field>
               </div>

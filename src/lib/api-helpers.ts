@@ -10,6 +10,7 @@ import {
   sanitizeTrustHtml,
   isSafePublicAssetUrl,
 } from "@/lib/html-sanitize";
+import { parseRichText } from "@/lib/rich/rich-html";
 import { normalizeZarinpalBadgeUrl } from "@/lib/trust-seals";
 
 /* ---------------- ابزارهای تبدیل و اعتبارسنجی ---------------- */
@@ -49,6 +50,23 @@ export function bool(v: unknown, fallback = true): boolean {
 
 export function bad(error: string, status = 400) {
   return NextResponse.json({ error }, { status });
+}
+
+/**
+ * خواندن امن آرایه‌ی شناسه‌های دوره از بدنه‌ی درخواست (اختصاص دسته‌ها به
+ * دوره‌ها) — حذف تکراری‌ها، سقف طول/تعداد؛ null یعنی ساختار نامعتبر.
+ */
+export function readCourseIds(value: unknown): string[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return null;
+  const out: string[] = [];
+  for (const v of value) {
+    if (typeof v !== "string") continue;
+    const id = v.trim().slice(0, 40);
+    if (id && !out.includes(id)) out.push(id);
+    if (out.length >= 50) break;
+  }
+  return out;
 }
 
 /* ---------------- دوره ---------------- */
@@ -203,12 +221,16 @@ function parsePrerequisites(
 export function parseCourse(body: Record<string, unknown> | null): CourseInput | string {
   if (!body) return "بدنه درخواست نامعتبر است.";
   const title = str(body.title);
-  const description = str(body.description);
+  const description = parseRichText(body.description, {
+    field: "توضیحات دوره",
+    max: 600,
+    required: true,
+    min: 5,
+  });
+  if (!description.ok) return description.error;
   const type = str(body.type, "online");
 
   if (title.length < 2 || title.length > 120) return "عنوان دوره باید بین ۲ تا ۱۲۰ نویسه باشد.";
-  if (description.length < 5 || description.length > 600)
-    return "توضیحات دوره باید بین ۵ تا ۶۰۰ نویسه باشد.";
   if (!COURSE_TYPE_SET.has(type))
     return "نوع دوره باید یکی از مقادیر «online»، «inperson» یا «hybrid» باشد.";
 
@@ -284,7 +306,7 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
 
   return {
     title,
-    description,
+    description: description.value,
     category: str(body.category, "عمومی") || "عمومی",
     type,
     level: str(body.level, "مقدماتی") || "مقدماتی",
@@ -522,6 +544,12 @@ export function parseVideo(body: Record<string, unknown> | null): VideoInput | s
   if (!body) return "بدنه درخواست نامعتبر است.";
   const title = str(body.title);
   if (title.length < 2 || title.length > 160) return "عنوان ویدئو باید بین ۲ تا ۱۶۰ نویسه باشد.";
+  // توضیحات ویدئو — متن غنی (HTML پاک‌سازی‌شده یا متن ساده)
+  const description = parseRichText(body.description, {
+    field: "توضیحات ویدئو",
+    max: 600,
+  });
+  if (!description.ok) return description.error;
 
   // لیست پخش: رشته‌ی خالی یا null → بدون لیست؛ در غیر این صورت باید cuid معتبر باشد
   const rawPlaylist = body.playlistId;
@@ -540,7 +568,7 @@ export function parseVideo(body: Record<string, unknown> | null): VideoInput | s
 
   return {
     title,
-    description: str(body.description).slice(0, 600),
+    description: description.value,
     url: str(body.url).slice(0, 500),
     thumbnail: str(body.thumbnail).slice(0, 500),
     duration: str(body.duration).slice(0, 20),
@@ -568,15 +596,20 @@ export interface TestimonialInput {
 export function parseTestimonial(body: Record<string, unknown> | null): TestimonialInput | string {
   if (!body) return "بدنه درخواست نامعتبر است.";
   const name = str(body.name);
-  const text = str(body.text);
+  const text = parseRichText(body.text, {
+    field: "متن نظر",
+    max: 600,
+    required: true,
+    min: 10,
+  });
+  if (!text.ok) return text.error;
   if (name.length < 2 || name.length > 80) return "نام کاربر باید بین ۲ تا ۸۰ نویسه باشد.";
-  if (text.length < 10 || text.length > 600) return "متن نظر باید بین ۱۰ تا ۶۰۰ نویسه باشد.";
 
   return {
     name,
     role: str(body.role).slice(0, 80),
     course: str(body.course).slice(0, 120),
-    text,
+    text: text.value,
     rating: Math.max(1, Math.min(int(body.rating, 5), 5)),
     theme: str(body.theme, "teal") || "teal",
     sortOrder: int(body.sortOrder, 0),
@@ -636,6 +669,19 @@ export function parseSettings(
 
   for (const field of SETTING_STRING_FIELDS) {
     if (field in body) {
+      // متن‌های معرفی هیرو/فوتر — ویرایشگر غنی (HTML پاک‌سازی‌شده یا متن ساده)
+      if (field === "heroDescription" || field === "footerDescription") {
+        const parsed = parseRichText(body[field], {
+          field:
+            field === "heroDescription"
+              ? "متن معرفی هیرو"
+              : "متن فوتر",
+          max: 600,
+        });
+        if (!parsed.ok) return parsed.error;
+        data[field] = parsed.value;
+        continue;
+      }
       // سقف کدهای نماد اعتماد بلندتر است (کد HTML کامل + لینک رسمی)
       const value = str(body[field]).slice(
         0,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { bad, bool, int, str } from "@/lib/api-helpers";
+import { parseRichText } from "@/lib/rich/rich-html";
 
 /**
  * GET  /api/admin/sample-questions/items — همه‌ی نمونه سوال‌ها (شامل پیش‌نویس)
@@ -47,7 +48,13 @@ export async function POST(req: NextRequest) {
     if (!body) return bad("بدنه‌ی درخواست نامعتبر است.");
 
     const title = str(body.title);
-    const description = str(body.description).slice(0, 500);
+    // توضیح — متن غنی (HTML پاک‌سازی‌شده یا متن ساده)
+    const parsedDescription = parseRichText(body.description, {
+      field: "توضیح نمونه‌سوال",
+      max: 500,
+    });
+    if (!parsedDescription.ok) return bad(parsedDescription.error);
+    const description = parsedDescription.value;
     const fileUrl = str(body.fileUrl);
     const ext = str(body.ext).replace(/^\./, "").toLowerCase().slice(0, 8);
     const size = int(body.size, 0);

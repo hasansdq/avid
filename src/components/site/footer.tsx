@@ -22,6 +22,7 @@ import { anchorProps } from "@/lib/nav-links";
 import { normalizeZarinpalBadgeUrl } from "@/lib/trust-seals";
 import { TrustSeal } from "@/components/site/trust-seal";
 import { EditableText } from "@/components/site/editable-texts";
+import { RichContent } from "@/components/rich/rich-content";
 
 interface SocialLink {
   icon: LucideIcon;
@@ -172,11 +173,11 @@ export function Footer({
                 </span>
               </span>
             </div>
-            <p className="mt-5 text-xs leading-7 text-muted-foreground">
+            <div className="mt-5 text-xs leading-7 text-muted-foreground">
               <EditableText k="footer.description">
-                {settings.footerDescription}
+                <RichContent value={settings.footerDescription} />
               </EditableText>
-            </p>
+            </div>
 
             {/* نمادهای اعتماد — طبق درخواست، زیر متن معرفی؛ زرین‌پال سمت
                 راست اینماد (در RTL، فرزند اول flex در سمت راست قرار می‌گیرد).

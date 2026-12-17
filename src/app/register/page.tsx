@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { SiteTextsProvider } from "@/components/site/editable-texts";
 import { getSiteTextsServerContext } from "@/lib/site-texts-server";
 import { RegisterPage } from "@/components/site/register-page";
+import { PromoBannerMount } from "@/components/site/promo-banner-mount";
 import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
 
 export const metadata: Metadata = {
@@ -25,6 +26,7 @@ export default async function Register() {
 
   return (
     <>
+      <PromoBannerMount page="courses" />
       <SiteTextsProvider
         enabled={textsCtx.settings.pencilEditorEnabled}
         isAdmin={textsCtx.isAdmin}

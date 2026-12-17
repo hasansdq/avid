@@ -15,6 +15,7 @@ import {
 } from "@/lib/assignments";
 import { mkdir } from "node:fs/promises";
 import { ASSIGNMENTS_DIR } from "@/lib/assignments";
+import { parseRichText } from "@/lib/rich/rich-html";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,7 +54,13 @@ export async function PUT(
     const form = await readAssignmentForm(req);
     if (form instanceof Response) return form;
     const title = str(form.get("title")).trim();
-    const description = str(form.get("description")).trim().slice(0, 2000);
+    // توضیحات تکلیف — متن غنی (HTML پاک‌سازی‌شده یا متن ساده)
+    const parsedDescription = parseRichText(form.get("description"), {
+      field: "توضیحات تکلیف",
+      max: 2000,
+    });
+    if (!parsedDescription.ok) return bad(parsedDescription.error);
+    const description = parsedDescription.value;
     if (title.length < 2 || title.length > 120) {
       return bad("عنوان تکلیف باید بین ۲ تا ۱۲۰ نویسه باشد.");
     }

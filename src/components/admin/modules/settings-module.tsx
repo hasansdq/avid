@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { FontPicker } from "@/components/admin/shared/font-picker";
@@ -358,11 +359,12 @@ export function SettingsModule() {
           </div>
           <div className="sm:col-span-2">
             <Field label="متن معرفی هیرو" htmlFor="set-heroDescription">
-              <Textarea
+              <RichTextField
                 id="set-heroDescription"
                 value={draft.heroDescription}
-                onChange={(e) => set("heroDescription", e.target.value)}
-                className="min-h-24"
+                onChange={(v) => set("heroDescription", v)}
+                minHeight={150}
+                maxChars={600}
               />
             </Field>
           </div>
@@ -583,11 +585,12 @@ export function SettingsModule() {
       {/* ۶ — فوتر */}
       <SettingsSection icon={PanelBottom} title="فوتر">
         <Field label="متن فوتر" htmlFor="set-footerDescription">
-          <Textarea
+          <RichTextField
             id="set-footerDescription"
             value={draft.footerDescription}
-            onChange={(e) => set("footerDescription", e.target.value)}
-            className="min-h-24"
+            onChange={(v) => set("footerDescription", v)}
+            minHeight={150}
+            maxChars={600}
           />
         </Field>
       </SettingsSection>

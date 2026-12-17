@@ -8,13 +8,16 @@ import {
 import type { SiteSettings } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { EditableText } from "@/components/site/editable-texts";
+import { RichContent } from "@/components/rich/rich-content";
 import { AtomFingerprintScene } from "@/components/site/atom-fingerprint-scene";
 import {
-  DEFAULT_SECTION_VISIBILITY,
   sectionVisibilityClass,
   type SectionVisibility,
 } from "@/lib/homepage-sections";
-import type { HeroAnimationVisibilityMap } from "@/lib/hero-animations";
+import {
+  HERO_ANIMATION_DEFAULTS,
+  type HeroAnimationVisibilityMap,
+} from "@/lib/hero-animations";
 
 export function Hero({
   settings,
@@ -31,7 +34,10 @@ export function Hero({
   animations?: HeroAnimationVisibilityMap;
 }) {
   const sceneVisibility: SectionVisibility =
-    animations?.scene ?? DEFAULT_SECTION_VISIBILITY;
+    animations?.scene ?? HERO_ANIMATION_DEFAULTS.scene;
+  // نمادهای شناور (π، ∑، ∞، √x، λ، </> و آیکون‌ها) — سوئیچ مستقل
+  const symbolsVisibility: SectionVisibility =
+    animations?.symbols ?? HERO_ANIMATION_DEFAULTS.symbols;
 
   // شکستن اسلوگان به دو خط (تیتر + بخش درخشان) — برای متن پیش‌فرض و متن
   // سفارشی مداد با «همان منطق واحد» رندر می‌شود؛ اگر متن ویرگول «،» نداشته
@@ -66,6 +72,7 @@ export function Hero({
           متن‌ها همیشه نمایان می‌مانند (مخفی‌سازی کل هیرو = سوئیچ‌های سکشن هیرو) */}
       <AtomFingerprintScene
         sceneClassName={sectionVisibilityClass(sceneVisibility)}
+        symbolsClassName={sectionVisibilityClass(symbolsVisibility)}
       />
 
       {/* محتوای اصلی — در RTL ستون نخست (متن) سمت راست و ستون آیکون‌ها سمت چپ */}
@@ -86,14 +93,14 @@ export function Hero({
             </EditableText>
           </h1>
 
-          <p
+          <div
             className="animate-hero-in-right mx-auto mt-6 max-w-xl text-sm leading-8 text-muted-foreground md:mx-0 md:text-base md:leading-9"
             style={{ animationDelay: "0.26s" }}
           >
             <EditableText k="hero.description">
-              {settings.heroDescription}
+              <RichContent value={settings.heroDescription} />
             </EditableText>
-          </p>
+          </div>
         </div>
 
         {/* سمت چپ: ستون عمودی آیکون‌های سه‌گانه (در موبایل فقط «ثبت‌نام در دوره‌ها») */}

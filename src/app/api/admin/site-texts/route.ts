@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { bad } from "@/lib/api-helpers";
 import { ensureFontsSeeded } from "@/lib/fonts";
 import { DEFAULT_SETTINGS } from "@/lib/default-settings";
+import { isRichSiteTextKey, parseRichText } from "@/lib/rich/rich-html";
 import {
   findSiteTextSlot,
   normalizeSiteTextColor,
@@ -68,12 +69,22 @@ export async function POST(req: NextRequest) {
   // سقف طول به تفکیک جایگاه — قوانین ثبت‌نام (enrollTerms.body) بلندتر است
   let text: string | null;
   if (typeof body.text === "string") {
-    const t = body.text.trim();
     const maxLen = siteTextMaxLen(key);
-    if (t.length > maxLen) {
-      return bad(`متن حداکثر ${maxLen.toLocaleString("fa-IR")} نویسه می‌تواند باشد.`);
+    // جایگاه‌های غنی (هیرو/فوتر/قوانین) — HTML پاک‌سازی‌شده با شمارش متن خام
+    if (isRichSiteTextKey(key)) {
+      const parsed = parseRichText(body.text, {
+        field: findSiteTextSlot(key)?.label ?? "متن",
+        max: maxLen,
+      });
+      if (!parsed.ok) return bad(parsed.error);
+      text = parsed.value || null;
+    } else {
+      const t = body.text.trim();
+      if (t.length > maxLen) {
+        return bad(`متن حداکثر ${maxLen.toLocaleString("fa-IR")} نویسه می‌تواند باشد.`);
+      }
+      text = t || null;
     }
-    text = t || null;
   } else {
     text = existing?.text ?? null;
   }

@@ -2,6 +2,7 @@ import { readdir, stat } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { db } from "@/lib/db";
 import { sanitizeSection } from "@/lib/gallery-shared";
+import { parseExerciseFiles } from "@/lib/exercises";
 
 /**
  * گالری فایل‌های آپلودی — لایه‌ی منطقی سمت سرور (Node + Prisma).
@@ -130,7 +131,7 @@ async function buildUsageMap(): Promise<Map<string, string>> {
   };
 
   try {
-    const [settings, chatSettings, courses, videos, playlists, certificates, questions, fonts, sampleQuestions] =
+    const [settings, chatSettings, courses, videos, playlists, certificates, questions, fonts, sampleQuestions, exercises] =
       await Promise.all([
         db.siteSettings.findUnique({ where: { id: "main" } }),
         db.chatSettings.findUnique({ where: { id: "main" } }),
@@ -141,6 +142,7 @@ async function buildUsageMap(): Promise<Map<string, string>> {
         db.examQuestion.findMany({ select: { image: true, video: true } }),
         db.installedFont.findMany({ select: { cssText: true } }),
         db.sampleQuestion.findMany({ select: { fileUrl: true } }),
+        db.exercise.findMany({ select: { filesJson: true } }),
       ]);
 
     put(settings?.logoUrl, "settings");
@@ -158,6 +160,12 @@ async function buildUsageMap(): Promise<Map<string, string>> {
     }
     // فایل‌های نمونه سوال (تصویر/PDF/ویدئو)
     for (const sq of sampleQuestions) put(sq.fileUrl, "sampleQuestions");
+    // پیوست‌های تمرین‌ها (filesJson) — فقط مسیرهای محلی آپلودی
+    for (const ex of exercises) {
+      for (const f of parseExerciseFiles(ex.filesJson)) {
+        put(f.url, "exercises");
+      }
+    }
     // فونت‌ها داخل cssText به /uploads/fonts/<name> ارجاع می‌دهند
     for (const f of fonts) {
       const matches = f.cssText.matchAll(/\/uploads\/fonts\/[^)'"\s]+/g);
@@ -174,6 +182,7 @@ function sectionFromFolder(relPath: string): string {
   const top = relPath.split("/")[0] ?? "";
   if (top === "videos" || top === "certificates" || top === "fonts") return top;
   if (top === "sample-questions") return "sampleQuestions";
+  if (top === "exercises") return "exercises";
   if (top === "stream-chat") return "streamChat";
   return "other";
 }

@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
-import { bad, bool, int, str } from "@/lib/api-helpers";
+import { bad, bool, int, str, readCourseIds } from "@/lib/api-helpers";
 import { isSampleQuestionIcon } from "@/lib/sample-questions";
+import { parseRichText } from "@/lib/rich/rich-html";
 
 /**
  * PUT    /api/admin/sample-questions/categories/[id] — ویرایش جزئی دسته
- *        بدنه: { title?, description?, icon?, sortOrder?, published? }
+ *        بدنه: { title?, description?, icon?, sortOrder?, published?, courseIds? }
+ *        (courseIds = هم‌زمان‌سازی دوره‌های اختصاص‌یافته)
  * DELETE /api/admin/sample-questions/categories/[id] — حذف دسته
  *        (نمونه سوال‌های آن به‌واسطه‌ی SetNull «بدون دسته» می‌مانند)
  */
@@ -35,7 +37,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
       data.title = title;
     }
     if (body.description !== undefined) {
-      data.description = str(body.description).slice(0, 300);
+      const parsedDescription = parseRichText(body.description, {
+        field: "توضیح دسته",
+        max: 300,
+      });
+      if (!parsedDescription.ok) return bad(parsedDescription.error);
+      data.description = parsedDescription.value;
     }
     if (body.icon !== undefined) {
       const icon = str(body.icon);
@@ -51,12 +58,39 @@ export async function PUT(req: NextRequest, { params }: Params) {
       data.published = bool(body.published, true);
     }
 
-    if (Object.keys(data).length === 0) {
+    // — دوره‌های اختصاص‌یافته (فقط وقتی کلید ارسال شده باشد) —
+    let courseIds: string[] | undefined;
+    if (body.courseIds !== undefined) {
+      const parsed = readCourseIds(body.courseIds);
+      if (parsed === null) return bad("فهرست دوره‌های اختصاص‌یافته نامعتبر است.");
+      if (parsed.length > 0) {
+        const found = await db.course.count({ where: { id: { in: parsed } } });
+        if (found !== parsed.length)
+          return bad("یکی از دوره‌های انتخاب‌شده پیدا نشد.");
+      }
+      courseIds = parsed;
+    }
+
+    if (Object.keys(data).length === 0 && courseIds === undefined) {
       return bad("هیچ فیلدی برای به‌روزرسانی ارسال نشده است.");
     }
 
+    // حذف دسته، پیوندهای دوره‌ها را آبشاری پاک می‌کند (Cascade)
     const category = await db.sampleQuestionCategory
-      .update({ where: { id }, data })
+      .update({
+        where: { id },
+        data: {
+          ...data,
+          ...(courseIds !== undefined
+            ? {
+                courseLinks: {
+                  deleteMany: {},
+                  create: courseIds.map((courseId) => ({ courseId })),
+                },
+              }
+            : {}),
+        },
+      })
       .catch(() => null);
 
     if (!category) return bad("دسته‌ای با این شناسه یافت نشد.", 404);

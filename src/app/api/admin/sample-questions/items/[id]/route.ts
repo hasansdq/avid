@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { bad, bool, int, str } from "@/lib/api-helpers";
+import { parseRichText } from "@/lib/rich/rich-html";
 
 /**
  * PUT    /api/admin/sample-questions/items/[id] — ویرایش جزئی نمونه سوال
@@ -35,7 +36,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
       data.title = title;
     }
     if (body.description !== undefined) {
-      data.description = str(body.description).slice(0, 500);
+      const parsedDescription = parseRichText(body.description, {
+        field: "توضیح نمونه‌سوال",
+        max: 500,
+      });
+      if (!parsedDescription.ok) return bad(parsedDescription.error);
+      data.description = parsedDescription.value;
     }
     if (body.categoryId !== undefined) {
       // رشته‌ی خالی → بدون دسته؛ در غیر این صورت باید موجود باشد

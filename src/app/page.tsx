@@ -12,6 +12,8 @@ import {
 import { resolveHeroAnimations } from "@/lib/hero-animations";
 import type { SiteSettings } from "@prisma/client";
 import { ParallaxProvider, ParallaxBackground } from "@/components/parallax";
+import { resolveHomepageBackground } from "@/lib/homepage-background";
+import { UNRESTRICTED_PLAYLIST_WHERE } from "@/lib/playlist-access";
 import { Navbar } from "@/components/site/navbar";
 import { Hero } from "@/components/site/hero";
 import { Courses } from "@/components/site/courses";
@@ -23,6 +25,7 @@ import { Videos } from "@/components/site/videos";
 import { Testimonials } from "@/components/site/testimonials";
 import { Footer } from "@/components/site/footer";
 import { ChatWidgetLoader } from "@/components/chat/chat-widget-loader";
+import { PromoBannerMount } from "@/components/site/promo-banner-mount";
 import {
   SiteTextsProvider,
   type SiteTextFontOption,
@@ -44,8 +47,13 @@ export default async function Home() {
         where: { published: true },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
       }),
+      // ویدئوهای لیست‌های «محدود» (اختصاص‌یافته به دوره/کلاس) در صفحه‌ی
+      // اول نمی‌آیند — فقط در /videos برای فراگیرانِ همان دوره/کلاس
       db.video.findMany({
-        where: { published: true },
+        where: {
+          published: true,
+          OR: [{ playlistId: null }, { playlist: UNRESTRICTED_PLAYLIST_WHERE }],
+        },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
       }),
       db.playlist.findMany({
@@ -166,8 +174,12 @@ export default async function Home() {
 
   return (
     <ParallaxProvider>
+      <PromoBannerMount page="home" />
       <div className="relative flex min-h-screen flex-col">
-        <ParallaxBackground />
+        <ParallaxBackground
+          style={resolveHomepageBackground(siteSettings.homepageBackground)}
+          chipsVisible={heroAnimations.chips.desktop}
+        />
         <SiteTextsProvider
           enabled={siteSettings.pencilEditorEnabled}
           isAdmin={isAdmin}

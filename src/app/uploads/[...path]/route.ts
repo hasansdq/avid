@@ -4,6 +4,7 @@ import { createReadStream, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { resolve, sep } from "node:path";
+import { exerciseFileAllowed } from "@/lib/exercise-access";
 import { db } from "@/lib/db";
 import { getSessionAdmin } from "@/lib/auth";
 import { getSessionUser } from "@/lib/user-auth";
@@ -58,7 +59,19 @@ const MIME_BY_EXT: Record<string, string> = {
   m4v: "video/x-m4v",
   mp3: "audio/mpeg",
   wav: "audio/wav",
+  ogg: "audio/ogg",
+  m4a: "audio/mp4",
   pdf: "application/pdf",
+  // — پیوست‌های تمرین‌ها —
+  avif: "image/avif",
+  bmp: "image/bmp",
+  zip: "application/zip",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
 
 function mimeFor(name: string): string {
@@ -166,10 +179,11 @@ function baseHeaders(f: FilePart, contentType: string, privateFile = false): Hea
  */
 async function serveSanitizedSvg(
   req: NextRequest,
-  f: FilePart
+  f: FilePart,
+  privateFile = false
 ): Promise<Response> {
   const etag = etagFor(f);
-  if (req.headers.get("if-none-match") === etag) {
+  if (!privateFile && req.headers.get("if-none-match") === etag) {
     return new NextResponse(null, { status: 304, headers: { ETag: etag } });
   }
   let safe: string;
@@ -182,7 +196,7 @@ async function serveSanitizedSvg(
     status: 200,
     headers: {
       "Content-Type": "image/svg+xml; charset=utf-8",
-      "Cache-Control": "public, max-age=31536000, immutable",
+      "Cache-Control": privateFile ? "private, no-store" : "public, max-age=31536000, immutable",
       ETag: etag,
       "X-Content-Type-Options": "nosniff",
       // اسکریپت‌ها مختل می‌شوند حتی اگر محتوایی رد شود؛ شکل‌ها/گرادیان‌ها سالم‌اند
@@ -212,6 +226,13 @@ async function streamFileAllowed(req: NextRequest, segments: string[]): Promise<
   return !!participant || (await userInvitedToStream(stream.id, session.id)).length > 0;
 }
 
+async function protectedExerciseAllowed(req: NextRequest, segments: string[]): Promise<boolean> {
+  if (segments.length !== 2 || !/^[A-Za-z0-9_.-]+$/.test(segments[1]) || segments[1] === "." || segments[1] === "..") return false;
+  if (await getSessionAdmin(req)) return true;
+  const session = await getSessionUser(req);
+  return !!session && await exerciseFileAllowed(session.id, `/uploads/${segments.join("/")}`);
+}
+
 export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ path: string[] }> }
@@ -220,7 +241,12 @@ export async function GET(
   if (segments[0] === "assignments") {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
+  const exerciseFile = segments[0] === "exercises";
+  if (exerciseFile && !(await protectedExerciseAllowed(req, segments).catch(() => false))) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
   const streamFile = segments[0] === "stream-chat";
+  const privateFile = streamFile || exerciseFile;
   if (streamFile && !(await streamFileAllowed(req, segments).catch(() => false))) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
@@ -245,13 +271,13 @@ export async function GET(
 
   // مشتری نسخه‌ی کش‌شده دارد؟
   const etag = etagFor(file);
-  if (!streamFile && req.headers.get("if-none-match") === etag) {
+  if (!privateFile && req.headers.get("if-none-match") === etag) {
     return new NextResponse(null, { status: 304, headers: { ETag: etag } });
   }
 
   // SVG → پاکسازیِ زمان سرو + CSP سخت‌گیرانه
   if (!streamFile && file.abs.toLowerCase().endsWith(".svg")) {
-    return serveSanitizedSvg(req, file);
+    return serveSanitizedSvg(req, file, privateFile);
   }
 
   const contentType = mimeFor(file.abs);
@@ -271,7 +297,7 @@ export async function GET(
     return new NextResponse(stream, {
       status: 206,
       headers: {
-        ...baseHeaders(file, contentType, streamFile),
+        ...baseHeaders(file, contentType, privateFile),
         "Content-Range": `bytes ${range.start}-${range.end}/${file.size}`,
         "Content-Length": String(range.end - range.start + 1),
       },
@@ -284,7 +310,7 @@ export async function GET(
   return new NextResponse(stream, {
     status: 200,
     headers: {
-      ...baseHeaders(file, contentType, streamFile),
+      ...baseHeaders(file, contentType, privateFile),
       "Content-Length": String(file.size),
     },
   });
@@ -299,7 +325,12 @@ export async function HEAD(
   if (segments[0] === "assignments") {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
+  const exerciseFile = segments[0] === "exercises";
+  if (exerciseFile && !(await protectedExerciseAllowed(req, segments).catch(() => false))) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
   const streamFile = segments[0] === "stream-chat";
+  const privateFile = streamFile || exerciseFile;
   if (streamFile && !(await streamFileAllowed(req, segments).catch(() => false))) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
@@ -314,7 +345,7 @@ export async function HEAD(
   return new NextResponse(null, {
     status: 200,
     headers: {
-      ...baseHeaders(file, mimeFor(file.abs), streamFile),
+      ...baseHeaders(file, mimeFor(file.abs), privateFile),
       "Content-Length": String(file.size),
     },
   });

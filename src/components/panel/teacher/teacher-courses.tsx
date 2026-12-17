@@ -1,4 +1,5 @@
 "use client";
+import { ExerciseReport } from "@/components/panel/course/exercise-report";
 
 import * as React from "react";
 import Link from "next/link";
@@ -41,7 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import {
   COURSE_ICON_OPTIONS,
@@ -779,13 +780,13 @@ export function TeacherCoursesSection() {
               </div>
               <div className="sm:col-span-2">
                 <Field label="توضیحات" htmlFor="tc-description">
-                  <Textarea
+                  <RichTextField
                     id="tc-description"
                     value={form.description}
-                    onChange={(e) => set("description", e.target.value)}
+                    onChange={(v) => set("description", v)}
                     placeholder="توضیح کوتاهی درباره محتوا و نتایج دوره..."
-                    className="min-h-20"
-                    maxLength={600}
+                    minHeight={140}
+                    maxChars={600}
                   />
                 </Field>
               </div>
@@ -1506,6 +1507,7 @@ export function TeacherCoursesSection() {
             </DialogDescription>
           </DialogHeader>
 
+          {enrolleesCourse && <ExerciseReport role="teacher" courseId={enrolleesCourse.id} />}
           {enrolleesLoading ? (
             <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-foreground/15 py-10 text-sm font-bold text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />

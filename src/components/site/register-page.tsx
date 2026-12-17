@@ -8,7 +8,9 @@ import {
   Lock,
   Mail,
   Phone,
+  Search,
   Sparkles,
+  X,
 } from "lucide-react";
 import type { SiteSettings } from "@prisma/client";
 import {
@@ -22,6 +24,14 @@ import type { PublicCourse } from "@/components/site/enroll-form";
 import { Reveal } from "@/components/reveal";
 import { EditableText, renderGradientText } from "@/components/site/editable-texts";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { faDigits } from "@/lib/fa";
 import type { PublicAvailabilityMap } from "@/lib/availability";
 import { cn } from "@/lib/utils";
@@ -48,6 +58,7 @@ export function RegisterPage({
 }) {
   const router = useRouter();
   const [filter, setFilter] = React.useState<CourseFilter>("all");
+  const [query, setQuery] = React.useState("");
   const [availability, setAvailability] =
     React.useState<PublicAvailabilityMap | null>(null);
 
@@ -92,8 +103,14 @@ export function RegisterPage({
     [courses]
   );
 
-  const filtered =
-    filter === "all" ? courses : courses.filter((c) => c.type === filter);
+  // جستجوی دوره‌ها (موبایل) — روی عنوان/توضیحات + فیلتر دسته‌بندی
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = (filter === "all" ? courses : courses.filter((c) => c.type === filter)).filter(
+    (c) =>
+      !normalizedQuery ||
+      c.title.toLowerCase().includes(normalizedQuery) ||
+      c.description.toLowerCase().includes(normalizedQuery)
+  );
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-clip bg-background">
@@ -103,7 +120,7 @@ export function RegisterPage({
         <div className="absolute -bottom-40 left-1/4 size-[26rem] rounded-full bg-violet-500/[0.07] blur-[130px] dark:bg-violet-400/[0.05]" />
       </div>
 
-      <MinimalHeader settings={settings} />
+      <MinimalHeader settings={settings} sticky />
 
       <main className="flex-1 px-4 pb-36 pt-10 md:pb-24 md:pt-12">
         <div className="mx-auto w-full max-w-6xl">
@@ -161,9 +178,67 @@ export function RegisterPage({
                 </p>
               </div>
 
-              {/* فیلتر نوع دوره */}
+              {/* ————— موبایل: باکس چسبان «دسته‌بندی کشویی + جستجو» —————
+                  زیر هدر چسبان می‌ماند و هنگام اسکرول ثابت است */}
               {courses.length > 0 ? (
-                <Reveal className="mb-8 flex flex-wrap items-center justify-center gap-2">
+                <div
+                  className="sticky z-30 -mx-1 mb-5 md:hidden"
+                  style={{
+                    top: "calc(var(--promo-h, 0px) + 5.25rem)",
+                    scrollMarginTop: "6rem",
+                  }}
+                >
+                  <div className="glass flex items-center gap-2 rounded-2xl border border-foreground/[0.06] bg-background/85 p-2 shadow-lg shadow-black/[0.06] backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#08110e]/85">
+                    <Select
+                      value={filter}
+                      onValueChange={(v) => {
+                        if (v === "all" || v === "online" || v === "inperson" || v === "hybrid") {
+                          setFilter(v as CourseFilter);
+                        }
+                      }}
+                    >
+                      <SelectTrigger
+                        className="h-11 w-[8.5rem] shrink-0 rounded-xl border-foreground/[0.1] bg-foreground/[0.03] text-xs font-black"
+                        aria-label="دسته‌بندی دوره‌ها"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {COURSE_FILTERS.map(({ key, label }) => (
+                          <SelectItem key={key} value={key}>
+                            {label} ({faDigits(counts[key])})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <span className="h-6 w-px shrink-0 bg-foreground/10 dark:bg-white/10" />
+                    <div className="relative min-w-0 flex-1" dir="rtl">
+                      <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="جستجوی دوره…"
+                        aria-label="جستجوی دوره‌ها"
+                        className="h-11 rounded-xl border-transparent bg-transparent pr-9 text-xs placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-teal-500/40"
+                      />
+                      {query ? (
+                        <button
+                          type="button"
+                          onClick={() => setQuery("")}
+                          aria-label="پاک کردن جستجو"
+                          className="absolute left-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* فیلتر نوع دوره — دسکتاپ و تبلت */}
+              {courses.length > 0 ? (
+                <Reveal className="mb-8 hidden flex-wrap items-center justify-center gap-2 md:flex">
                   {COURSE_FILTERS.map(({ key, label }) => (
                     <button
                       key={key}
@@ -189,10 +264,14 @@ export function RegisterPage({
                     <Sparkles className="size-8 text-teal-950" />
                   </span>
                   <p className="text-sm font-black text-foreground">
-                    در این دسته فعلا دوره‌ای وجود ندارد.
+                    {normalizedQuery
+                      ? "دوره‌ای مطابق جستجو پیدا نشد."
+                      : "در این دسته فعلا دوره‌ای وجود ندارد."}
                   </p>
                   <p className="text-xs leading-6 text-muted-foreground">
-                    فیلتر را تغییر دهید یا بعداً دوباره بررسی کنید.
+                    {normalizedQuery
+                      ? "عبارت دیگری جستجو کنید یا دسته‌بندی را تغییر دهید."
+                      : "فیلتر را تغییر دهید یا بعداً دوباره بررسی کنید."}
                   </p>
                 </div>
               ) : (

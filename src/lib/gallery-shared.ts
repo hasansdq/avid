@@ -18,6 +18,7 @@ export const GALLERY_SECTIONS: GallerySection[] = [
   { key: "videos", label: "ویدئوها", badge: "border-violet-600/25 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300" },
   { key: "exams", label: "آزمون‌ها", badge: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300" },
   { key: "sampleQuestions", label: "نمونه سوالات", badge: "border-orange-600/25 bg-orange-500/10 text-orange-700 dark:border-orange-400/25 dark:bg-orange-400/10 dark:text-orange-300" },
+  { key: "exercises", label: "تمرین‌ها", badge: "border-green-600/25 bg-green-500/10 text-green-700 dark:border-green-400/25 dark:bg-green-400/10 dark:text-green-300" },
   { key: "certificates", label: "گواهینامه‌ها", badge: "border-emerald-600/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300" },
   { key: "assignments", label: "تکالیف", badge: "border-cyan-600/25 bg-cyan-500/10 text-cyan-700 dark:border-cyan-400/25 dark:bg-cyan-400/10 dark:text-cyan-300" },
   { key: "fonts", label: "فونت‌ها", badge: "border-sky-600/25 bg-sky-500/10 text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-300" },

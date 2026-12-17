@@ -246,6 +246,23 @@ for CRITICAL in \
   "prisma/migrations/20261219000000_attendee_contact_national_id/migration.sql" \
   "prisma/migrations/20261220000000_subordinate_accounts/migration.sql" \
   "prisma/migrations/20261221000000_installment_interval/migration.sql" \
+  "prisma/migrations/20261222000000_course_exercises/migration.sql" \
+  "prisma/migrations/20261223000000_background_exercise_progress/migration.sql" \
+  "prisma/migrations/20261224000000_playlist_access_hero_symbols/migration.sql" \
+  "src/lib/playlist-access.ts" \
+  "src/app/api/videos/route.ts" \
+  "src/lib/hero-animations.ts" \
+  "prisma/migrations/20261225000000_promo_banner/migration.sql" \
+  "src/lib/promo-banner.ts" \
+  "src/components/site/promo-banner.tsx" \
+  "src/app/api/admin/promo-banners/route.ts" \
+  "src/components/admin/modules/promo-banner-module.tsx" \
+  "src/app/api/admin/homepage-background/route.ts" \
+  "src/app/api/panel/course/[id]/exercises/progress/route.ts" \
+  "src/components/panel/course/exercise-done-toggle.tsx" \
+  "src/app/api/admin/exercises/categories/route.ts" \
+  "src/app/panel/course/[id]/exercises/page.tsx" \
+  "src/components/admin/modules/exercises-module.tsx" \
   "prisma/migrations/migration_lock.toml" \
   "tests/enrollment-flow.cjs" \
   "src/lib/enrollment-duplicates.ts" \

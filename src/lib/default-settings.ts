@@ -35,5 +35,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   // قفل صفحه‌ی ثبت‌نام در دوره‌ها (/register) — مطابق پیش‌فرض‌های اسکیما
   registerLocked: false,
   registerLockMessage: "فعلا دوره جدیدی برای ثبت نام وجود ندارد",
+  // پس‌زمینه‌ی صفحه‌ی اول — پیش‌فرض «اتمی مشبک»
+  homepageBackground: "atomic-lattice",
   updatedAt: new Date(),
 };

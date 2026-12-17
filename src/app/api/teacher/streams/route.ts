@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireTeacher, generateStreamInviteSlug } from "@/lib/teacher";
 import { bad, str } from "@/lib/api-helpers";
+import { parseRichText } from "@/lib/rich/rich-html";
 import {
   invitationViews,
   MAX_STREAM_INVITATIONS,
@@ -123,7 +124,13 @@ export async function POST(req: NextRequest) {
     if (title.length < 2 || title.length > 120) {
       return bad("عنوان کلاس آنلاین باید ۲ تا ۱۲۰ نویسه باشد.");
     }
-    const description = str(body?.description).slice(0, 600);
+    // توضیحات استریم — متن غنی (HTML پاک‌سازی‌شده یا متن ساده)
+    const parsedDescription = parseRichText(body?.description, {
+      field: "توضیحات استریم",
+      max: 600,
+    });
+    if (!parsedDescription.ok) return bad(parsedDescription.error);
+    const description = parsedDescription.value;
 
     const courseIds = Array.isArray(body?.courseIds)
       ? (body.courseIds as unknown[]).map(String)

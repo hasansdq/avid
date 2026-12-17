@@ -9,6 +9,8 @@ import {
   CalendarClock,
   Check,
   ClipboardCheck,
+  Dumbbell,
+  FileQuestion,
   GraduationCap,
   Hourglass,
   Inbox,
@@ -424,9 +426,25 @@ export function CoursePageApp({
               ) : null}
             </div>
 
-            <p className="mt-2 text-sm leading-7 text-muted-foreground">
-              {course.description}
-            </p>
+            {/* — دسترسی سریع: نمونه سوالات و تمرین‌های همین دوره — */}
+            <div className="mt-3 flex flex-wrap gap-2.5">
+              <Link
+                href={`/panel/course/${course.id}/samples`}
+                className="group inline-flex items-center gap-2 rounded-xl border border-orange-500/25 bg-gradient-to-bl from-orange-500/[0.08] to-amber-500/[0.04] px-4 py-2.5 text-xs font-black text-foreground transition-all duration-300 hover:-translate-y-0.5 hover:border-orange-500/45 hover:shadow-lg hover:shadow-orange-500/10 dark:border-orange-400/25 dark:from-orange-400/[0.08] dark:to-amber-400/[0.04]"
+              >
+                <FileQuestion className="size-4 text-orange-600 dark:text-orange-300" />
+                نمونه سوالات
+                <ArrowRight className="size-3.5 opacity-40 transition-transform duration-300 group-hover:opacity-80" />
+              </Link>
+              <Link
+                href={`/panel/course/${course.id}/exercises`}
+                className="group inline-flex items-center gap-2 rounded-xl border border-teal-500/25 bg-gradient-to-bl from-teal-500/[0.08] to-emerald-500/[0.04] px-4 py-2.5 text-xs font-black text-foreground transition-all duration-300 hover:-translate-y-0.5 hover:border-teal-500/45 hover:shadow-lg hover:shadow-teal-500/10 dark:border-teal-400/25 dark:from-teal-400/[0.08] dark:to-emerald-400/[0.04]"
+              >
+                <Dumbbell className="size-4 text-teal-600 dark:text-teal-300" />
+                تمرین‌ها
+                <ArrowRight className="size-3.5 opacity-40 transition-transform duration-300 group-hover:opacity-80" />
+              </Link>
+            </div>
 
             {/* ویژگی‌ها */}
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.7rem] font-bold text-muted-foreground">

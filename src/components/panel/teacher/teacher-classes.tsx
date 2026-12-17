@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { faDate, faDigits } from "@/lib/fa";
 import { cn } from "@/lib/utils";
@@ -588,17 +588,17 @@ export function TeacherClassesSection() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="tcl-desc">توضیحات (اختیاری)</Label>
-                <Textarea
+                <RichTextField
                   id="tcl-desc"
                   value={form.description}
-                  onChange={(e) =>
+                  onChange={(v) =>
                     setForm((prev) =>
-                      prev ? { ...prev, description: e.target.value } : prev
+                      prev ? { ...prev, description: v } : prev
                     )
                   }
                   placeholder="توضیح کوتاه درباره‌ی این کلاس..."
-                  className="min-h-24"
-                  maxLength={400}
+                  minHeight={130}
+                  maxChars={400}
                 />
                 <p className="text-[0.7rem] leading-5 text-muted-foreground">
                   حداکثر ۴۰۰ نویسه — برای کاربران در صفحه‌ی دعوت نمایش داده

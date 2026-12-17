@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextField } from "@/components/rich/rich-text-field";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { faDate, faDigits } from "@/lib/fa";
 import { cn } from "@/lib/utils";
@@ -504,15 +504,15 @@ export function TeacherStreamsSection() {
                 <Label htmlFor="tst-desc" className="text-xs font-bold">
                   توضیحات (اختیاری)
                 </Label>
-                <Textarea
+                <RichTextField
                   id="tst-desc"
                   value={form.description}
-                  onChange={(e) =>
-                    setForm((p) => (p ? { ...p, description: e.target.value } : p))
+                  onChange={(v) =>
+                    setForm((p) => (p ? { ...p, description: v } : p))
                   }
-                  maxLength={600}
                   placeholder="موضوع جلسه، لینک‌های مرتبط و..."
-                  className="min-h-20 rounded-xl text-sm"
+                  minHeight={130}
+                  maxChars={600}
                 />
               </div>
 
