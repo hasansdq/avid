@@ -24,6 +24,8 @@ const { GET: adminAttempts, PATCH: grade } = await import("../src/app/api/admin/
 await import("htmlparser2");
 const { parseExamInput } = await import("../src/lib/exam-io");
 const { PUT: editQuestions } = await import("../src/app/api/admin/exams/[id]/questions/route");
+const { POST: createExam } = await import("../src/app/api/admin/exams/route");
+const { PATCH: editExam } = await import("../src/app/api/admin/exams/[id]/route");
 
 const request = (path: string, cookie = "", method = "GET", payload?: unknown, raw = false) =>
   new NextRequest("http://localhost" + path, {
@@ -124,7 +126,68 @@ try {
   await check(await submit(request(path + "/submit", student, "POST", { attemptId: next.attemptId, answers: {} }), ctx), 200);
   await check(await start(startRequest(), ctx), 409);
   await check(await start(request(path + "/start", other, "POST", {}), ctx), 200);
-  console.log("PASS: exam limits, concurrent start, admin settings, private uploads, file validation, deletion, manual grading and independent users.");
+  // Scheduled, shuffled exams: the same question/option order and answer key survives admin changes.
+  const scheduled = await db.exam.create({ data: {
+    title: "Scheduled", startsAt: new Date(Date.now() + 60000), shuffleOptions: true,
+    shuffleQuestions: true, showReviewResult: false, durationMinutes: 1,
+    questions: { create: [
+      { id: "shuffle-choice", type: "multiple_choice", text: "Choose A", points: 3, options: JSON.stringify({ options: ["A","B","C","D"] }), answer: JSON.stringify({ answer: 0 }) },
+      { id: "shuffle-essay", type: "essay", text: "Essay", points: 2 },
+    ] },
+  } });
+  const sc = { params: Promise.resolve({ id: scheduled.id }) };
+  const sp = "/api/panel/exams/" + scheduled.id;
+  const sr = () => request(sp + "/start", student, "POST", {});
+  await check(await start(sr(), sc), 403);
+  await db.exam.update({ where: { id: scheduled.id }, data: { startsAt: null } });
+  const shown = await check(await start(sr(), sc), 200);
+  const displayedIndex = shown.questions.find((q: { id: string }) => q.id === "shuffle-choice").options.options.indexOf("A");
+  assert.ok(displayedIndex >= 0);
+  assert.equal("answer" in shown.questions[0], false);
+  assert.equal("examSnapshot" in shown, false);
+  await db.exam.update({ where: { id: scheduled.id }, data: { shuffleOptions: false, shuffleQuestions: false, durationMinutes: 30, showReviewResult: true } });
+  await db.examQuestion.update({ where: { id: "shuffle-choice" }, data: { options: JSON.stringify({ options: ["B","C"] }), answer: JSON.stringify({ answer: 1 }), points: 9 } });
+  const again = await check(await start(sr(), sc), 200);
+  assert.deepEqual(again.questions, shown.questions);
+  assert.equal(again.exam.durationMinutes, 1);
+  const shuffled = await check(await submit(request(sp + "/submit", student, "POST", { attemptId: shown.attemptId, answers: { "shuffle-choice": displayedIndex } }), sc), 200);
+  assert.equal(shuffled.autoScore, 3);
+  assert.equal(shuffled.totalPoints, 5);
+  assert.equal(shuffled.showReviewResult, false);
+  assert.equal(shuffled.showCorrectAnswers, false);
+  assert.ok(shuffled.review.every((q: { correct: unknown; earned: number; correctAnswer: unknown }) => q.correct === null && q.earned === 0 && q.correctAnswer === null));
+  await check(await grade(request("/api/admin/exams", administrator, "PATCH", { attemptId: shown.attemptId, grades: { "shuffle-choice": 3, "shuffle-essay": 2 } }), sc), 200);
+
+  // Deadline: old unanswered attempt cannot add newly entered text after grace.
+  const timed = await db.exam.create({ data: { title: "Timed", durationMinutes: 1, questions: { create: { id: "late-q", type: "multiple_choice", text: "Choose", points: 1, options: '{"options":["A","B"]}', answer: '{"answer":0}' } } } });
+  const tc = { params: Promise.resolve({ id: timed.id }) };
+  const ts = await check(await start(request("/api/panel/exams/" + timed.id + "/start", student, "POST", {}), tc), 200);
+  await db.examAttempt.update({ where: { id: ts.attemptId }, data: { startedAt: new Date(Date.now() - 95000) } });
+  const late = await check(await submit(request("/api/panel/exams/" + timed.id + "/submit", student, "POST", { attemptId: ts.attemptId, answers: { "late-q": 0 } }), tc), 200);
+  assert.equal(late.expired, true);
+  assert.equal(late.autoScore, 0);
+
+  // A group-scoped link must not turn into an unrestricted course link after group deletion.
+  const course = await db.course.create({ data: { title: "Test course", description: "", groups: { create: { title: "Group A" } } }, include: { groups: true } });
+  const group = course.groups[0];
+  const adminCreate = (courses: { courseId: string; groupId: string }[]) => createExam(request("/api/admin/exams", administrator, "POST", { title: "Group exam", accessType: "course", courses }));
+  const countBefore = await db.exam.count();
+  await check(await adminCreate([{ courseId: course.id, groupId: "invalid-group" }]), 400);
+  assert.equal(await db.exam.count(), countBefore);
+  const linked = await check(await adminCreate([{ courseId: course.id, groupId: group.id }]), 201);
+  assert.equal(linked.courseId, null);
+  const lc = { params: Promise.resolve({ id: linked.id }) };
+  await check(await editExam(request("/api/admin/exams/" + linked.id, administrator, "PATCH", { title: "Invalid edit", accessType: "course", courses: [{ courseId: course.id, groupId: "bad" }] }), lc), 400);
+  assert.equal((await db.exam.findUniqueOrThrow({ where: { id: linked.id } })).title, "Group exam");
+  assert.equal(await db.examCourseLink.count({ where: { examId: linked.id } }), 1);
+  await db.examQuestion.create({ data: { examId: linked.id, type: "essay", text: "Answer" } });
+  await db.enrollment.create({ data: { name: "Student", phone: "student", course: course.title, groupId: group.id, userId: "student", learnerList: true } });
+  await check(await start(request("/api/panel/exams/" + linked.id + "/start", other, "POST", {}), lc), 403);
+  await check(await start(request("/api/panel/exams/" + linked.id + "/start", student, "POST", {}), lc), 200);
+  await db.courseGroup.delete({ where: { id: group.id } });
+  await check(await start(request("/api/panel/exams/" + linked.id + "/start", student, "POST", {}), lc), 403);
+
+  console.log("PASS: existing exam limits and attachments, scheduled start, immutable questions/shuffle, restricted review, deadline, transactional course links and group access.");
 } finally {
   await db.$disconnect();
   rmSync(dir, { recursive: true, force: true });

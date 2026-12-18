@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   Calculator,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -20,6 +21,7 @@ import {
   Clock,
   Globe,
   GraduationCap,
+  GripVertical,
   KeyRound,
   Layers,
   Library,
@@ -31,12 +33,36 @@ import {
   Timer,
   Trash2,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { uploadWithProgress } from "@/lib/upload-client";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
+import { JalaliDateTimeField } from "@/components/admin/shared/jalali-datetime-field";
+import { formatTehranJalali } from "@/lib/promo-banner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import {
   Dialog,
   DialogContent,
@@ -47,6 +73,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -81,9 +108,11 @@ import {
   SortableRows,
   SortableTableRow,
 } from "@/components/admin/shared/sortable-rows";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { btnGradient } from "@/components/admin/shared/styles";
 import { TableSkeleton } from "@/components/admin/shared/table-skeleton";
-import type { ExamAttempt, ExamQuestion, ExamWithStats } from "../types";
+import type { ExamAttempt, ExamCourseLinkInfo, ExamQuestion, ExamWithStats } from "../types";
 import {
   ACCESS_TYPES,
   ACCESS_TYPE_LABELS,
@@ -110,18 +139,36 @@ interface ExamForm {
   description: string;
   accessType: ExamAccessType;
   courseId: string;
+  /** پیوندهای چنددوره‌ای (accessType=course) — یک یا چند دوره/گروه زمانی */
+  courseLinks: CourseLinkDraft[];
   classId: string;
   password: string;
   durationMinutes: string;
   maxAttempts: string;
   allowBack: boolean;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  showReviewResult: boolean;
   published: boolean;
+  /** زمان شروع زمان‌دار (ISO) — خالی یعنی فعال بلافاصله */
+  startsAt: string;
+}
+
+/** پیوند دوره/گروه زمانی در فرم آزمون */
+interface CourseLinkDraft {
+  courseId: string;
+  /** null = تمام فراگیران دوره؛ وگرنه فقط فراگیران همان گروه زمانی */
+  groupId: string | null;
 }
 
 /** پیش‌نام آزمون برای انتخاب دوره */
 interface CourseOption {
   id: string;
   title: string;
+  /** online | inperson | hybrid — برای برچسب «حضوری/آنلاین» در انتخابگر */
+  type?: string;
+  /** گروه‌های زمان‌بندی دوره (بخش حضوری) */
+  groups?: { id: string; title: string; schedule: string }[];
 }
 
 /** پیش‌نام آزمون برای انتخاب کلاس */
@@ -141,6 +188,8 @@ interface QuestionDraft {
   points: string;
   options: QuestionOptions;
   answer: QuestionAnswer;
+  /** true = تغییرات ذخیره‌نشده (دکمه‌ی ثبت لازم) — سوال جدید همیشه true است */
+  dirty?: boolean;
 }
 
 let draftSeq = 0;
@@ -164,6 +213,7 @@ function draftFromQuestion(q: ExamQuestion): QuestionDraft {
     points: String(q.points),
     options: parseJsonField<QuestionOptions>(q.options, {}),
     answer: parseJsonField<QuestionAnswer>(q.answer, {}),
+    dirty: false,
   };
 }
 
@@ -178,6 +228,11 @@ function draftToPayload(d: QuestionDraft) {
     options: d.options,
     answer: d.answer,
   };
+}
+
+/** برچسب یک پیوند دوره/گروه زمانی برای نمایش در جدول آزمون‌ها */
+function examLinkLabel(l: ExamCourseLinkInfo): string {
+  return l.group ? `${l.course.title} — ${l.group.title}` : l.course.title;
 }
 
 /* ————————————————— نشان نوع دسترسی ————————————————— */
@@ -226,6 +281,258 @@ export function AccessBadge({ type }: { type: string }) {
   );
 }
 
+/* ————————————————— انتخابگر دوره‌های هدف (چندانتخابی + جستجو) ————————————————— */
+
+/** برچسب نوع دوره برای نمایش در انتخابگر */
+function courseTypeLabel(type?: string): string {
+  if (type === "inperson") return "حضوری";
+  if (type === "hybrid") return "ترکیبی";
+  return "آنلاین";
+}
+
+/**
+ * انتخاب چند دوره / گروه زمانی برای آزمون دوره‌ای — با جستجو.
+ * «تمام دوره» = همه‌ی فراگیران دوره؛ انتخاب گروه زمانی = فقط فراگیران
+ * همان گروه (دوره‌های حضوری/ترکیبی دارای گروه‌اند).
+ */
+function CourseMultiPicker({
+  courses,
+  value,
+  onChange,
+}: {
+  courses: CourseOption[];
+  value: CourseLinkDraft[];
+  onChange: (next: CourseLinkDraft[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const has = (courseId: string, groupId: string | null) =>
+    value.some(
+      (l) => l.courseId === courseId && (l.groupId ?? null) === groupId
+    );
+  const toggle = (courseId: string, groupId: string | null) => {
+    onChange(
+      has(courseId, groupId)
+        ? value.filter(
+            (l) =>
+              !(
+                l.courseId === courseId &&
+                (l.groupId ?? null) === groupId
+              )
+          )
+        : [...value, { courseId, groupId }]
+    );
+  };
+
+  const courseTitle = (courseId: string) =>
+    courses.find((c) => c.id === courseId)?.title ?? "دوره";
+  const groupTitle = (courseId: string, groupId: string) =>
+    courses
+      .find((c) => c.id === courseId)
+      ?.groups?.find((g) => g.id === groupId)?.title ?? "";
+
+  return (
+    <div className="space-y-2">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            role="combobox"
+            aria-expanded={open}
+            aria-controls="exam-course-picker-list"
+            className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-foreground/[0.14] bg-transparent px-3 text-sm transition-colors hover:border-teal-500/40 dark:border-white/[0.14]"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <GraduationCap className="size-4 shrink-0 text-muted-foreground" />
+              {value.length === 0 ? (
+                <span className="truncate text-muted-foreground">
+                  انتخاب دوره‌ها و گروه‌های زمانی…
+                </span>
+              ) : (
+                <span className="truncate font-bold text-foreground">
+                  {value.length === 1
+                    ? courseTitle(value[0].courseId) +
+                      (value[0].groupId
+                        ? ` — ${groupTitle(value[0].courseId, value[0].groupId)}`
+                        : "")
+                    : `${faDigits(value.length)} دوره / گروه زمانی`}
+                </span>
+              )}
+            </span>
+            <ChevronDown
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform",
+                open && "rotate-180"
+              )}
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          className="w-[var(--radix-popover-trigger-width)] rounded-xl p-0"
+          align="start"
+          dir="rtl"
+        >
+          <Command>
+            <CommandInput placeholder="جستجوی نام دوره یا گروه زمانی…" />
+            <CommandList id="exam-course-picker-list" className="max-h-72">
+              <CommandEmpty>دوره‌ای یافت نشد.</CommandEmpty>
+              {courses.map((c) => (
+                <CommandGroup
+                  key={c.id}
+                  heading={`${c.title} · ${courseTypeLabel(c.type)}`}
+                >
+                  <CommandItem
+                    value={`${c.title} تمام دوره همه فراگیران ${courseTypeLabel(c.type)}`}
+                    onSelect={() => toggle(c.id, null)}
+                    className="gap-2"
+                  >
+                    <Checkbox
+                      checked={has(c.id, null)}
+                      className="pointer-events-none"
+                      aria-hidden
+                    />
+                    <span className="text-sm font-bold">تمام دوره (همه‌ی فراگیران)</span>
+                  </CommandItem>
+                  {(c.groups ?? []).map((g) => (
+                    <CommandItem
+                      key={g.id}
+                      value={`${c.title} ${g.title} ${g.schedule} گروه زمانی`}
+                      onSelect={() => toggle(c.id, g.id)}
+                      className="gap-2"
+                    >
+                      <Checkbox
+                        checked={has(c.id, g.id)}
+                        className="pointer-events-none"
+                        aria-hidden
+                      />
+                      <span className="min-w-0 flex-1 text-xs leading-5">
+                        <span className="font-bold">{g.title}</span>
+                        {g.schedule ? (
+                          <span className="text-muted-foreground">
+                            {" "}
+                            — {g.schedule}
+                          </span>
+                        ) : null}
+                      </span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ))}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+
+      {/* برچسب‌های انتخاب‌شده — با دکمه‌ی حذف */}
+      {value.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((l) => {
+            const label = l.groupId
+              ? `${courseTitle(l.courseId)} — ${groupTitle(l.courseId, l.groupId)}`
+              : courseTitle(l.courseId);
+            return (
+              <span
+                key={`${l.courseId}:${l.groupId ?? "all"}`}
+                className="flex items-center gap-1 rounded-lg border border-teal-500/30 bg-teal-500/10 px-2 py-1 text-xs font-bold text-teal-700 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-300"
+              >
+                {label}
+                <button
+                  type="button"
+                  onClick={() => toggle(l.courseId, l.groupId)}
+                  aria-label={`حذف ${label}`}
+                  className="rounded-md p-0.5 transition-colors hover:bg-teal-500/20"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* ————————————————— انتخابگر کلاس هدف (تکانتخابی + جستجو) ————————————————— */
+
+/** انتخاب کلاس هدف آزمون کلاسی — با جستجو در عنوان کلاس */
+function ClassSearchSelect({
+  classes,
+  value,
+  onChange,
+}: {
+  classes: ClassOption[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = classes.find((c) => c.id === value) ?? null;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="exam-class-picker-list"
+          className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-foreground/[0.14] bg-transparent px-3 text-sm transition-colors hover:border-teal-500/40 dark:border-white/[0.14]"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Users className="size-4 shrink-0 text-muted-foreground" />
+            {selected ? (
+              <span className="truncate font-bold text-foreground">
+                {selected.title}
+              </span>
+            ) : (
+              <span className="truncate text-muted-foreground">
+                کلاسی انتخاب کنید…
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            className={cn(
+              "size-4 shrink-0 text-muted-foreground transition-transform",
+              open && "rotate-180"
+            )}
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-[var(--radix-popover-trigger-width)] rounded-xl p-0"
+        align="start"
+        dir="rtl"
+      >
+        <Command>
+          <CommandInput placeholder="جستجوی کلاس…" />
+          <CommandList id="exam-class-picker-list" className="max-h-64">
+            <CommandEmpty>کلاسی یافت نشد.</CommandEmpty>
+            {classes.map((c) => (
+              <CommandItem
+                key={c.id}
+                value={c.title}
+                onSelect={() => {
+                  onChange(c.id);
+                  setOpen(false);
+                }}
+                className="gap-2"
+              >
+                <CheckCircle2
+                  className={cn(
+                    "size-4 shrink-0 text-teal-600 dark:text-teal-300",
+                    value === c.id ? "opacity-100" : "opacity-0"
+                  )}
+                />
+                <span className="text-sm font-bold">{c.title}</span>
+              </CommandItem>
+            ))}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /* ————————————————— فیلد ویدئو (آدرس یا آپلود) ————————————————— */
 
 const VIDEO_ACCEPT =
@@ -246,6 +553,7 @@ function VideoUrlField({
   hint?: string;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [pct, setPct] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   // آدرس آپلود از بافت — ادمین/استاد را از هم جدا می‌کند
   const uploadUrl = useUploadUrl();
@@ -257,6 +565,7 @@ function VideoUrlField({
       return;
     }
     setUploading(true);
+    setPct(0);
     try {
       const body = new FormData();
       body.append("file", file);
@@ -264,14 +573,10 @@ function VideoUrlField({
       // فیلد kind نمی‌فرستاد و آپلود mp4/webm ناموفق بود.
       body.append("kind", "video");
       body.append("section", "exams");
-      const res = await fetch(uploadUrl, { method: "POST", body });
-      const data = (await res.json().catch(() => null)) as {
-        url?: string;
-        error?: string;
-      } | null;
-      if (!res.ok || !data?.url) {
-        throw new Error(data?.error ?? "خطا در بارگذاری ویدئو.");
-      }
+      const data = await uploadWithProgress<{ url?: string }>(uploadUrl, body, {
+        onProgress: (p) => setPct(p.percent),
+      });
+      if (!data?.url) throw new Error("خطا در بارگذاری ویدئو.");
       onChange(data.url);
       toast.success("ویدئو بارگذاری شد");
     } catch (error) {
@@ -280,6 +585,7 @@ function VideoUrlField({
       );
     } finally {
       setUploading(false);
+      setPct(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   }
@@ -324,6 +630,9 @@ function VideoUrlField({
           }}
         />
       </div>
+      {pct !== null ? (
+        <UploadProgressBar percent={pct} label="در حال بارگذاری ویدئو…" />
+      ) : null}
       {hint ? (
         <p className="text-[0.7rem] leading-5 text-muted-foreground">{hint}</p>
       ) : null}
@@ -434,11 +743,28 @@ export function ExamsModule() {
       setLoading(true);
       const [examList, courseList, classList] = await Promise.all([
         apiFetch<ExamWithStats[]>("/api/admin/exams"),
-        apiFetch<CourseOption[]>("/api/admin/courses"),
+        apiFetch<
+          (CourseOption & {
+            type?: string;
+            groups?: { id: string; title: string; schedule: string }[];
+          })[]
+        >("/api/admin/courses"),
         apiFetch<ClassOption[]>("/api/admin/classes"),
       ]);
       setExams(examList);
-      setCourses(courseList.map((c) => ({ id: c.id, title: c.title })));
+      // گروه‌های زمان‌بندی و نوع دوره برای انتخابگر چنددوره‌ای نگه داشته می‌شوند
+      setCourses(
+        courseList.map((c) => ({
+          id: c.id,
+          title: c.title,
+          type: c.type,
+          groups: (c.groups ?? []).map((g) => ({
+            id: g.id,
+            title: g.title,
+            schedule: g.schedule,
+          })),
+        }))
+      );
       setClasses(classList.map((c) => ({ id: c.id, title: c.title })));
     } catch (error) {
       toastApiError(error);
@@ -460,29 +786,52 @@ export function ExamsModule() {
       description: "",
       accessType: "open",
       courseId: "",
+      courseLinks: [],
       classId: "",
       password: "",
       durationMinutes: "0",
       maxAttempts: "1",
       allowBack: true,
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      showReviewResult: true,
       published: true,
+      startsAt: "",
     });
     setExamDialogOpen(true);
   }
 
   function openEdit(exam: ExamWithStats) {
     setEditing(exam);
+    // پیوندهای چنددوره‌ای — آزمون قدیمیِ تک‌دوره با همان courseId مقداردهی می‌شود
+    const links: CourseLinkDraft[] =
+      exam.courseLinks && exam.courseLinks.length > 0
+        ? exam.courseLinks.map((l) => ({
+            courseId: l.courseId,
+            groupId: l.groupId,
+          }))
+        : exam.courseId && exam.accessType === "course"
+          ? [{ courseId: exam.courseId, groupId: null }]
+          : [];
     setForm({
       title: exam.title,
       description: exam.description,
       accessType: (exam.accessType as ExamAccessType) ?? "open",
       courseId: exam.courseId ?? "",
+      courseLinks: links,
       classId: exam.classId ?? "",
       password: exam.password ?? "",
       durationMinutes: String(exam.durationMinutes ?? 0),
       maxAttempts: String(exam.maxAttempts ?? 1),
       allowBack: exam.allowBack ?? true,
+      shuffleQuestions: exam.shuffleQuestions ?? false,
+      shuffleOptions: exam.shuffleOptions ?? false,
+      showReviewResult: exam.showReviewResult ?? true,
       published: exam.published,
+      // تاریخ از API به‌صورت رشته‌ی ISO می‌رسد — new Date هر دو حالت را می‌پذیرد
+      startsAt: exam.startsAt
+        ? new Date(exam.startsAt as unknown as string | Date).toISOString()
+        : "",
     });
     setExamDialogOpen(true);
   }
@@ -496,8 +845,8 @@ export function ExamsModule() {
       toast.error("عنوان آزمون حداقل ۲ نویسه است.");
       return;
     }
-    if (form.accessType === "course" && !form.courseId) {
-      toast.error("آزمون دوره باید به یک دوره متصل باشد.");
+    if (form.accessType === "course" && form.courseLinks.length === 0) {
+      toast.error("حداقل یک دوره (یا گروه زمانی) برای آزمون دوره انتخاب کنید.");
       return;
     }
     if (form.accessType === "class" && !form.classId) {
@@ -514,13 +863,21 @@ export function ExamsModule() {
         title: form.title,
         description: form.description,
         accessType: form.accessType,
-        courseId: form.courseId || "",
-        classId: form.classId || "",
+        courseId:
+          form.accessType === "course"
+            ? form.courseLinks[0]?.courseId ?? ""
+            : "",
+        courses: form.courseLinks,
+        classId: form.classId,
         password: form.password,
         durationMinutes: form.durationMinutes,
         maxAttempts: form.maxAttempts,
         allowBack: form.allowBack,
+        shuffleQuestions: form.shuffleQuestions,
+        shuffleOptions: form.shuffleOptions,
+        showReviewResult: form.showReviewResult,
         published: form.published,
+        startsAt: form.startsAt,
       };
       if (editing) {
         await apiFetch(`/api/admin/exams/${editing.id}`, {
@@ -557,12 +914,27 @@ export function ExamsModule() {
           description: exam.description,
           accessType: exam.accessType,
           courseId: exam.courseId ?? "",
+          // پیوندهای چنددوره‌ای باید در سوییچ انتشار حفظ شوند (PATCH بازنویسی کامل است)
+          courses:
+            exam.courseLinks && exam.courseLinks.length > 0
+              ? exam.courseLinks.map((l) => ({
+                  courseId: l.courseId,
+                  groupId: l.groupId,
+                }))
+              : [],
           classId: exam.classId ?? "",
           password: exam.password ?? "",
           durationMinutes: exam.durationMinutes,
           allowBack: exam.allowBack ?? true,
           maxAttempts: exam.maxAttempts,
+          shuffleQuestions: exam.shuffleQuestions ?? false,
+          shuffleOptions: exam.shuffleOptions ?? false,
+          showReviewResult: exam.showReviewResult ?? true,
           published: next,
+          // زمان‌بندی شروع باید در سوییچ انتشار حفظ شود (PATCH بازنویسی کامل است)
+          startsAt: exam.startsAt
+            ? new Date(exam.startsAt as unknown as string | Date).toISOString()
+            : "",
         }),
       });
       setExams(
@@ -754,13 +1126,39 @@ export function ExamsModule() {
                           {faDigits(exam.durationMinutes)} دقیقه
                         </span>
                       ) : null}
+                      {exam.startsAt &&
+                      new Date(exam.startsAt as unknown as string | Date).getTime() >
+                        Date.now() ? (
+                        <span className="flex items-center gap-1 text-[0.65rem] font-bold text-amber-600 dark:text-amber-300">
+                          <CalendarClock className="size-3" />
+                          شروع زمان‌دار: {formatTehranJalali(new Date(exam.startsAt as unknown as string | Date))}
+                        </span>
+                      ) : null}
                     </div>
                   </TableCell>
                   <TableCell>
                     <AccessBadge type={exam.accessType} />
                   </TableCell>
                   <TableCell>
-                    {exam.course?.title ? (
+                    {exam.courseLinks && exam.courseLinks.length > 0 ? (
+                      <span className="flex max-w-56 flex-col items-start gap-1 text-sm text-muted-foreground">
+                        <span className="flex items-center gap-1.5">
+                          <LinkIcon className="size-3.5 shrink-0" />
+                          {exam.courseLinks.length === 1 ? (
+                            examLinkLabel(exam.courseLinks[0])
+                          ) : (
+                            <span className="font-bold text-foreground">
+                              {faDigits(exam.courseLinks.length)} دوره / گروه
+                            </span>
+                          )}
+                        </span>
+                        {exam.courseLinks.length > 1 ? (
+                          <span className="text-[0.65rem] leading-4">
+                            {exam.courseLinks.map(examLinkLabel).join("، ")}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : exam.course?.title ? (
                       <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <LinkIcon className="size-3.5" />
                         {exam.course.title}
@@ -904,7 +1302,25 @@ export function ExamsModule() {
                         <AccessBadge type={exam.accessType} />
                       </TableCell>
                       <TableCell>
-                        {exam.course?.title ? (
+                        {exam.courseLinks && exam.courseLinks.length > 0 ? (
+                          <span className="flex max-w-56 flex-col items-start gap-1 text-sm text-muted-foreground">
+                            <span className="flex items-center gap-1.5">
+                              <LinkIcon className="size-3.5 shrink-0" />
+                              {exam.courseLinks.length === 1 ? (
+                                examLinkLabel(exam.courseLinks[0])
+                              ) : (
+                                <span className="font-bold text-foreground">
+                                  {faDigits(exam.courseLinks.length)} دوره / گروه
+                                </span>
+                              )}
+                            </span>
+                            {exam.courseLinks.length > 1 ? (
+                              <span className="text-[0.65rem] leading-4">
+                                {exam.courseLinks.map(examLinkLabel).join("، ")}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : exam.course?.title ? (
                           <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
                             <LinkIcon className="size-3.5" />
                             {exam.course.title}
@@ -1034,7 +1450,10 @@ export function ExamsModule() {
                         type="button"
                         onClick={() => {
                           set("accessType", type);
-                          if (type !== "course") set("courseId", "");
+                          if (type !== "course") {
+                            set("courseId", "");
+                            set("courseLinks", []);
+                          }
                           if (type !== "class") set("classId", "");
                           if (type !== "password") set("password", "");
                         }}
@@ -1059,7 +1478,7 @@ export function ExamsModule() {
                         </span>
                         <span className="text-[0.6rem] leading-4 text-muted-foreground">
                           {type === "course"
-                            ? "فقط اعضای همان دوره"
+                            ? "فراگیران دوره‌های انتخابی"
                             : type === "open"
                               ? "همه‌ی کاربران"
                               : type === "class"
@@ -1074,49 +1493,42 @@ export function ExamsModule() {
 
               {form.accessType === "course" ? (
                 <div className="space-y-2">
-                  <Label>دوره‌ی متصل</Label>
-                  <Select
-                    value={form.courseId}
-                    onValueChange={(v) => set("courseId", v)}
-                  >
-                    <SelectTrigger dir="rtl" className="w-full">
-                      <SelectValue placeholder="دوره‌ای انتخاب کنید..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(courses ?? []).map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Label>دوره‌های هدف (چندانتخابی)</Label>
+                  <CourseMultiPicker
+                    courses={courses ?? []}
+                    value={form.courseLinks}
+                    onChange={(links) => {
+                      set("courseLinks", links);
+                      set("courseId", links[0]?.courseId ?? "");
+                    }}
+                  />
                   <p className="text-[0.7rem] leading-5 text-muted-foreground">
-                    آزمون فقط به اعضای ثبت‌نام‌شده‌ی این دوره نمایش داده می‌شود.
+                    آزمون برای فراگیران دوره‌های انتخاب‌شده نمایش داده می‌شود؛ با
+                    انتخاب «گروه زمانی» می‌توانید آزمون را فقط به فراگیران همان
+                    گروه محدود کنید. با تایپ در کادر، دوره یا گروه زمانی موردنظر
+                    را جستجو کنید.
                   </p>
+                  {(courses ?? []).length === 0 ? (
+                    <p className="text-[0.7rem] font-bold leading-5 text-amber-600 dark:text-amber-300">
+                      هنوز دوره‌ای ساخته نشده است؛ از ماژول «دوره‌ها» اولین دوره
+                      را بسازید.
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
 
               {form.accessType === "class" ? (
                 <div className="space-y-2">
                   <Label>کلاس هدف</Label>
-                  <Select
+                  <ClassSearchSelect
+                    classes={classes ?? []}
                     value={form.classId}
-                    onValueChange={(v) => set("classId", v)}
-                  >
-                    <SelectTrigger dir="rtl" className="w-full">
-                      <SelectValue placeholder="کلاسی انتخاب کنید..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(classes ?? []).map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    onChange={(v) => set("classId", v)}
+                  />
                   <p className="text-[0.7rem] leading-5 text-muted-foreground">
                     آزمون فقط برای اعضای همین کلاس در پنل کاربری نمایش داده
-                    می‌شود؛ سایر کاربران آن را نمی‌بینند و نمی‌توانند باز کنند.
+                    می‌شود؛ سایر کاربران آن را نمی‌بینند و نمی‌توانند باز کنند. با
+                    تایپ در کادر، کلاس موردنظر را جستجو کنید.
                   </p>
                   {(classes ?? []).length === 0 ? (
                     <p className="text-[0.7rem] font-bold leading-5 text-amber-600 dark:text-amber-300">
@@ -1170,6 +1582,19 @@ export function ExamsModule() {
                 </div>
               </div>
 
+              {/* زمان شروع زمان‌دار (اختیاری) — تقویم شمسی + ساعت تهران */}
+              <JalaliDateTimeField
+                id="exam-starts-at"
+                label="زمان شروع آزمون (اختیاری — به وقت تهران)"
+                value={form.startsAt}
+                onChange={(v) => set("startsAt", v)}
+              />
+              <p className="-mt-1 text-[0.7rem] leading-5 text-muted-foreground">
+                خالی یعنی آزمون بلافاصله فعال است؛ اگر تعیین کنید، آزمون در پنل
+                کاربر با تایمر معکوس نمایش داده می‌شود و فقط در همان لحظه قابل
+                شروع خواهد بود.
+              </p>
+
               <div className="space-y-2">
                 <Label htmlFor="exam-max-attempts">حداکثر دفعات مجاز شرکت هر کاربر</Label>
                 <Input id="exam-max-attempts" type="number" min={1} max={100} step={1} value={form.maxAttempts} onChange={(e) => set("maxAttempts", e.target.value)} />
@@ -1203,6 +1628,97 @@ export function ExamsModule() {
                     )}
                   >
                     {form.allowBack ? "با بازگشت" : "بدون بازگشت"}
+                  </span>
+                </div>
+              </div>
+              {/* سوییچ: ترتیب تصادفی سوالات برای هر کاربر */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                <div className="min-w-0 space-y-0.5">
+                  <Label htmlFor="exam-shuffle-questions" className="text-xs">
+                    ترتیب تصادفی سوالات
+                  </Label>
+                  <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                    روشن: ترتیب نمایش سوالات برای هر کاربر جداگانه و تصادفی
+                    است (در ادامه‌ی آزمون ثابت می‌ماند) · خاموش: همان ترتیب
+                    لیست مدیریت.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-center gap-1">
+                  <Switch
+                    id="exam-shuffle-questions"
+                    checked={form.shuffleQuestions}
+                    onCheckedChange={(next) => set("shuffleQuestions", next)}
+                    aria-label="ترتیب تصادفی سوالات"
+                  />
+                  <span
+                    className={cn(
+                      "text-[0.6rem] font-black whitespace-nowrap",
+                      form.shuffleQuestions
+                        ? "text-teal-600 dark:text-teal-300"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {form.shuffleQuestions ? "تصادفی" : "ثابت"}
+                  </span>
+                </div>
+              </div>
+              {/* سوییچ: ترتیب تصادفی گزینه‌های چهارگزینه‌ای */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                <div className="min-w-0 space-y-0.5">
+                  <Label htmlFor="exam-shuffle-options" className="text-xs">
+                    ترتیب تصادفی گزینه‌ها
+                  </Label>
+                  <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                    روشن: گزینه‌های سوالات چهارگزینه‌ای برای هر کاربر به‌هم
+                    می‌ریزد · پاسخ صحیح و تصحیح خودکار تغییری نمی‌کند.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-center gap-1">
+                  <Switch
+                    id="exam-shuffle-options"
+                    checked={form.shuffleOptions}
+                    onCheckedChange={(next) => set("shuffleOptions", next)}
+                    aria-label="ترتیب تصادفی گزینه‌ها"
+                  />
+                  <span
+                    className={cn(
+                      "text-[0.6rem] font-black whitespace-nowrap",
+                      form.shuffleOptions
+                        ? "text-teal-600 dark:text-teal-300"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {form.shuffleOptions ? "تصادفی" : "ثابت"}
+                  </span>
+                </div>
+              </div>
+              {/* سوییچ: نمایش درست/نادرست در مرور پاسخ‌ها */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                <div className="min-w-0 space-y-0.5">
+                  <Label htmlFor="exam-show-review" className="text-xs">
+                    نمایش درست/نادرست در مرور پاسخ‌ها
+                  </Label>
+                  <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                    خاموش: در برگه‌ی مرور پس از ثبت، نشان «درست/نادرست» و نمره‌ی
+                    هر سوال نمایش داده نمی‌شود (فقط پاسخ شما).
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-center gap-1">
+                  <Switch
+                    id="exam-show-review"
+                    checked={form.showReviewResult}
+                    onCheckedChange={(next) => set("showReviewResult", next)}
+                    aria-label="نمایش درست یا نادرست در مرور پاسخ‌ها"
+                  />
+                  <span
+                    className={cn(
+                      "text-[0.6rem] font-black whitespace-nowrap",
+                      form.showReviewResult
+                        ? "text-teal-600 dark:text-teal-300"
+                        : "text-amber-600 dark:text-amber-300"
+                    )}
+                  >
+                    {form.showReviewResult ? "نمایش" : "مخفی"}
                   </span>
                 </div>
               </div>
@@ -1346,10 +1862,46 @@ export function QuestionsEditor({
   /** مسیر ریشه‌ی API آزمون (بدون اسلش پایانی) */
   apiBase?: string;
 }) {
-  const [drafts, setDrafts] = useState<QuestionDraft[] | null>(null);
+  const [drafts, setDraftsState] = useState<QuestionDraft[] | null>(null);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [newType, setNewType] = useState<QuestionType>("multiple_choice");
+  /** ذخیره‌ی گروهی (ثبت همه و بستن) */
   const [saving, setSaving] = useState(false);
+  /** کلید سوال‌هایی که ثبت لحظه‌ای‌شان در حال ارسال است */
+  const [savingKeys, setSavingKeysState] = useState<ReadonlySet<string>>(
+    new Set()
+  );
+  /** تأیید بستن پنجره با وجود سوال ثبت‌نشده */
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  /* ————— آینه‌ی همیشه‌به‌روز فهرست سوال‌ها —————
+   * ثبتِ سوال‌ها بلافاصله در دیتابیس اعمال می‌شود؛ توابع async باید همیشه
+   * آخرین وضعیت را ببینند (نه وضعیتِ رندرِ زمان فراخوانی). */
+  const draftsRef = useRef<QuestionDraft[] | null>(null);
+  const setDrafts = useCallback(
+    (
+      next:
+        | QuestionDraft[] | null
+        | ((prev: QuestionDraft[] | null) => QuestionDraft[] | null)
+    ) => {
+      setDraftsState(() => {
+        const value =
+          typeof next === "function"
+            ? next(draftsRef.current)
+            : next;
+        draftsRef.current = value;
+        return value;
+      });
+    },
+    []
+  );
+
+  const savingKeysRef = useRef<ReadonlySet<string>>(new Set());
+  const setSavingKeys = useCallback((next: ReadonlySet<string>) => {
+    savingKeysRef.current = next;
+    setSavingKeysState(next);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1390,9 +1942,23 @@ export function QuestionsEditor({
     );
   }
 
+  /** جمع نمره‌ی همه‌ی سوالات — بالای ستون نمره‌ها نمایش داده می‌شود */
+  const totalPoints = drafts.reduce((sum, d) => sum + toFloat(d.points), 0);
+  const totalPointsLabel = String(parseFloat(totalPoints.toFixed(2)));
+
+  /** سوال تغییر کرده یا ثبت نشده است؟ */
+  const isDirtyDraft = (d: QuestionDraft) => d.dirty || !d.id;
+  /** سوال کاملاً خالی است؟ (نه متن، نه تصویر، نه ویدئو) — ثبت‌شدنی نیست */
+  const isTriviallyEmpty = (d: QuestionDraft) =>
+    !richTextPreview(d.text.trim()) && !d.image.trim() && !d.video.trim();
+
   const update = (key: string, patch: Partial<QuestionDraft>) =>
     setDrafts((prev) =>
-      prev ? prev.map((d) => (d.key === key ? { ...d, ...patch } : d)) : prev
+      prev
+        ? prev.map((d) =>
+            d.key === key ? { ...d, ...patch, dirty: true } : d
+          )
+        : prev
     );
   const updateOptions = (key: string, patch: Record<string, unknown>) =>
     setDrafts((prev) =>
@@ -1402,6 +1968,7 @@ export function QuestionsEditor({
               ? {
                   ...d,
                   options: { ...d.options, ...patch } as QuestionOptions,
+                  dirty: true,
                 }
               : d
           )
@@ -1412,13 +1979,96 @@ export function QuestionsEditor({
       prev
         ? prev.map((d) =>
             d.key === key
-              ? { ...d, answer: { ...d.answer, ...patch } as QuestionAnswer }
+              ? {
+                  ...d,
+                  answer: { ...d.answer, ...patch } as QuestionAnswer,
+                  dirty: true,
+                }
               : d
           )
         : prev
     );
 
-  function addQuestion() {
+  /* ————— ثبت لحظه‌ای یک سوال —————
+   * هر سوال بلافاصله پس از نوشته‌شدن در دیتابیس ثبت می‌شود تا با
+   * بسته‌شدن ناخواسته‌ی پنجره یا مرورگر چیزی از بین نرود. */
+  async function saveDraft(d: QuestionDraft): Promise<boolean> {
+    const list = draftsRef.current ?? [];
+    const idx = list.findIndex((x) => x.key === d.key);
+    if (idx < 0) return false;
+    const orderIds = list
+      .filter((x, i) => i !== idx && x.id)
+      .map((x) => x.id as string);
+    const orderHint = list.slice(0, idx).filter((x) => x.id).length;
+
+    setSavingKeys(new Set([...savingKeysRef.current, d.key]));
+    try {
+      const res = await apiFetch<{ ok: boolean; question: ExamQuestion }>(
+        `${apiBase}/${exam.id}/questions`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            question: draftToPayload(d),
+            orderIds,
+            orderHint,
+            position: idx + 1,
+          }),
+        }
+      );
+      if (!res?.question?.id) throw new Error("پاسخ سرور معتبر نیست.");
+      setDrafts((prev) =>
+        prev
+          ? prev.map((x) =>
+              x.key === d.key
+                ? { ...x, id: res.question.id, dirty: false }
+                : x
+            )
+          : prev
+      );
+      return true;
+    } catch (error) {
+      toastApiError(error);
+      return false;
+    } finally {
+      const next = new Set(savingKeysRef.current);
+      next.delete(d.key);
+      setSavingKeys(next);
+    }
+  }
+
+  /** ثبت سوال از دکمه‌ی «ثبت» کارت — با پیام مناسب */
+  async function handleSaveOne(d: QuestionDraft) {
+    const wasSaved = !!d.id;
+    const ok = await saveDraft(d);
+    if (ok) {
+      toast.success(
+        wasSaved ? "تغییرات سوال ثبت شد." : "سوال با موفقیت ثبت شد."
+      );
+      onChanged();
+    }
+  }
+
+  async function addQuestion() {
+    // ثبت خودکار سوال‌های قبلیِ تغییر کرده (معمولاً سوال جاری) — تا هیچ
+    // سوال نوشته‌شده‌ای با رفتن به سوال بعدی از دست نرود
+    if (savingKeysRef.current.size > 0) return;
+    const list = draftsRef.current ?? [];
+    const toSave = list.filter((d) => isDirtyDraft(d) && !isTriviallyEmpty(d));
+    if (toSave.length > 0) {
+      for (const d of toSave) {
+        const ok = await saveDraft(d);
+        if (!ok) {
+          setExpandedKey(d.key);
+          return; // خطا نمایش داده شد؛ افزودن سوال جدید متوقف می‌شود
+        }
+      }
+      toast.success(
+        toSave.length === 1
+          ? "سوال قبلی ثبت شد."
+          : "تغییرات سوالات قبلی ثبت شد."
+      );
+      onChanged();
+    }
     const defaults = defaultsForType(newType);
     const key = nextDraftKey();
     setDrafts((prev) => [
@@ -1432,49 +2082,119 @@ export function QuestionsEditor({
         points: "1",
         options: defaults.options,
         answer: defaults.answer,
+        dirty: true,
       },
     ]);
     setExpandedKey(key);
-  }
-
-  function moveDraft(index: number, delta: number) {
-    setDrafts((prev) => {
-      if (!prev) return prev;
-      const next = [...prev];
-      const j = index + delta;
-      if (j < 0 || j >= next.length) return prev;
-      [next[index], next[j]] = [next[j], next[index]];
-      return next;
+    // اسکرول خودکار به سوال تازه‌افزوده در انتهای فهرست
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const el = listRef.current;
+        if (!el) return;
+        const last = el.lastElementChild as HTMLElement | null;
+        if (last) {
+          // block:"start" — ابتدای کارت (سربرگ + متن سوال) در دید قرار می‌گیرد
+          last.scrollIntoView({ behavior: "smooth", block: "start" });
+        } else {
+          el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+        }
+      });
     });
   }
 
-  async function handleSave() {
-    if (!drafts || drafts.length === 0) {
-      toast.error("حداقل یک سوال برای آزمون لازم است.");
+  /** حذف سوال — سوال ثبت‌شده بلافاصله از دیتابیس پاک می‌شود */
+  async function removeDraft(d: QuestionDraft) {
+    if (d.id) {
+      setSavingKeys(new Set([...savingKeysRef.current, d.key]));
+      try {
+        await apiFetch(`${apiBase}/${exam.id}/questions/${d.id}`, {
+          method: "DELETE",
+        });
+      } catch (error) {
+        toastApiError(error);
+        return;
+      } finally {
+        const next = new Set(savingKeysRef.current);
+        next.delete(d.key);
+        setSavingKeys(next);
+      }
+    }
+    setDrafts((prev) => (prev ? prev.filter((x) => x.key !== d.key) : prev));
+    if (expandedKey === d.key) setExpandedKey(null);
+    toast.success("سوال حذف شد.");
+    onChanged();
+  }
+
+  /** جابه‌جایی با کشیدن و رها کردن — ترتیب سوالات ثبت‌شده ذخیره می‌شود */
+  async function handleQuestionsReorder(orderedKeys: string[]) {
+    const prev = draftsRef.current;
+    if (!prev) return;
+    const byKey = new Map(prev.map((d) => [d.key, d]));
+    const next = orderedKeys
+      .map((k) => byKey.get(k))
+      .filter((d): d is QuestionDraft => !!d);
+    if (next.length !== prev.length) return;
+    setDrafts(next);
+    const savedIds = next
+      .filter((d) => d.id)
+      .map((d) => d.id as string);
+    if (savedIds.length < 2) return;
+    try {
+      await apiFetch(`${apiBase}/${exam.id}/questions/reorder`, {
+        method: "POST",
+        body: JSON.stringify({ ids: savedIds }),
+      });
+      toast.success("ترتیب جدید سوالات ذخیره شد.");
+      onChanged();
+    } catch (error) {
+      setDrafts(prev);
+      toastApiError(error);
+    }
+  }
+
+  /** بستن پنجره — با وجود سوال ثبت‌نشده، تأیید گرفته می‌شود */
+  function requestClose() {
+    const hasUnsaved = (draftsRef.current ?? []).some(
+      (d) => isDirtyDraft(d) && !isTriviallyEmpty(d)
+    );
+    if (hasUnsaved) {
+      setConfirmCloseOpen(true);
+      return;
+    }
+    onClose();
+  }
+
+  /** ثبت همه‌ی سوالات تغییر کرده و بستن پنجره */
+  async function handleSaveAllAndClose() {
+    if (savingKeysRef.current.size > 0) return;
+    const toSave = (draftsRef.current ?? []).filter(
+      (d) => isDirtyDraft(d) && !isTriviallyEmpty(d)
+    );
+    if (toSave.length === 0) {
+      onClose();
       return;
     }
     setSaving(true);
     try {
-      await apiFetch(`${apiBase}/${exam.id}/questions`, {
-        method: "PUT",
-        body: JSON.stringify({ questions: drafts.map(draftToPayload) }),
-      });
-      toast.success("سوالات ذخیره شد.");
+      for (const d of toSave) {
+        const ok = await saveDraft(d);
+        if (!ok) return; // خطا نمایش داده شد؛ بستن متوقف می‌شود
+      }
+      toast.success("همه‌ی سوالات ثبت شد.");
       await onChanged();
       onClose();
-    } catch (error) {
-      toastApiError(error);
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent expandable
-        dir="rtl"
-        className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-3xl"
-      >
+    <>
+      <Dialog open onOpenChange={(open) => !open && requestClose()}>
+        <DialogContent expandable
+          dir="rtl"
+          className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-3xl"
+        >
         <DialogHeader className="text-right">
           <DialogTitle className="flex flex-wrap items-center gap-2 text-lg">
             سوالات آزمون
@@ -1483,12 +2203,13 @@ export function QuestionsEditor({
             </span>
           </DialogTitle>
           <DialogDescription>
-            هشت نوع سوال پشتیبانی می‌شود؛ به همه‌ی سوالات می‌توان تصویر یا ویدئو
-            افزود. پاسخ‌های مجاز متنی را با «|» از هم جدا کنید.
+            هر سوال با دکمه‌ی «ثبت» بلافاصله ذخیره می‌شود؛ با «افزودن سوال»،
+            سوال قبلی هم خودکار ثبت می‌شود. ترتیب سوالات را با کشیدن و رها
+            کردنِ دستگیره‌ی کنار شماره‌ی سوال عوض کنید.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-[60vh] space-y-3 overflow-y-auto p-1">
+        <div ref={listRef} className="max-h-[60vh] space-y-3 overflow-y-auto p-1">
           {/* نوار افزودن سوال */}
           <div className="glass flex flex-wrap items-center gap-2 rounded-2xl p-3">
             <Select value={newType} onValueChange={(v) => setNewType(v as QuestionType)}>
@@ -1506,13 +2227,28 @@ export function QuestionsEditor({
             <Button
               type="button"
               onClick={addQuestion}
+              disabled={saving || savingKeys.size > 0}
               className={cn("rounded-xl", btnGradient)}
             >
               <Plus className="size-4" />
               افزودن سوال
             </Button>
-            <span className="ms-auto text-xs font-bold text-muted-foreground">
-              {faDigits(drafts.length)} سوال
+            <span className="ms-auto flex flex-wrap items-center justify-end gap-1.5 text-xs font-bold">
+              <span className="text-muted-foreground">{faDigits(drafts.length)} سوال</span>
+              <span
+                className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-2 py-1 text-teal-700 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-300"
+                title="جمع نمره‌ی همه‌ی سوالات آزمون"
+              >
+                جمع نمرات: {faDigits(totalPointsLabel)}
+              </span>
+              {drafts.some((d) => isDirtyDraft(d) && !isTriviallyEmpty(d)) ? (
+                <span
+                  className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
+                  title="سوال‌های ثبت‌نشده دارید"
+                >
+                  ثبت‌نشده
+                </span>
+              ) : null}
             </span>
           </div>
 
@@ -1522,33 +2258,35 @@ export function QuestionsEditor({
             </p>
           ) : null}
 
-          {drafts.map((d, i) => (
-            <QuestionCard
-              key={d.key}
-              index={i}
-              draft={d}
-              expanded={expandedKey === d.key}
-              onToggle={() =>
-                setExpandedKey(expandedKey === d.key ? null : d.key)
-              }
-              onMove={(delta) => moveDraft(i, delta)}
-              onRemove={() =>
-                setDrafts((prev) =>
-                  prev ? prev.filter((x) => x.key !== d.key) : prev
-                )
-              }
-              update={update}
-              updateOptions={updateOptions}
-              updateAnswer={updateAnswer}
-            />
-          ))}
+          <SortableRows
+            ids={drafts.map((d) => d.key)}
+            onReorder={(ids) => void handleQuestionsReorder(ids)}
+          >
+            {drafts.map((d, i) => (
+              <QuestionCard
+                key={d.key}
+                index={i}
+                draft={d}
+                expanded={expandedKey === d.key}
+                saving={savingKeys.has(d.key)}
+                onToggle={() =>
+                  setExpandedKey(expandedKey === d.key ? null : d.key)
+                }
+                onSave={() => void handleSaveOne(d)}
+                onRemove={() => void removeDraft(d)}
+                update={update}
+                updateOptions={updateOptions}
+                updateAnswer={updateAnswer}
+              />
+            ))}
+          </SortableRows>
         </div>
 
         <DialogFooter className="gap-2 sm:justify-start">
           <Button
             type="button"
-            disabled={saving || drafts.length === 0}
-            onClick={handleSave}
+            disabled={saving || savingKeys.size > 0}
+            onClick={handleSaveAllAndClose}
             className={cn("rounded-xl", btnGradient)}
           >
             {saving ? (
@@ -1556,20 +2294,50 @@ export function QuestionsEditor({
             ) : (
               <ClipboardCheck className="size-4" />
             )}
-            ذخیره‌ی سوالات
+            ثبت همه و بستن
           </Button>
           <Button
             type="button"
             variant="outline"
             disabled={saving}
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-xl"
           >
-            انصراف
+            بستن
           </Button>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+
+      {/* تأیید بستن پنجره با وجود سوال ثبت‌نشده */}
+      <AlertDialog open={confirmCloseOpen} onOpenChange={setConfirmCloseOpen}>
+        <AlertDialogContent dir="rtl" className="max-w-sm rounded-2xl">
+          <AlertDialogHeader className="text-right sm:text-right">
+            <AlertDialogTitle className="text-base">
+              سوال ثبت‌نشده دارید
+            </AlertDialogTitle>
+            <AlertDialogDescription className="leading-6">
+              یکی یا چند سوال هنوز ثبت نشده‌اند؛ با بستن پنجره، تغییرات آن‌ها
+              از بین می‌رود. ابتدا «ثبت» را بزنید یا با تأیید، بدون ثبت
+              ببندید.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row-reverse gap-2 sm:justify-start">
+            <AlertDialogAction
+              dir="rtl"
+              onClick={() => {
+                setConfirmCloseOpen(false);
+                onClose();
+              }}
+              className="font-bold"
+            >
+              بستن بدون ثبت
+            </AlertDialogAction>
+            <AlertDialogCancel dir="rtl">ادامه‌ی ویرایش</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -1579,8 +2347,9 @@ function QuestionCard({
   index,
   draft,
   expanded,
+  saving,
   onToggle,
-  onMove,
+  onSave,
   onRemove,
   update,
   updateOptions,
@@ -1589,8 +2358,12 @@ function QuestionCard({
   index: number;
   draft: QuestionDraft;
   expanded: boolean;
+  /** ثبت لحظه‌ای این سوال در حال ارسال است */
+  saving: boolean;
   onToggle: () => void;
-  onMove: (delta: number) => void;
+  /** ثبت فوری همین سوال (دکمه‌ی «ثبت») */
+  onSave: () => void;
+  /** حذف سوال (سوال ثبت‌شده بلافاصله از دیتابیس پاک می‌شود) */
   onRemove: () => void;
   update: (key: string, patch: Partial<QuestionDraft>) => void;
   updateOptions: (key: string, patch: Record<string, unknown>) => void;
@@ -1599,18 +2372,63 @@ function QuestionCard({
   const key = draft.key;
   const opts = draft.options as Record<string, unknown>;
   const ans = draft.answer as Record<string, unknown>;
+  // آدرس تصویر/ویدئو — به‌صورت پیش‌فرض جمع‌شده؛ با کلیک روی آیکون لینک باز می‌شوند
+  const [showImage, setShowImage] = useState(false);
+  const [showVideo, setShowVideo] = useState(false);
+  /** سوال تغییر کرده یا هنوز ثبت نشده است؟ */
+  const dirty = draft.dirty || !draft.id;
+
+  // — کشیدن و رها کردن برای تغییر ترتیب (دستگیره‌ی کنار شماره‌ی سوال) —
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: draft.key });
+  const dragStyle: React.CSSProperties | undefined = transform
+    ? {
+        transform: CSS.Translate.toString(transform),
+        transition: transition ?? undefined,
+      }
+    : undefined;
+
+  const mediaToggleClass = (active: boolean) =>
+    cn(
+      "relative flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors",
+      active
+        ? "border-teal-500/50 bg-teal-500/[0.08] text-teal-700 dark:border-teal-400/50 dark:bg-teal-400/[0.08] dark:text-teal-300"
+        : "border-foreground/[0.12] bg-card text-foreground hover:border-teal-500/40 hover:text-teal-700 dark:border-white/[0.12] dark:hover:border-teal-400/40 dark:hover:text-teal-300"
+    );
 
   return (
     <div
+      ref={setNodeRef}
+      style={dragStyle}
       className={cn(
         "rounded-2xl border transition-colors",
         expanded
           ? "border-teal-500/40 bg-teal-500/[0.03] dark:border-teal-400/40 dark:bg-teal-400/[0.03]"
-          : "border-foreground/[0.1] bg-foreground/[0.02] dark:border-white/[0.1] dark:bg-white/[0.02]"
+          : "border-foreground/[0.1] bg-foreground/[0.02] dark:border-white/[0.1] dark:bg-white/[0.02]",
+        isDragging && "z-20 opacity-70 ring-1 ring-teal-500/40"
       )}
     >
       {/* سربرگ کارت */}
-      <div className="flex items-center gap-2 p-3">
+      <div className="flex items-center gap-1.5 p-3">
+        {/* دستگیره‌ی کشیدن — ترتیب سوالات را با کشیدن و رها کردن عوض کنید */}
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          ref={setActivatorNodeRef}
+          aria-label={`تغییر ترتیب سوال ${faDigits(index + 1)}`}
+          title="برای تغییر ترتیب، بکشید و رها کنید"
+          className="flex size-7 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+        >
+          <GripVertical className="size-4" aria-hidden />
+        </button>
         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.05] text-xs font-black tabular-nums text-foreground dark:bg-white/[0.06]">
           {faDigits(index + 1)}
         </span>
@@ -1620,32 +2438,48 @@ function QuestionCard({
         <MathText
           as="span"
           value={richTextPreview(draft.text.trim()) || "بدون متن"}
-          className="min-w-0 flex-1 truncate text-sm font-semibold text-muted-foreground"
+          className="hidden min-w-0 flex-1 truncate text-sm font-semibold text-muted-foreground sm:inline"
         />
         <span className="shrink-0 text-[0.65rem] font-bold text-muted-foreground">
           {faDigits(toFloat(draft.points))} نمره
         </span>
+        {/* نشان وضعیت ثبت */}
+        <span
+          className={cn(
+            "hidden shrink-0 whitespace-nowrap rounded-lg border px-1.5 py-0.5 text-[0.6rem] font-black md:inline",
+            dirty
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
+              : "border-teal-500/30 bg-teal-500/10 text-teal-700 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-300"
+          )}
+          title={dirty ? "این سوال هنوز ثبت نشده است" : "این سوال ثبت شده است"}
+        >
+          {dirty ? "ثبت نشده" : "ثبت شده"}
+        </span>
         <div className="flex shrink-0 items-center gap-0.5">
+          {/* ثبت فوری همین سوال */}
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => onMove(-1)}
-            disabled={index === 0}
-            aria-label="انتقال به بالا"
-            className="size-8 text-muted-foreground"
+            size="sm"
+            onClick={onSave}
+            disabled={saving || !dirty}
+            title={
+              dirty
+                ? "ثبت این سوال — بلافاصله در آزمون ذخیره می‌شود"
+                : "این سوال ثبت شده است"
+            }
+            className={cn(
+              "h-8 gap-1 rounded-lg px-2.5 text-xs font-black",
+              dirty
+                ? btnGradient
+                : "border-teal-500/30 bg-teal-500/10 text-teal-700 hover:bg-teal-500/20 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-300"
+            )}
           >
-            <ChevronUp className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => onMove(1)}
-            aria-label="انتقال به پایین"
-            className="size-8 text-muted-foreground"
-          >
-            <ChevronDown className="size-4" />
+            {saving ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="size-3.5" />
+            )}
+            ثبت
           </Button>
           <Button
             type="button"
@@ -1661,22 +2495,32 @@ function QuestionCard({
               <Pencil className="size-4" />
             )}
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onRemove}
-            aria-label="حذف سوال"
-            className="size-8 text-muted-foreground hover:text-destructive"
+          <ConfirmDelete
+            title="حذف سوال"
+            description={
+              draft.id
+                ? "این سوال ثبت شده و بلافاصله از آزمون حذف می‌شود؛ برگه‌های پاسخِ در جریان ممکن است آسیب ببینند. مطمئن هستید؟"
+                : "این سوال هنوز ثبت نشده و پیش‌نویس آن حذف می‌شود. مطمئن هستید؟"
+            }
+            onConfirm={onRemove}
           >
-            <Trash2 className="size-4" />
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={saving}
+              aria-label="حذف سوال"
+              className="size-8 text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </ConfirmDelete>
         </div>
       </div>
 
       {/* بدنه‌ی ویرایش */}
       {expanded ? (
-        <div className="space-y-4 border-t border-foreground/[0.07] p-4 dark:border-white/[0.07]">
+        <div className="space-y-3 border-t border-foreground/[0.07] p-3 dark:border-white/[0.07]">
           {/* متن سوال */}
           <div className="space-y-2">
             <Label htmlFor={`${key}-text`}>متن سوال</Label>
@@ -1699,7 +2543,7 @@ function QuestionCard({
                     ? "اختیاری — توضیح جدول (میتواند خالی بماند)"
                     : "متن سوال را بنویسید... (از دکمه‌ی ƒx برای فرمول ریاضی استفاده کنید)"
                 }
-                minHeight={140}
+                minHeight={110}
                 maxChars={8000}
               />
             )}
@@ -1768,6 +2612,14 @@ function QuestionCard({
             <FillBlankEditor draft={draft} updateAnswer={updateAnswer} />
           ) : null}
 
+          {/* سوییچ «فقط فایل پاسخ» — برای سوالات دارای آپلود فایل (جای خالی) */}
+          {draft.type === "fill_blank" ? (
+            <FileOnlySwitch
+              checked={!!opts.fileOnly}
+              onChange={(v) => updateOptions(key, { fileOnly: v })}
+            />
+          ) : null}
+
           {draft.type === "short_answer" ? (
             <div className="space-y-2">
               <Label htmlFor={`${key}-accepted`}>پاسخ‌های مجاز</Label>
@@ -1798,6 +2650,10 @@ function QuestionCard({
                   aria-label="امکان درج فرمول ریاضی"
                 />
               </div>
+              <FileOnlySwitch
+                checked={!!opts.fileOnly}
+                onChange={(v) => updateOptions(key, { fileOnly: v })}
+              />
             </div>
           ) : null}
 
@@ -1809,7 +2665,7 @@ function QuestionCard({
                 value={(ans.sample as string) ?? ""}
                 onChange={(v) => updateAnswer(key, { sample: v })}
                 placeholder="پاسخ نمونه‌ی تشریحی — فقط برای راهنمای تصحیح شما؛ کاربر آن را نمی‌بیند."
-                minHeight={140}
+                minHeight={110}
                 maxChars={8000}
               />
               <p className="text-[0.7rem] leading-5 text-muted-foreground">
@@ -1830,6 +2686,10 @@ function QuestionCard({
                   aria-label="امکان درج فرمول ریاضی"
                 />
               </div>
+              <FileOnlySwitch
+                checked={!!opts.fileOnly}
+                onChange={(v) => updateOptions(key, { fileOnly: v })}
+              />
             </div>
           ) : null}
 
@@ -1861,46 +2721,131 @@ function QuestionCard({
             />
           ) : null}
 
-          {/* نمره */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor={`${key}-points`}>نمره‌ی این سوال</Label>
-              <Input
-                id={`${key}-points`}
-                type="number"
-                min={0.5}
-                step={0.5}
-                value={draft.points}
-                onChange={(e) => update(key, { points: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>نوع سوال</Label>
-              <div className="flex h-10 items-center">
-                <Badge variant="outline" className="text-[0.65rem]">
-                  {QUESTION_TYPE_LABELS[draft.type]}
-                </Badge>
-              </div>
-            </div>
+          {/* نمره و رسانه — ردیف جمع‌وجور؛ آدرس تصویر/ویدئو با کلیک روی آیکون لینک باز می‌شود */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-2.5 py-2 dark:border-white/[0.08] dark:bg-white/[0.02]">
+            <Label htmlFor={`${key}-points`} className="shrink-0 text-xs font-bold">
+              نمره‌ی سوال
+            </Label>
+            <Input
+              id={`${key}-points`}
+              type="number"
+              min={0.5}
+              step={0.5}
+              value={draft.points}
+              onChange={(e) => update(key, { points: e.target.value })}
+              className="h-8 w-20 shrink-0 rounded-lg text-center text-sm font-bold"
+            />
+            <span
+              className="h-5 w-px shrink-0 bg-foreground/[0.12] dark:bg-white/[0.12]"
+              aria-hidden
+            />
+            <button
+              type="button"
+              onClick={() => setShowImage((v) => !v)}
+              aria-expanded={showImage}
+              aria-controls={`${key}-image`}
+              title={showImage ? "بستن فیلد آدرس تصویر" : "باز کردن فیلد آدرس تصویر"}
+              className={mediaToggleClass(showImage)}
+            >
+              <LinkIcon className="size-3.5" />
+              تصویر
+              {draft.image.trim() ? (
+                <span
+                  className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-teal-500 dark:bg-teal-400"
+                  aria-label="این سوال تصویر دارد"
+                />
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowVideo((v) => !v)}
+              aria-expanded={showVideo}
+              aria-controls={`${key}-video`}
+              title={showVideo ? "بستن فیلد آدرس ویدئو" : "باز کردن فیلد آدرس ویدئو"}
+              className={mediaToggleClass(showVideo)}
+            >
+              <LinkIcon className="size-3.5" />
+              ویدئو
+              {draft.video.trim() ? (
+                <span
+                  className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-teal-500 dark:bg-teal-400"
+                  aria-label="این سوال ویدئو دارد"
+                />
+              ) : null}
+            </button>
           </div>
 
-          {/* رسانه — تصویر و ویدئو برای همه‌ی انواع */}
-          <ImageUrlField
-            id={`${key}-image`}
-            label="تصویر سوال (اختیاری)"
-            value={draft.image}
-            onChange={(v) => update(key, { image: v })}
-            section="exams"
-          />
-          <VideoUrlField
-            id={`${key}-video`}
-            label="ویدئو سوال (اختیاری)"
-            value={draft.video}
-            onChange={(v) => update(key, { video: v })}
-            hint="فایل ویدئو (حداکثر ۲۵۶ مگابایت) یا آدرس مستقیم (mp4/webm)."
-          />
+          {/* آدرس تصویر — بازشونده */}
+          {showImage ? (
+            <ImageUrlField
+              id={`${key}-image`}
+              label="آدرس تصویر سوال (اختیاری)"
+              value={draft.image}
+              onChange={(v) => update(key, { image: v })}
+              section="exams"
+              previewClassName="h-16 w-16"
+            />
+          ) : null}
+
+          {/* آدرس ویدئو — بازشونده */}
+          {showVideo ? (
+            <VideoUrlField
+              id={`${key}-video`}
+              label="آدرس ویدئو سوال (اختیاری)"
+              value={draft.video}
+              onChange={(v) => update(key, { video: v })}
+              hint="فایل ویدئو (حداکثر ۲۵۶ مگابایت) یا آدرس مستقیم (mp4/webm)."
+            />
+          ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/* ————————————————— سوییچ «فقط فایل پاسخ» ————————————————— */
+
+/** برای سوالات دارای آپلود فایل — روشن: کادر پاسخ متنی برای کاربر مخفی می‌شود */
+function FileOnlySwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between rounded-xl border px-3 py-2.5",
+        checked
+          ? "border-teal-500/40 bg-teal-500/[0.06] dark:border-teal-400/30 dark:bg-teal-400/[0.06]"
+          : "border-foreground/[0.08] dark:border-white/[0.08]"
+      )}
+    >
+      <div className="min-w-0">
+        <Label className="text-xs font-bold">فقط فایل پاسخ پذیرفته شود</Label>
+        <p className="mt-0.5 text-[0.65rem] leading-4 text-muted-foreground">
+          روشن: کاربر فقط می‌تواند فایل (عکس/PDF) ارسال کند و کادر پاسخ متنی
+          این سوال برای او نمایش داده نمی‌شود.
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-col items-center gap-1">
+        <Switch
+          checked={checked}
+          onCheckedChange={onChange}
+          aria-label="فقط فایل پاسخ پذیرفته شود"
+        />
+        <span
+          className={cn(
+            "text-[0.6rem] font-black whitespace-nowrap",
+            checked
+              ? "text-teal-600 dark:text-teal-300"
+              : "text-muted-foreground"
+          )}
+        >
+          {checked ? "فقط فایل" : "متن + فایل"}
+        </span>
+      </div>
     </div>
   );
 }
@@ -2286,10 +3231,15 @@ export function AttemptsViewer({
     void load();
   }, [load]);
 
+  function questionsFor(a: AttemptRow): ExamQuestion[] {
+    try { const snapshot = a.examSnapshot && JSON.parse(a.examSnapshot); if (Array.isArray(snapshot?.questions)) return snapshot.questions; } catch { /* legacy */ }
+    return questions ?? [];
+  }
+
   // — تصحیح خودکار محلی (نتیجه‌ی هر سوال + نمره‌ی خودکار آن) —
   function autoGradeOf(a: AttemptRow) {
     if (!questions) return null;
-    const gradingQuestions: GradingQuestion[] = questions.map((q) => ({
+    const gradingQuestions: GradingQuestion[] = questionsFor(a).map((q) => ({
       id: q.id,
       type: q.type as QuestionType,
       points: q.points,
@@ -2310,7 +3260,7 @@ export function AttemptsViewer({
       (autoGradeOf(a)?.perQuestion ?? []).map((g) => [g.questionId, g.earned])
     );
     const out: Record<string, number> = {};
-    for (const q of questions ?? []) {
+    for (const q of questionsFor(a)) {
       out[q.id] = q.id in stored ? stored[q.id] : (autoEarned.get(q.id) ?? 0);
     }
     return out;
@@ -2388,8 +3338,9 @@ export function AttemptsViewer({
     const draft = drafts[a.id] ?? initDraft(a);
 
     const grades: Record<string, number> = {};
-    for (let i = 0; i < questions.length; i++) {
-      const q = questions[i];
+    const attemptQuestions = questionsFor(a);
+    for (let i = 0; i < attemptQuestions.length; i++) {
+      const q = attemptQuestions[i];
       const v = parseFloat(draft.grades[q.id] ?? "");
       if (!Number.isFinite(v) || v < 0) {
         toast.error(`نمره‌ی سوال ${faDigits(i + 1)} معتبر نیست.`);
@@ -2597,12 +3548,12 @@ export function AttemptsViewer({
 
                   {expanded && questions && draft ? (
                     <div className="space-y-3 border-t border-foreground/[0.07] p-4 dark:border-white/[0.07]">
-                      {(a.answerFiles ?? []).some(f => !questions.some(q => q.id === f.questionId)) && (
+                      {(a.answerFiles ?? []).some(f => !questionsFor(a).some(q => q.id === f.questionId)) && (
                         <div className="space-y-2 rounded-xl border border-border p-3"><p className="text-xs font-bold">فایل‌های پاسخ سوالات نسخه‌ی قبلی آزمون</p>
-                          <AnswerFileGallery files={(a.answerFiles ?? []).filter(f => !questions.some(q => q.id === f.questionId))} />
+                          <AnswerFileGallery files={(a.answerFiles ?? []).filter(f => !questionsFor(a).some(q => q.id === f.questionId))} />
                         </div>
                       )}
-                      {questions.map((q, i) => {
+                      {questionsFor(a).map((q, i) => {
                         const user = answers[q.id];
                         const isEssay = q.type === "essay";
                         const autoG = autoEarned.get(q.id);

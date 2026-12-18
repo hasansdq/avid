@@ -97,6 +97,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           durationMinutes: data.durationMinutes,
           maxAttempts: data.maxAttempts,
           allowBack: data.allowBack,
+          shuffleQuestions: data.shuffleQuestions,
+          shuffleOptions: data.shuffleOptions,
+          showReviewResult: data.showReviewResult,
+          startsAt: data.startsAt,
           published: data.published,
         },
         include: {

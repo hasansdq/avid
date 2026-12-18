@@ -19,16 +19,32 @@ import {
 
 /* ---------------- آزمون (ایجاد/ویرایش) ---------------- */
 
+/** پیوند چنددوره‌ای آزمون — دوره + گروه زمانی اختیاری (null = تمام فراگیران دوره) */
+export interface ExamCourseTarget {
+  courseId: string;
+  groupId: string | null;
+}
+
 export interface ExamInput {
   title: string;
   description: string;
   accessType: string;
   courseId: string | null;
   classId: string | null;
+  /** پیوندهای چنددوره‌ای (accessType=course) — خالی یعنی آزمون تک‌دوره‌ی قدیمی */
+  courses: ExamCourseTarget[];
   password: string;
   durationMinutes: number;
   maxAttempts: number;
   allowBack: boolean;
+  /** ترتیب تصادفی سوالات برای هر کاربر (seed = پاسخ‌برگه) */
+  shuffleQuestions: boolean;
+  /** ترتیب تصادفی گزینه‌های چهارگزینه‌ای برای هر کاربر (بدون تغییر پاسخ صحیح) */
+  shuffleOptions: boolean;
+  /** نمایش درست/نادرست در برگه‌ی مرور پاسخ‌ها */
+  showReviewResult: boolean;
+  /** زمان شروع زمان‌دار آزمون — null = فعال بلافاصله */
+  startsAt: Date | null;
   published: boolean;
 }
 
@@ -47,8 +63,40 @@ export function parseExamInput(body: unknown): ExamInput | string {
   let courseId: string | null = null;
   if (accessType === "course") {
     courseId = str(b.courseId) || null;
-    if (!courseId) return "آزمون دوره باید به یک دوره متصل باشد.";
   }
+
+  // — پیوندهای چنددوره‌ای (اختیاری؛ accessType=course) —
+  // courses: [{courseId, groupId?}] — انتخاب چند دوره/گروه زمانی؛ خالی یا
+  // ارسال‌نشده یعنی همان رفتار قدیمی تک‌دوره (فقط courseId).
+  const courses: ExamCourseTarget[] = [];
+  if (accessType === "course" && Array.isArray(b.courses)) {
+    const seen = new Set<string>();
+    for (const item of b.courses) {
+      if (!item || typeof item !== "object")
+        return "فهرست دوره‌های آزمون معتبر نیست.";
+      const c = item as Record<string, unknown>;
+      const cid = str(c.courseId);
+      if (!cid) return "شناسه‌ی دوره‌ی انتخاب‌شده معتبر نیست.";
+      const gidRaw = c.groupId;
+      const gid =
+        gidRaw === undefined || gidRaw === null || gidRaw === ""
+          ? null
+          : str(gidRaw) || null;
+      if (gidRaw !== undefined && gidRaw !== null && gidRaw !== "" && !gid)
+        return "شناسه‌ی گروه زمانی معتبر نیست.";
+      const dedupe = `${cid}:${gid ?? ""}`;
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      courses.push({ courseId: cid, groupId: gid });
+    }
+    if (courses.length === 0)
+      return "حداقل یک دوره (یا گروه زمانی) برای آزمون دوره انتخاب کنید.";
+    // سازگاری: courseId = اولین پیوند (نمایش ستون دوره و رفتار قدیمی)
+    courseId = courses[0].courseId;
+  }
+
+  if (accessType === "course" && !courseId)
+    return "آزمون دوره باید به یک دوره متصل باشد.";
 
   // آزمون کلاس — فقط اعضای همان کلاس آن را می‌بینند و می‌توانند باز کنند
   let classId: string | null = null;
@@ -73,16 +121,31 @@ export function parseExamInput(body: unknown): ExamInput | string {
   });
   if (!description.ok) return description.error;
 
+  // زمان شروع زمان‌دار (اختیاری) — ISO قطعی UTC از تقویم شمسی؛ خالی = بلافاصله
+  const startsRaw = str(b.startsAt);
+  let startsAt: Date | null = null;
+  if (startsRaw) {
+    const d = new Date(startsRaw);
+    if (Number.isNaN(d.getTime()))
+      return "تاریخ/ساعت شروع آزمون معتبر نیست.";
+    startsAt = d;
+  }
+
   return {
     title,
     description: description.value,
     accessType,
     courseId,
     classId,
+    courses,
     password: accessType === "password" ? password : "",
     durationMinutes,
     maxAttempts,
     allowBack: bool(b.allowBack, true),
+    shuffleQuestions: bool(b.shuffleQuestions, false),
+    shuffleOptions: bool(b.shuffleOptions, false),
+    showReviewResult: bool(b.showReviewResult, true),
+    startsAt,
     published: bool(b.published, true),
   };
 }
@@ -162,6 +225,14 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
 
     switch (t) {
       case "multiple_choice": {
+        // گزینه‌ی خالیِ مانده بین گزینه‌های پر — پیام دقیق‌تر از «حداقل دو گزینه»
+        const rawOptions = options.options;
+        if (
+          Array.isArray(rawOptions) &&
+          rawOptions.filter(nonEmptyStr).length >= 2 &&
+          rawOptions.some((o) => !nonEmptyStr(o))
+        )
+          return `${label}: گزینه‌های خالی را حذف کنید یا متن همه‌ی گزینه‌ها را کامل کنید.`;
         const opts = strArray(options.options);
         if (!opts || opts.length < 2)
           return `${label}: حداقل دو گزینه‌ی غیرخالی لازم است.`;
@@ -204,7 +275,7 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
         }
         rows.push({
           type, text, image, video, points,
-          options: JSON.stringify({}),
+          options: JSON.stringify({ fileOnly: bool(options.fileOnly, false) }),
           answer: JSON.stringify({ blanks }),
           order: n,
         });
@@ -216,7 +287,7 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
           return `${label}: حداقل یک پاسخ صحیح لازم است (پاسخ‌های مجاز با | جدا شوند).`;
         rows.push({
           type, text, image, video, points,
-          options: JSON.stringify({ allowMath: bool(options.allowMath, false) }),
+          options: JSON.stringify({ allowMath: bool(options.allowMath, false), fileOnly: bool(options.fileOnly, false) }),
           answer: JSON.stringify({ accepted }),
           order: n,
         });
@@ -233,7 +304,7 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
         const sample = parsedSample.value;
         rows.push({
           type, text, image, video, points,
-          options: JSON.stringify({ allowMath: bool(options.allowMath, false) }),
+          options: JSON.stringify({ allowMath: bool(options.allowMath, false), fileOnly: bool(options.fileOnly, false) }),
           answer: JSON.stringify({ sample }),
           order: n,
         });
@@ -327,4 +398,21 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
     rows[i].id = id;
   }
   return rows;
+}
+
+/**
+ * پارس و اعتبارسنجی «یک» سوال (ثبت لحظه‌ای هر سوال در ادیتور سوالات) —
+ * از همان منطق اعتبارسنجی لیست استفاده می‌کند؛ n = جایگاه واقعی سوال در
+ * فهرست (فقط برای شماره‌ی پیام خطا). رشته‌ی برگشتی یعنی خطا.
+ */
+export function parseOneQuestion(
+  q: unknown,
+  n: number
+): QuestionRow | string {
+  const res = parseQuestionsInput({ questions: [q] });
+  if (typeof res === "string") {
+    // «سوال 1:» پیشوند پیام‌های خطا با شماره‌ی واقعی سوال جایگزین می‌شود
+    return res.replace(/^سوال\s*\d+\s*:/, `سوال ${n}:`);
+  }
+  return res[0];
 }

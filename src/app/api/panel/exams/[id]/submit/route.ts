@@ -9,7 +9,12 @@ import {
   type QuestionOptions,
   type QuestionType,
 } from "@/lib/exam";
+import {
+  mapDisplayedAnswerToOriginal,
+  optionPermutationForAttempt,
+} from "@/lib/exam-shuffle";
 
+import { isExamExpired, makeExamSnapshot, readExamSnapshot } from "@/lib/exam-snapshot";
 import { answerFileSelect } from "@/lib/exam-attachments";
 
 type Params = { params: Promise<{ id: string }> };
@@ -48,7 +53,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     const exam = await db.exam
-      .findUnique({ where: { id }, select: { id: true, published: true, maxAttempts: true } })
+      .findUnique({ where: { id }, select: { id: true, published: true, maxAttempts: true, shuffleOptions: true, shuffleQuestions: true, showReviewResult: true, durationMinutes: true, allowBack: true } })
       .catch(() => null);
     if (!exam) {
       return NextResponse.json(
@@ -73,17 +78,38 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
 
-    const questions = await db.examQuestion.findMany({
-      where: { examId: exam.id },
-      orderBy: { order: "asc" },
-    });
+    const snapshot = readExamSnapshot(attempt.examSnapshot) ?? makeExamSnapshot(exam,
+      await db.examQuestion.findMany({ where: { examId: exam.id }, orderBy: [{ order: "asc" }, { id: "asc" }] }), true);
+    const questions = snapshot.questions;
+    const expired = isExamExpired(attempt.startedAt, snapshot.durationMinutes);
+
 
     // فقط پاسخ‌های متناظر با سوالات واقعی همین آزمون نگه داشته می‌شود
     const validIds = new Set(questions.map((q) => q.id));
-    const rawAnswers = body.answers as Record<string, unknown>;
+    const rawAnswers = expired ? {} : body.answers as Record<string, unknown>;
     const answers: Record<string, unknown> = {};
     for (const [qid, value] of Object.entries(rawAnswers)) {
-      if (validIds.has(qid)) answers[qid] = value === undefined ? null : value;
+      if (!validIds.has(qid)) continue;
+      answers[qid] = value === undefined ? null : value;
+    }
+
+    // معکوس‌سازی ترتیب تصادفی گزینه‌ها — پاسخ چندگزینه‌ای کاربر به «اندیس اصلی»
+    // برگردانده می‌شود تا تصحیح و ذخیره با گزینه‌های اصلی دیتابیس یکسان باشد.
+    if (snapshot.shuffleOptions === true) {
+      for (const q of questions) {
+        if (q.type !== "multiple_choice") continue;
+        const opts = parseJsonField<QuestionOptions>(q.options, {}) as {
+          options?: unknown;
+        };
+        if (!Array.isArray(opts.options)) continue;
+        const perm = optionPermutationForAttempt(
+          opts.options.length,
+          attemptId,
+          q.id,
+          true
+        );
+        answers[q.id] = mapDisplayedAnswerToOriginal(answers[q.id], perm);
+      }
     }
 
     const gradingQuestions: GradingQuestion[] = questions.map((q) => ({
@@ -100,7 +126,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
       const current = await tx.exam.findUnique({ where: { id: exam.id }, select: { maxAttempts: true } });
       if (!current || await tx.examAttempt.count({ where: { examId: exam.id, userId: session.id, finishedAt: { not: null } } }) >= current.maxAttempts) return null;
-      const locked = await tx.examAttempt.updateMany({ where: { id: attempt.id, userId: session.id, finishedAt: null }, data: { finishedAt } });
+      const locked = await tx.examAttempt.updateMany({ where: { id: attempt.id, userId: session.id, finishedAt: null }, data: { finishedAt, examSnapshot: JSON.stringify(snapshot) } });
       if (!locked.count) return null;
       const files = await tx.examAnswerFile.findMany({ where: { attemptId: attempt.id }, select: answerFileSelect });
       const grade = gradeAttempt(gradingQuestions, answers, new Set(files.map((f) => f.questionId)));
@@ -114,7 +140,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       return { grade, updated, files, showCorrectAnswers: count >= current.maxAttempts };
     });
     if (!finalized) return NextResponse.json({ error: "پاسخ‌برگه قبلاً ثبت شده یا سقف دفعات شرکت تکمیل شده است." }, { status: 409 });
-    const { grade, updated, files, showCorrectAnswers } = finalized;
+    const { grade, updated, files } = finalized;
+    const showReviewResult = snapshot.showReviewResult && exam.showReviewResult;
+    const showCorrectAnswers = showReviewResult && finalized.showCorrectAnswers;
 
     // برگه‌ی مرور — پاسخ کاربر + پاسخ صحیح هر سوال
     const gradeByQuestion = new Map(
@@ -131,8 +159,9 @@ export async function POST(req: NextRequest, { params }: Params) {
         points: q.points,
         options: parseJsonField<QuestionOptions>(q.options, {}),
         userAnswer: answers[q.id] ?? null,
-        correct: g?.correct ?? null,
-        earned: g?.earned ?? 0,
+        correct: showReviewResult ? g?.correct ?? null : null,
+        manualPending: g?.correct === null,
+        earned: showReviewResult ? g?.earned ?? 0 : 0,
         answerFiles: files.filter((f) => f.questionId === q.id),
         correctAnswer: showCorrectAnswers ? parseJsonField<QuestionAnswer>(q.answer, {}) : null,
       };
@@ -147,6 +176,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         hasEssay: grade.hasEssay,
         finishedAt,
         showCorrectAnswers,
+        showReviewResult,
+        expired,
         review,
       },
       { headers: { "Cache-Control": "no-store" } }

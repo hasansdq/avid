@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  CalendarClock,
   ClipboardCheck,
   ClipboardList,
   FilePlus2,
@@ -42,12 +43,14 @@ import {
   ACCESS_TYPE_LABELS,
   type ExamAccessType,
 } from "@/lib/exam";
+import { formatTehranJalali } from "@/lib/promo-banner";
 import type { ExamWithStats } from "@/components/admin/types";
 import {
   AccessBadge,
   AttemptsViewer,
   QuestionsEditor,
 } from "@/components/admin/modules/exams-module";
+import { JalaliDateTimeField } from "@/components/admin/shared/jalali-datetime-field";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { PublishSwitch } from "@/components/admin/shared/publish-switch";
 import { UploadUrlContext } from "@/components/admin/shared/upload-url-context";
@@ -71,7 +74,12 @@ interface ExamForm {
   durationMinutes: string;
   maxAttempts: string;
   allowBack: boolean;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  showReviewResult: boolean;
   published: boolean;
+  /** زمان شروع زمان‌دار (ISO) — خالی یعنی فعال بلافاصله */
+  startsAt: string;
 }
 
 /* ————————————————— ثابت‌ها و ابزارهای محلی ————————————————— */
@@ -172,7 +180,11 @@ export function TeacherExamsSection() {
       durationMinutes: "0",
       maxAttempts: "1",
       allowBack: true,
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      showReviewResult: true,
       published: true,
+      startsAt: "",
     });
     setDialogOpen(true);
   }
@@ -190,7 +202,14 @@ export function TeacherExamsSection() {
       durationMinutes: String(exam.durationMinutes ?? 0),
       maxAttempts: String(exam.maxAttempts ?? 1),
       allowBack: exam.allowBack ?? true,
+      shuffleQuestions: exam.shuffleQuestions ?? false,
+      shuffleOptions: exam.shuffleOptions ?? false,
+      showReviewResult: exam.showReviewResult ?? true,
       published: exam.published,
+      // تاریخ از API به‌صورت رشته‌ی ISO می‌رسد — new Date هر دو حالت را می‌پذیرد
+      startsAt: exam.startsAt
+        ? new Date(exam.startsAt as unknown as string | Date).toISOString()
+        : "",
     });
     setDialogOpen(true);
   }
@@ -231,7 +250,11 @@ export function TeacherExamsSection() {
         durationMinutes: duration,
         maxAttempts: form.maxAttempts,
         allowBack: form.allowBack,
+        shuffleQuestions: form.shuffleQuestions,
+        shuffleOptions: form.shuffleOptions,
+        showReviewResult: form.showReviewResult,
         published: form.published,
+        startsAt: form.startsAt,
       });
       const res = editing
         ? await fetch(`/api/teacher/exams/${editing.id}`, {
@@ -280,6 +303,10 @@ export function TeacherExamsSection() {
           maxAttempts: exam.maxAttempts,
           allowBack: exam.allowBack ?? true,
           published: next,
+          // زمان‌بندی شروع باید در سوییچ انتشار حفظ شود (PATCH بازنویسی کامل است)
+          startsAt: exam.startsAt
+            ? new Date(exam.startsAt as unknown as string | Date).toISOString()
+            : "",
         }),
       });
       if (!res.ok) {
@@ -420,6 +447,14 @@ export function TeacherExamsSection() {
                         <span className="flex items-center gap-1 text-[0.7rem] font-bold text-muted-foreground">
                           <Timer className="size-3" />
                           {faDigits(exam.durationMinutes)} دقیقه
+                        </span>
+                      ) : null}
+                      {exam.startsAt &&
+                      new Date(exam.startsAt as unknown as string | Date).getTime() >
+                        Date.now() ? (
+                        <span className="flex items-center gap-1 text-[0.65rem] font-bold text-amber-600 dark:text-amber-300">
+                          <CalendarClock className="size-3" />
+                          شروع زمان‌دار: {formatTehranJalali(new Date(exam.startsAt as unknown as string | Date))}
                         </span>
                       ) : null}
                       <span className="text-[0.65rem] font-medium text-muted-foreground">
@@ -697,6 +732,19 @@ export function TeacherExamsSection() {
                   </div>
                 </div>
 
+                {/* زمان شروع زمان‌دار (اختیاری) — تقویم شمسی + ساعت تهران */}
+                <JalaliDateTimeField
+                  id="texam-starts-at"
+                  label="زمان شروع آزمون (اختیاری — به وقت تهران)"
+                  value={form.startsAt}
+                  onChange={(v) => set("startsAt", v)}
+                />
+                <p className="-mt-1 text-[0.7rem] leading-5 text-muted-foreground">
+                  خالی یعنی آزمون بلافاصله فعال است؛ اگر تعیین کنید، آزمون در پنل
+                  کاربر با تایمر معکوس نمایش داده می‌شود و فقط در همان لحظه قابل
+                  شروع خواهد بود.
+                </p>
+
                 <div className="space-y-2">
                   <Label htmlFor="texam-max-attempts">حداکثر دفعات مجاز شرکت هر کاربر</Label>
                   <Input id="texam-max-attempts" type="number" min={1} max={100} step={1} value={form.maxAttempts} onChange={(e) => set("maxAttempts", e.target.value)} />
@@ -729,6 +777,97 @@ export function TeacherExamsSection() {
                       )}
                     >
                       {form.allowBack ? "با بازگشت" : "بدون بازگشت"}
+                    </span>
+                  </div>
+                </div>
+                {/* سوییچ: ترتیب تصادفی سوالات */}
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                  <div className="min-w-0 space-y-0.5">
+                    <Label htmlFor="texam-shuffle-questions" className="text-xs">
+                      ترتیب تصادفی سوالات
+                    </Label>
+                    <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                      روشن: ترتیب نمایش سوالات برای هر کاربر جداگانه و تصادفی
+                      است (در ادامه‌ی آزمون ثابت می‌ماند) · خاموش: همان ترتیب
+                      لیست.
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <Switch
+                      id="texam-shuffle-questions"
+                      checked={form.shuffleQuestions}
+                      onCheckedChange={(next) => set("shuffleQuestions", next)}
+                      aria-label="ترتیب تصادفی سوالات"
+                    />
+                    <span
+                      className={cn(
+                        "whitespace-nowrap text-[0.6rem] font-black",
+                        form.shuffleQuestions
+                          ? "text-teal-600 dark:text-teal-300"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {form.shuffleQuestions ? "تصادفی" : "ثابت"}
+                    </span>
+                  </div>
+                </div>
+                {/* سوییچ: ترتیب تصادفی گزینه‌ها */}
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                  <div className="min-w-0 space-y-0.5">
+                    <Label htmlFor="texam-shuffle-options" className="text-xs">
+                      ترتیب تصادفی گزینه‌ها
+                    </Label>
+                    <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                      روشن: گزینه‌های سوالات چهارگزینه‌ای برای هر کاربر به‌هم
+                      می‌ریزد · پاسخ صحیح و تصحیح خودکار تغییری نمی‌کند.
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <Switch
+                      id="texam-shuffle-options"
+                      checked={form.shuffleOptions}
+                      onCheckedChange={(next) => set("shuffleOptions", next)}
+                      aria-label="ترتیب تصادفی گزینه‌ها"
+                    />
+                    <span
+                      className={cn(
+                        "whitespace-nowrap text-[0.6rem] font-black",
+                        form.shuffleOptions
+                          ? "text-teal-600 dark:text-teal-300"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {form.shuffleOptions ? "تصادفی" : "ثابت"}
+                    </span>
+                  </div>
+                </div>
+                {/* سوییچ: نمایش درست/نادرست در مرور پاسخ‌ها */}
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                  <div className="min-w-0 space-y-0.5">
+                    <Label htmlFor="texam-show-review" className="text-xs">
+                      نمایش درست/نادرست در مرور پاسخ‌ها
+                    </Label>
+                    <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                      خاموش: در برگه‌ی مرور پس از ثبت، نشان «درست/نادرست» و نمره‌ی
+                      هر سوال نمایش داده نمی‌شود (فقط پاسخ کاربر).
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <Switch
+                      id="texam-show-review"
+                      checked={form.showReviewResult}
+                      onCheckedChange={(next) => set("showReviewResult", next)}
+                      aria-label="نمایش درست یا نادرست در مرور پاسخ‌ها"
+                    />
+                    <span
+                      className={cn(
+                        "whitespace-nowrap text-[0.6rem] font-black",
+                        form.showReviewResult
+                          ? "text-teal-600 dark:text-teal-300"
+                          : "text-amber-600 dark:text-amber-300"
+                      )}
+                    >
+                      {form.showReviewResult ? "نمایش" : "مخفی"}
                     </span>
                   </div>
                 </div>

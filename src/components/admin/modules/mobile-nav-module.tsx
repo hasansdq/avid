@@ -24,6 +24,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { btnGradient } from "@/components/admin/shared/styles";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
+import { uploadWithProgress } from "@/lib/upload-client";
 import {
   MOBILE_NAV_ICON_OPTIONS,
   MOBILE_NAV_ICONS,
@@ -80,6 +82,8 @@ export function MobileNavModule() {
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [uploadingSlot, setUploadingSlot] = React.useState<string | null>(null);
+  /** درصد پیشرفت آپلود SVG — null یعنی آپلودی در جریان نیست */
+  const [svgPct, setSvgPct] = React.useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = React.useState<string | null>(null);
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -145,27 +149,31 @@ export function MobileNavModule() {
     }
     try {
       setUploadingSlot(slot);
+      setSvgPct(0);
+      // آپلود با پیشرفت از هلپر مشترک (apiFetch هدر Content-Type: application/json
+      // می‌گذارد و مرز multipart از بین می‌رود)
       const form = new FormData();
       form.append("file", file);
       form.append("kind", "image");
-      // آپلود با fetch خام — apiFetch هدر Content-Type: application/json
-      // می‌گذارد و مرز multipart از بین می‌رود (الگوی مشترک ماژول‌های دیگر)
-      const res = await fetch("/api/admin/upload", { method: "POST", body: form });
-      const data = (await res.json().catch(() => null)) as {
-        url?: string;
-        error?: string;
-      } | null;
-      if (!res.ok || !data?.url) {
-        throw new Error(data?.error ?? "خطا در بارگذاری آیکون SVG.");
+      const data = await uploadWithProgress<{ url?: string }>(
+        "/api/admin/upload",
+        form,
+        { onProgress: (p) => setSvgPct(p.percent) }
+      );
+      if (!data?.url) {
+        throw new Error("خطا در بارگذاری آیکون SVG.");
       }
       updateItem(slot, { icon: data.url });
       toast.success("آیکون SVG آپلود شد.", {
         description: "برای اعمال در سایت، تغییرات را ذخیره کنید.",
       });
     } catch (error) {
-      toastApiError(error);
+      toast.error(
+        error instanceof Error ? error.message : "خطا در بارگذاری آیکون SVG."
+      );
     } finally {
       setUploadingSlot(null);
+      setSvgPct(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
@@ -541,6 +549,13 @@ export function MobileNavModule() {
                         </Badge>
                       ) : null}
                     </div>
+                    {svgPct !== null && uploadingSlot === item.slot ? (
+                      <UploadProgressBar
+                        percent={svgPct}
+                        label="در حال بارگذاری SVG…"
+                        className="max-w-xs"
+                      />
+                    ) : null}
                     <p className="text-[0.65rem] leading-4 text-muted-foreground">
                       برای آپلود، فایل SVG با پس‌زمینه‌ی شفاف و رنگ روشن (مناسب
                       دکمه‌ی گرادیانی) انتخاب کنید؛ حداکثر ۱۰ مگابایت.

@@ -41,6 +41,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
 import { cn } from "@/lib/utils";
 import { faDigits, faTime } from "@/lib/fa";
 import {
@@ -262,6 +263,8 @@ function ChatPanel({
 }) {
   const [text, setText] = React.useState("");
   const [uploading, setUploading] = React.useState(false);
+  /** درصد بارگذاری فایل پیوست (۰ تا ۱۰۰) — فقط حین آپلود، وگرنه null */
+  const [uploadPct, setUploadPct] = React.useState<number | null>(null);
   const bottomRef = React.useRef<HTMLDivElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const messages = room.chat;
@@ -290,8 +293,12 @@ function ChatPanel({
     e.target.value = ""; // انتخاب دوباره‌ی همان فایل هم کار کند
     if (!file || uploading) return;
     setUploading(true);
+    setUploadPct(0);
     try {
-      const uploaded = await room.uploadChatFile(file);
+      // درصد پیشرفت آپلود زیر فهرست پیام‌ها با نوار فارسی نمایش داده می‌شود
+      const uploaded = await room.uploadChatFile(file, (percent) =>
+        setUploadPct(percent),
+      );
       if (typeof uploaded === "string") {
         toast.error(uploaded);
         return;
@@ -304,6 +311,7 @@ function ChatPanel({
       toast.success(`فایل «${file.name}» در گفتگو ارسال شد.`);
     } finally {
       setUploading(false);
+      setUploadPct(null);
     }
   }
 
@@ -375,6 +383,15 @@ function ChatPanel({
           <div ref={bottomRef} />
         </div>
       </ScrollArea>
+
+      {/* نوار پیشرفت بارگذاری فایل پیوست گفتگو — فقط میزبان، حین آپلود */}
+      {uploading && uploadPct !== null ? (
+        <UploadProgressBar
+          percent={uploadPct}
+          label="در حال بارگذاری فایل گفتگو…"
+          className="shrink-0"
+        />
+      ) : null}
 
       {lockedForMe ? (
         <div

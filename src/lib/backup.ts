@@ -86,6 +86,7 @@ export type BackupTableKey =
   | "video"
   | "exam"
   | "examQuestion"
+  | "examCourseLink"
   | "sampleQuestionCategory"
   | "sampleQuestion"
   | "exerciseCategory"
@@ -189,6 +190,7 @@ const CREATE_ORDER: TableSpec[] = [
   // آزمون — والد: Course (بالاتر) و ClassRoom (این‌جا بالاتر) → بعد از هر دو
   { key: "exam", label: "آزمون‌ها" },
   { key: "examQuestion", label: "سؤال‌های آزمون" },
+  { key: "examCourseLink", label: "پیوند آزمون به دوره و گروه" },
   // پاسخ‌های آزمون: والد = Exam و User — بعد از هر دو
   { key: "examAttempt", label: "پاسخ‌های کاربران به آزمون‌ها" },
   { key: "examAnswerFile", label: "فایل‌های پاسخ آزمون" },
@@ -278,7 +280,7 @@ export const BACKUP_SECTIONS: BackupSectionSpec[] = [
   {
     key: "courses",
     label: "دوره‌ها",
-    tables: ["course", "courseGroup", "courseInstallment", "exam", "examQuestion", "exerciseCategory", "exercise", "exerciseCategoryCourse", "sampleCategoryCourse"],
+    tables: ["course", "courseGroup", "courseInstallment", "exam", "examQuestion", "examCourseLink", "exerciseCategory", "exercise", "exerciseCategoryCourse", "sampleCategoryCourse"],
   },
   {
     key: "videos",
@@ -382,6 +384,9 @@ const RELATIONS: RelationEdge[] = [
   // جایگزینی کاربران هم «قطع پیوند سازنده‌ی آزمون‌ها» را بی‌هشدار رد
   // می‌کرد.
   { parent: "user", child: "exam", field: "creatorId", action: "setnull", nullable: true },
+  { parent: "exam", child: "examCourseLink", field: "examId", action: "cascade", nullable: false },
+  { parent: "course", child: "examCourseLink", field: "courseId", action: "cascade", nullable: false },
+  { parent: "courseGroup", child: "examCourseLink", field: "groupId", action: "cascade", nullable: true },
   { parent: "exam", child: "examQuestion", field: "examId", action: "cascade", nullable: false },
   { parent: "exam", child: "examAttempt", field: "examId", action: "cascade", nullable: false },
   { parent: "examAttempt", child: "examAnswerFile", field: "attemptId", action: "cascade", nullable: false },
@@ -716,6 +721,7 @@ const FK_CHILD_SHORT: Record<string, string> = {
   attendanceRecord: "ردیف حضور و غیاب",
   exam: "آزمون",
   examQuestion: "سؤال آزمون",
+  examCourseLink: "پیوند آزمون به دوره و گروه",
   examAttempt: "پاسخ آزمون",
   examAnswerFile: "فایل پاسخ آزمون",
   certificate: "گواهی‌نامه",

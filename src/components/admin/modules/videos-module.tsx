@@ -32,7 +32,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -57,6 +56,8 @@ import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ImageUrlField, OptionalImage } from "@/components/admin/shared/image-url-field";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { PublishSwitch } from "@/components/admin/shared/publish-switch";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
+import { uploadWithProgress } from "@/lib/upload-client";
 import { PublishStatusSelect } from "@/components/admin/shared/publish-status-select";
 import {
   SortableRows,
@@ -253,38 +254,20 @@ export function VideosModule() {
     }
     setUploadPct(0);
     try {
-      // apiFetch هدر JSON تنظیم می‌کند؛ برای FormData از fetch خام استفاده می‌شود
-      const url = await new Promise<string>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/admin/upload");
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            setUploadPct(Math.round((e.loaded / e.total) * 100));
-          }
-        };
-        xhr.onload = () => {
-          try {
-            const data = JSON.parse(xhr.responseText) as {
-              url?: string;
-              error?: string;
-            };
-            if (xhr.status >= 200 && xhr.status < 300 && data.url) {
-              resolve(data.url);
-            } else {
-              reject(new Error(data.error ?? "خطا در بارگذاری ویدئو."));
-            }
-          } catch {
-            reject(new Error("خطا در بارگذاری ویدئو."));
-          }
-        };
-        xhr.onerror = () => reject(new Error("خطا در بارگذاری ویدئو."));
-        const body = new FormData();
-        body.append("file", file);
-        body.append("kind", "video");
-        body.append("section", "videos");
-        xhr.send(body);
-      });
-      set("url", url);
+      // آپلود با پیشرفت از هلپر مشترک (apiFetch هدر JSON تنظیم می‌کند)
+      const body = new FormData();
+      body.append("file", file);
+      body.append("kind", "video");
+      body.append("section", "videos");
+      const data = await uploadWithProgress<{ url?: string }>(
+        "/api/admin/upload",
+        body,
+        { onProgress: (p) => setUploadPct(p.percent) }
+      );
+      if (!data?.url) {
+        throw new Error("خطا در بارگذاری ویدئو.");
+      }
+      set("url", data.url);
       toast.success("ویدئو بارگذاری شد و لینک آن در فیلد پخش ثبت شد");
     } catch (error) {
       toast.error(
@@ -983,18 +966,7 @@ export function VideosModule() {
                     />
                   </div>
                   {uploadPct !== null ? (
-                    <div className="mt-2 flex items-center gap-2">
-                      <Progress
-                        value={uploadPct}
-                        className="h-1.5 flex-1 [&_[data-slot=progress-indicator]]:bg-teal-500"
-                      />
-                      <span
-                        className="shrink-0 text-[0.7rem] font-black text-teal-700 dark:text-teal-300"
-                        dir="rtl"
-                      >
-                        {faDigits(uploadPct)}٪
-                      </span>
-                    </div>
+                    <UploadProgressBar percent={uploadPct} className="mt-2" />
                   ) : null}
                 </Field>
               </div>

@@ -56,7 +56,11 @@ export async function POST(req: NextRequest, { params }: Params) {
           durationMinutes: origin.durationMinutes,
           maxAttempts: origin.maxAttempts,
           allowBack: origin.allowBack,
+          shuffleQuestions: origin.shuffleQuestions,
+          shuffleOptions: origin.shuffleOptions,
+          showReviewResult: origin.showReviewResult,
           published: true, // برگزاری تازه آماده‌ی شرکت است
+          startsAt: null, // برگزاری تازه بی‌درنگ شروع می‌شود؛ زمان‌بندی جدید در ویرایش قابل تنظیم است
           sortOrder: origin.sortOrder,
           isBankCopy: true,
           bankOriginId: origin.id,

@@ -11,6 +11,7 @@ import {
   type QuestionType,
 } from "@/lib/exam";
 
+import { readExamSnapshot } from "@/lib/exam-snapshot";
 import { answerFileSelect } from "@/lib/exam-attachments";
 
 type Params = { params: Promise<{ id: string }> };
@@ -88,7 +89,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       return bad("پاسخ‌برگه‌ای با این شناسه در این آزمون یافت نشد.", 404);
 
     // سوالات فعلی آزمون — برای اعتبارسنجی نمره‌ی هر سوال (۰ تا points)
-    const questions = await db.examQuestion.findMany({
+    if (!attempt.finishedAt) return bad("این پاسخ‌برگه هنوز ثبت نهایی نشده است.", 409);
+    const questions = readExamSnapshot(attempt.examSnapshot)?.questions ?? await db.examQuestion.findMany({
       where: { examId: id },
       orderBy: { order: "asc" },
     });

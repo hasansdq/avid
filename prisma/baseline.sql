@@ -485,7 +485,11 @@ CREATE TABLE "Exam" (
     "durationMinutes" INTEGER NOT NULL DEFAULT 0,
     "maxAttempts" INTEGER NOT NULL DEFAULT 1,
     "allowBack" BOOLEAN NOT NULL DEFAULT true,
+    "shuffleQuestions" BOOLEAN NOT NULL DEFAULT false,
+    "shuffleOptions" BOOLEAN NOT NULL DEFAULT false,
+    "showReviewResult" BOOLEAN NOT NULL DEFAULT true,
     "published" BOOLEAN NOT NULL DEFAULT true,
+    "startsAt" DATETIME,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "isBankCopy" BOOLEAN NOT NULL DEFAULT false,
     "bankOriginId" TEXT,
@@ -495,6 +499,18 @@ CREATE TABLE "Exam" (
     CONSTRAINT "Exam_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT "Exam_classId_fkey" FOREIGN KEY ("classId") REFERENCES "ClassRoom" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
     CONSTRAINT "Exam_creatorId_fkey" FOREIGN KEY ("creatorId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "ExamCourseLink" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "examId" TEXT NOT NULL,
+    "courseId" TEXT NOT NULL,
+    "groupId" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ExamCourseLink_examId_fkey" FOREIGN KEY ("examId") REFERENCES "Exam" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "ExamCourseLink_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "ExamCourseLink_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "CourseGroup" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -517,6 +533,7 @@ CREATE TABLE "ExamAttempt" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "examId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
+    "examSnapshot" TEXT,
     "answers" TEXT NOT NULL DEFAULT '{}',
     "grades" TEXT NOT NULL DEFAULT '{}',
     "score" REAL,
@@ -1018,6 +1035,18 @@ CREATE INDEX "Exam_isBankCopy_idx" ON "Exam"("isBankCopy");
 
 -- CreateIndex
 CREATE INDEX "Exam_creatorId_idx" ON "Exam"("creatorId");
+
+-- CreateIndex
+CREATE INDEX "ExamCourseLink_examId_idx" ON "ExamCourseLink"("examId");
+
+-- CreateIndex
+CREATE INDEX "ExamCourseLink_courseId_idx" ON "ExamCourseLink"("courseId");
+
+-- CreateIndex
+CREATE INDEX "ExamCourseLink_groupId_idx" ON "ExamCourseLink"("groupId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ExamCourseLink_examId_courseId_groupId_key" ON "ExamCourseLink"("examId", "courseId", "groupId");
 
 -- CreateIndex
 CREATE INDEX "ExamQuestion_examId_idx" ON "ExamQuestion"("examId");

@@ -162,6 +162,10 @@ model Course {
   // — کدهای تخفیف اختصاصیِ این دوره — حذف دوره، این کدها را آبشاری حذف می‌کند
   discountCodes DiscountCode[]
 
+  // — پیوند چنددوره‌ای آزمون‌ها — هر آزمون دوره‌ای می‌تواند به چند دوره/گروه
+  // زمانی وصل شود (ExamCourseLink)؛ حذف دوره پیوندها را آبشاری پاک می‌کند
+  examCourseLinks ExamCourseLink[]
+
   @@index([teacherId])
 }
 
@@ -179,6 +183,9 @@ model CourseGroup {
   updatedAt  DateTime @updatedAt
 
   enrollments Enrollment[]
+
+  // آزمون‌هایی که فقط به همین گروه زمانی اختصاص دارند (پیوند چنددوره‌ای)
+  examLinks ExamCourseLink[]
 
   @@index([courseId])
 }
@@ -837,7 +844,17 @@ model Exam {
   durationMinutes Int      @default(0) // مدت آزمون (دقیقه)؛ صفر = بدون محدودیت زمانی
   maxAttempts     Int      @default(1)
   allowBack       Boolean  @default(true) // امکان بازگشت به سوالات قبلی هنگام آزمون (سوییچ مدیر)
+  // ترتیب نمایش سوالات برای هر کاربر به‌هم بریزد (seed = شناسه‌ی پاسخ‌برگه — در ادامه/تازه‌سازی ثابت می‌ماند)
+  shuffleQuestions Boolean @default(false)
+  // گزینه‌های سوالات چهارگزینه‌ای برای هر کاربر به‌هم بریزد (پاسخ صحیح تغییر نمی‌کند؛ تصحیح با نگاشت معکوس)
+  shuffleOptions  Boolean  @default(false)
+  // نمایش درست/نادرست بودن پاسخ‌ها در برگه‌ی مرور (false = بدون نشان درست/نادرست و نمره‌ی هر سوال)
+  showReviewResult Boolean @default(true)
   published       Boolean  @default(true) // منتشر شده = قابل مشاهده در پنل کاربر
+  // زمان شروع زمان‌دار آزمون — null یعنی بلافاصله فعال؛ اگر تعیین شود،
+  // آزمون در پنل کاربر با تایمر معکوس نمایش داده می‌شود و تا رسیدن به
+  // این لحظه شروع آن (ساخت پاسخ‌برگه) ممکن نیست.
+  startsAt        DateTime?
   sortOrder       Int      @default(0) // ترتیب نمایش در پنل مدیر و پنل کاربر — با کشیدن و رها کردن تغییر می‌کند
   // بانک آزمون‌ها — true یعنی این ردیف یک «برگزاری دوباره» است (در بانک فهرست نمی‌شود)؛
   // bankOriginId شناسه‌ی آزمون اصلی بانک است (فقط برای شمارش برگزاری‌ها؛ بدون کلید خارجی).
@@ -855,10 +872,34 @@ model Exam {
   questions       ExamQuestion[]
   attempts        ExamAttempt[]
 
+  // — پیوند چنددوره‌ای (accessType=course) — یک یا چند دوره/گروه زمانی؛
+  // خالی یعنی آزمون تک‌دوره‌ی قدیمی (فقط courseId معیار است)
+  courseLinks     ExamCourseLink[]
+
   @@index([courseId])
   @@index([classId])
   @@index([isBankCopy])
   @@index([creatorId])
+}
+
+// پیوند چنددوره‌ای آزمون — آزمون دوره می‌تواند به چند دوره و (اختیاری)
+// گروه زمانی مشخصی از هر دوره وصل شود؛groupId = null یعنی «تمام فراگیران
+// دوره»، وگرنه فقط فراگیران همان گروه زمانی (گروه‌های حضوری دوره).
+// آزمون برای هر یک از پیوندها در پنل کاربر نمایش داده می‌شود (OR منطقی).
+model ExamCourseLink {
+  id        String       @id @default(cuid())
+  exam      Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
+  examId    String
+  course    Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId  String
+  group     CourseGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  groupId   String?
+  createdAt DateTime     @default(now())
+
+  @@unique([examId, courseId, groupId])
+  @@index([examId])
+  @@index([courseId])
+  @@index([groupId])
 }
 
 // سوال آزمون — هشت نوع پشتیبانی‌شده:
@@ -894,6 +935,7 @@ model ExamAttempt {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId     String
   answerFiles ExamAnswerFile[]
+  examSnapshot String? // fixed questions/settings for new attempts; legacy rows remain intact
   answers     String    @default("{}") // JSON پاسخ‌های کاربر
   grades      String    @default("{}") // JSON نمره‌ی کسب‌شده‌ی هر سوال (questionId → نمره) — قابل ویرایش توسط مدیر
   score       Float? // نمره‌ی نهایی — null تا تصحیح توسط مدیر

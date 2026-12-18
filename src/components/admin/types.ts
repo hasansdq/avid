@@ -143,10 +143,22 @@ export type ClassMemberRow = ClassMembership & {
   submissionCount: number;
 };
 
+/** پیوند چنددوره‌ای آزمون (دوره + گروه زمانی اختیاری) — پاسخ API ادمین */
+export type ExamCourseLinkInfo = {
+  id: string;
+  examId: string;
+  courseId: string;
+  groupId: string | null;
+  course: { title: string };
+  group?: { title: string; schedule: string } | null;
+};
+
 /** آزمون + عنوان دوره/کلاس و شمارنده‌ها (پاسخ GET /api/admin/exams) */
 export type ExamWithStats = Exam & {
   course?: { title: string } | null;
   class?: { title: string } | null;
+  /** پیوندهای چنددوره‌ای (accessType=course) — خالی/تعریف‌نشده = تک‌دوره‌ی قدیمی */
+  courseLinks?: ExamCourseLinkInfo[];
   _count?: { questions: number; attempts: number };
 };
 

@@ -5,6 +5,7 @@ import { PeerRecovery } from "./peer-recovery";
 import { io, type Socket } from "socket.io-client";
 import { applySenderQuality, canRetuneQuality } from "./sender-quality";
 import { EarlyIce, PeerSession, receivedMedia, parseStreamIce } from "./peer-session";
+import { uploadWithProgress } from "@/lib/upload-client";
 
 /**
  * اتصال بلادرنگ کلاس آنلاین — سرویس سیگنالینگ socket.io.
@@ -84,8 +85,12 @@ export interface UseStreamRoom {
   sendChat: (text: string, file?: ChatFile) => Promise<string | null>;
   /** قفل/بازکردن گفتگو برای دانشجوها (فقط میزبان) */
   toggleChatLock: () => void;
-  /** بارگذاری فایل پیوست چت (فقط میزبان) — در صورت خطا متن خطا برمی‌گردد */
-  uploadChatFile: (file: File) => Promise<ChatFile | string>;
+  /** بارگذاری فایل پیوست چت (فقط میزبان) — با رویداد درصد پیشرفت اختیاری؛
+   *  در صورت خطا متن خطا برمی‌گردد */
+  uploadChatFile: (
+    file: File,
+    onProgress?: (percent: number) => void,
+  ) => Promise<ChatFile | string>;
   requestMedia: (kind: MediaRequestKind) => void;
   respondMedia: (userId: string, grant: boolean) => void;
   revokeMedia: (userId: string) => void;
@@ -1182,26 +1187,34 @@ export function useStreamRoom(
   }, [streamId]);
 
   /** بارگذاری فایل پیوست چت کلاس — میزبان (مدیر یا استاد مالک جلسه)؛
-   *  فایل در گالری مدیر (بخش «چت کلاس آنلاین») هم ثبت می‌شود */
+   *  فایل در گالری مدیر (بخش «چت کلاس آنلاین») هم ثبت می‌شود.
+   *  آپلود با XHR مشترک سایت تا درصد پیشرفت به فراخواننده گزارش شود */
   const uploadChatFile = useCallback(
-    (file: File): Promise<ChatFile | string> => {
+    (
+      file: File,
+      onProgress?: (percent: number) => void,
+    ): Promise<ChatFile | string> => {
       return (async () => {
         try {
           const form = new FormData();
           form.append("file", file);
-          const response = await fetch(
-            `/api/streams/${encodeURIComponent(streamId)}/chat-file`,
-            { method: "POST", body: form }
-          );
-          const data = (await response.json().catch(() => null)) as {
+          const data = await uploadWithProgress<{
             url?: string;
             name?: string;
             size?: number;
             mime?: string;
             error?: string;
-          } | null;
-          if (!response.ok || !data?.url) {
-            return data?.error ?? "بارگذاری فایل ناموفق بود — دوباره تلاش کنید.";
+          }>(
+            `/api/streams/${encodeURIComponent(streamId)}/chat-file`,
+            form,
+            onProgress
+              ? { onProgress: (p) => onProgress(p.percent) }
+              : undefined,
+          );
+          if (!data?.url) {
+            return (
+              data?.error ?? "بارگذاری فایل ناموفق بود — دوباره تلاش کنید."
+            );
           }
           return {
             name: data.name ?? file.name,
@@ -1209,8 +1222,12 @@ export function useStreamRoom(
             size: data.size ?? file.size,
             mime: data.mime ?? file.type,
           } satisfies ChatFile;
-        } catch {
-          return "بارگذاری فایل ناموفق بود — اتصال اینترنت را بررسی کنید.";
+        } catch (err) {
+          // uploadWithProgress پیام error سرور را در Exception می‌گذارد؛
+          // فقط خطاهای بی‌پیام به متن عمومی می‌رسند
+          return err instanceof Error && err.message
+            ? err.message
+            : "بارگذاری فایل ناموفق بود — اتصال اینترنت را بررسی کنید.";
         }
       })();
     },

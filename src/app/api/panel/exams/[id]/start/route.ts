@@ -6,7 +6,12 @@ import {
   type PanelQuestion,
   type QuestionOptions,
 } from "@/lib/exam";
+import {
+  optionPermutationForAttempt,
+  orderQuestionsForAttempt,
+} from "@/lib/exam-shuffle";
 
+import { makeExamSnapshot, readExamSnapshot } from "@/lib/exam-snapshot";
 import { answerFileSelect } from "@/lib/exam-attachments";
 import { getExamUploadLimits } from "@/lib/exam-attachments-server";
 
@@ -49,6 +54,17 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
 
+    // آزمون زمان‌دار — تا رسیدن لحظه‌ی شروع، ساخت پاسخ‌برگه ممکن نیست
+    if (exam.startsAt && exam.startsAt.getTime() > Date.now()) {
+      return NextResponse.json(
+        {
+          error: "آزمون هنوز شروع نشده است؛ لطفاً تا پایان شمارش معکوس صبر کنید.",
+          startsAt: new Date(exam.startsAt).toISOString(),
+        },
+        { status: 403 }
+      );
+    }
+
     const body = (await req.json().catch(() => null)) as {
       password?: unknown;
     } | null;
@@ -59,15 +75,46 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (exam.accessType === "course") {
       // عضویت = «فراگیر» دوره (عضو لیست فراگیران) — پیش‌ثبت‌نامِ
       // پرداخت‌نشده به آزمون‌های دوره‌ای دسترسی ندارد
-      const membership = await db.enrollment.findFirst({
-        where: {
-          userId: session.id,
-          course: exam.course?.title ?? "__none__",
-          learnerList: true,
-          status: { not: "archived" },
-        },
-        select: { id: true },
+      // پیوند چنددوره‌ای: فراگیرِ هر دوره/گروه زمانیِ پیوندشده اجازه‌ی ورود دارد
+      const links = await db.examCourseLink.findMany({
+        where: { examId: exam.id },
+        include: { course: { select: { title: true } } },
       });
+      const baseWhere = {
+        userId: session.id,
+        learnerList: true,
+        status: { not: "archived" },
+      };
+      let membership: { id: string } | null = null;
+      if (links.length > 0) {
+        const courseTitles = Array.from(
+          new Set(
+            links.filter((l) => !l.groupId).map((l) => l.course.title)
+          )
+        );
+        const groupIds = Array.from(
+          new Set(links.filter((l) => l.groupId).map((l) => l.groupId as string))
+        );
+        membership = await db.enrollment.findFirst({
+          where: {
+            ...baseWhere,
+            ...(groupIds.length > 0 && courseTitles.length > 0
+              ? { OR: [{ groupId: { in: groupIds } }, { course: { in: courseTitles } }] }
+              : groupIds.length > 0
+                ? { groupId: { in: groupIds } }
+                : { course: { in: courseTitles } }),
+          },
+          select: { id: true },
+        });
+      } else if (exam.course) {
+        membership = await db.enrollment.findFirst({
+          where: {
+            ...baseWhere,
+            course: exam.course?.title ?? "__none__",
+          },
+          select: { id: true },
+        });
+      }
       if (!membership) {
         return NextResponse.json(
           { error: "این آزمون فقط برای اعضای دوره‌ی مرتبط است." },
@@ -95,51 +142,97 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
     }
 
-    const questions = await db.examQuestion.findMany({ where: { examId: exam.id }, orderBy: { order: "asc" } });
-    if (!questions.length) return NextResponse.json({ error: "این آزمون هنوز سؤال ندارد." }, { status: 409 });
-    // Serialize creation on SQLite before counting; parallel starts cannot exceed the cap.
-    const attempt = await db.$transaction(async (tx) => {
+    // Capture question content and settings atomically with the attempt, before any display.
+    const started = await db.$transaction(async (tx) => {
       await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
-      const latest = await tx.exam.findUnique({ where: { id: exam.id }, select: { maxAttempts: true, published: true } });
-      if (!latest?.published) return null;
+      const latest = await tx.exam.findUnique({ where: { id: exam.id } });
+      if (!latest?.published || (latest.startsAt && latest.startsAt.getTime() > Date.now())) return null;
       const where = { userId: session.id, examId: exam.id };
       const finishedCount = await tx.examAttempt.count({ where: { ...where, finishedAt: { not: null } } });
       if (finishedCount >= latest.maxAttempts) return null;
-      const active = await tx.examAttempt.findFirst({ where: { ...where, finishedAt: null }, orderBy: { startedAt: "desc" }, select: { id: true, startedAt: true } });
-      if (active) return active; // resume; never reset the timer or create a new attempt
-      const count = await tx.examAttempt.count({ where });
-      if (count >= latest.maxAttempts) return null;
-      return tx.examAttempt.create({ data: where, select: { id: true, startedAt: true } });
+      const active = await tx.examAttempt.findFirst({ where: { ...where, finishedAt: null }, orderBy: { startedAt: "desc" } });
+      if (active) {
+        const previous = readExamSnapshot(active.examSnapshot);
+        if (previous) return { attempt: active, snapshot: previous };
+      } else if (await tx.examAttempt.count({ where }) >= latest.maxAttempts) return null;
+      const questions = await tx.examQuestion.findMany({ where: { examId: exam.id }, orderBy: [{ order: "asc" }, { id: "asc" }] });
+      if (!questions.length) return { empty: true } as const;
+      const snapshot = makeExamSnapshot(latest, questions, !!active);
+      const attempt = active
+        ? await tx.examAttempt.update({ where: { id: active.id }, data: { examSnapshot: JSON.stringify(snapshot) } })
+        : await tx.examAttempt.create({ data: { ...where, examSnapshot: JSON.stringify(snapshot) } });
+      return { attempt, snapshot };
     });
-    if (!attempt) return NextResponse.json({ error: "تعداد دفعات مجاز شرکت در این آزمون به پایان رسیده است." }, { status: 409 });
+    if (!started) return NextResponse.json({ error: "آزمون در دسترس نیست یا تعداد دفعات مجاز شرکت به پایان رسیده است." }, { status: 409 });
+    if ("empty" in started) return NextResponse.json({ error: "این آزمون هنوز سؤال ندارد." }, { status: 409 });
+    const { attempt, snapshot } = started;
+    const questions = snapshot.questions;
     const [answerFiles, uploadLimits] = await Promise.all([
       db.examAnswerFile.findMany({ where: { attemptId: attempt.id }, select: answerFileSelect, orderBy: { createdAt: "asc" } }),
       getExamUploadLimits(),
     ]);
 
-    const panelQuestions: PanelQuestion[] = questions.map((q) => ({
-      id: q.id,
-      type: q.type as PanelQuestion["type"],
-      text: q.text,
-      image: q.image,
-      video: q.video,
-      points: q.points,
-      order: q.order,
-      options: parseJsonField<QuestionOptions>(q.options, {}),
-    }));
+    // ترتیب نمایش سوالات — تصادفی قطعی به ازای هر پاسخ‌برگه (در ادامه/تازه‌سازی ثابت)
+    const displayQuestions = orderQuestionsForAttempt(
+      questions,
+      attempt.id,
+      snapshot.shuffleQuestions === true
+    );
+
+    const panelQuestions: PanelQuestion[] = displayQuestions.map((q) => {
+      const parsedOptions = parseJsonField<QuestionOptions>(q.options, {});
+      // ترتیب تصادفی گزینه‌های چهارگزینه‌ای — نگاشت قطعی با بذر پاسخ‌برگه+سوال؛
+      // پاسخ صحیح (اندیس اصلی) در دیتابیس دست‌نخورده می‌ماند و هنگام ثبت
+      // با همان نگاشت معکوس می‌شود.
+      if (q.type === "multiple_choice" && snapshot.shuffleOptions === true) {
+        const original = (parsedOptions as { options?: unknown }).options;
+        if (Array.isArray(original) && original.length > 1) {
+          const perm = optionPermutationForAttempt(
+            original.length,
+            attempt.id,
+            q.id,
+            true
+          );
+          return {
+            id: q.id,
+            type: q.type as PanelQuestion["type"],
+            text: q.text,
+            image: q.image,
+            video: q.video,
+            points: q.points,
+            order: q.order,
+            options: {
+              ...(parsedOptions as Record<string, unknown>),
+              options: perm.map((originalIndex) => original[originalIndex]),
+            } as QuestionOptions,
+          };
+        }
+      }
+      return {
+        id: q.id,
+        type: q.type as PanelQuestion["type"],
+        text: q.text,
+        image: q.image,
+        video: q.video,
+        points: q.points,
+        order: q.order,
+        options: parsedOptions,
+      };
+    });
 
     return NextResponse.json(
       {
         attemptId: attempt.id,
         startedAt: attempt.startedAt,
+        serverNowMs: Date.now(),
         answerFiles,
         uploadLimits,
         exam: {
           id: exam.id,
           title: exam.title,
           description: exam.description,
-          durationMinutes: exam.durationMinutes,
-          allowBack: exam.allowBack,
+          durationMinutes: snapshot.durationMinutes,
+          allowBack: snapshot.allowBack,
           courseTitle: exam.course?.title ?? null,
           classTitle: exam.class?.title ?? null,
         },

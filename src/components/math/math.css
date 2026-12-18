@@ -89,3 +89,14 @@
 .mathlive-kb-host:empty {
   display: none;
 }
+
+/* ————— گزینه‌های چهارگزینه‌ای آزمون — حذف نوار اسکرول زیر گزینه‌ها —————
+ * فرمول‌های عریض‌تر از عرض گزینه همچنان با لمس/چرخ ماوس قابل جابه‌جایی‌اند؛
+ * فقط «نوار اسکرول» زیر گزینه نمایش داده نمی‌شود (سفارش مدیریت). */
+.exam-mc-option .math-inline {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* قدیمی */
+}
+.exam-mc-option .math-inline::-webkit-scrollbar {
+  display: none; /* Chrome/Safari */
+}

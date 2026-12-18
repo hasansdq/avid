@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useUploadUrl } from "@/components/admin/shared/upload-url-context";
+import { uploadWithProgress } from "@/lib/upload-client";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
 
 /**
  * فیلد تصویر با دو حالت — آدرس (URL) یا آپلود مستقیم از سیستم —
@@ -49,6 +51,8 @@ export function ImageUrlField({
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  /** درصد پیشرفت آپلود — null یعنی آپلودی در جریان نیست */
+  const [pct, setPct] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // آدرس آپلود از بافت — ادمین/استاد را از هم جدا می‌کند
   const uploadUrl = useUploadUrl();
@@ -64,17 +68,17 @@ export function ImageUrlField({
       return;
     }
     setUploading(true);
+    setPct(0);
     try {
+      // آپلود با پیشرفت از هلپر مشترک (fetch رویداد پیشرفت آپلود ندارد)
       const body = new FormData();
       body.append("file", file);
       body.append("section", section);
-      const res = await fetch(uploadUrl, { method: "POST", body });
-      const data = (await res.json().catch(() => null)) as {
-        url?: string;
-        error?: string;
-      } | null;
-      if (!res.ok || !data?.url) {
-        throw new Error(data?.error ?? "خطا در بارگذاری تصویر.");
+      const data = await uploadWithProgress<{ url?: string }>(uploadUrl, body, {
+        onProgress: (p) => setPct(p.percent),
+      });
+      if (!data?.url) {
+        throw new Error("خطا در بارگذاری تصویر.");
       }
       onChange(data.url);
       setFailedSrc(null);
@@ -83,6 +87,7 @@ export function ImageUrlField({
       toast.error(error instanceof Error ? error.message : "خطا در بارگذاری تصویر.");
     } finally {
       setUploading(false);
+      setPct(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
@@ -175,6 +180,9 @@ export function ImageUrlField({
               }}
             />
           </div>
+          {pct !== null ? (
+            <UploadProgressBar percent={pct} label="در حال بارگذاری تصویر…" />
+          ) : null}
           {hint ? (
             <p className="text-[0.7rem] leading-5 text-muted-foreground">{hint}</p>
           ) : null}

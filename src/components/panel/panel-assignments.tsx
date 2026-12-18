@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { MathText } from "@/components/math/math-text";
 import { MathTextInput } from "@/components/math/math-input";
 import { RichContent } from "@/components/rich/rich-content";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
+import { uploadWithProgress } from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
 import { faDigits } from "@/lib/fa";
 
@@ -115,6 +117,8 @@ export function PanelAssignmentsSection() {
   const [staged, setStaged] = React.useState<Record<string, StagedFile[]>>({});
   const [notes, setNotes] = React.useState<Record<string, string>>({});
   const [submitting, setSubmitting] = React.useState<string | null>(null);
+  /** درصد پیشرفت ارسال (۰ تا ۱۰۰) — فقط حین ارسال، وگرنه null */
+  const [submitPct, setSubmitPct] = React.useState<number | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -166,6 +170,7 @@ export function PanelAssignmentsSection() {
     }
 
     setSubmitting(assignment.id);
+    setSubmitPct(0);
     try {
       const data = new FormData();
       // فایل‌های قبلیِ نگه‌داشته (بدون آپلود) به‌صورت JSON — آپلودهای جدید جدا
@@ -183,14 +188,13 @@ export function PanelAssignmentsSection() {
       const note = (notes[assignment.id] ?? "").trim();
       if (note) data.set("note", note);
 
-      const res = await fetch(
+      // یک درخواست واحد multipart — درصد پیشرفت روی کل بدنه (همه‌ی فایل‌ها)
+      // به‌صورت خودکار گزارش می‌شود؛ خطای سرور در Exception می‌آید
+      await uploadWithProgress(
         `/api/panel/assignments/${assignment.id}/submit`,
-        { method: "POST", body: data }
+        data,
+        { onProgress: (p) => setSubmitPct(p.percent) }
       );
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      if (!res.ok) throw new Error(json.error || "خطا در ارسال تکلیف.");
 
       toast.success("تکلیف شما ارسال شد", {
         description: "وضعیت بررسی توسط مدیر در همین بخش نمایش داده می‌شود.",
@@ -203,6 +207,7 @@ export function PanelAssignmentsSection() {
       toast.error(err instanceof Error ? err.message : "خطا در ارسال تکلیف.");
     } finally {
       setSubmitting(null);
+      setSubmitPct(null);
     }
   }
 
@@ -465,6 +470,13 @@ export function PanelAssignmentsSection() {
                             انصراف
                           </Button>
                         </div>
+                        {/* نوار پیشرفت ارسال — درصد کل بدنه‌ی multipart (همه‌ی فایل‌ها با هم) */}
+                        {submitting === a.id && submitPct !== null ? (
+                          <UploadProgressBar
+                            percent={submitPct}
+                            label="در حال ارسال تکلیف…"
+                          />
+                        ) : null}
                       </div>
                     ) : null}
                   </article>

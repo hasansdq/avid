@@ -263,6 +263,42 @@ for CRITICAL in \
   "src/app/api/admin/exercises/categories/route.ts" \
   "src/app/panel/course/[id]/exercises/page.tsx" \
   "src/components/admin/modules/exercises-module.tsx" \
+  "prisma/migrations/20261226000000_promo_banner_behavior/migration.sql" \
+  "prisma/migrations/20261227000000_exam_attempts_answer_files/migration.sql" \
+  "prisma/migrations/20261228000000_exam_shuffle_review/migration.sql" \
+  "src/lib/exam-shuffle.ts" \
+  "src/lib/promo-code-validity.ts" \
+  "src/lib/exam-attachments.ts" \
+  "src/lib/exam-attachments-server.ts" \
+  "src/app/api/exam-answer-files/[fileId]/route.ts" \
+  "src/components/panel/exam-answer-files.tsx" \
+  "src/app/api/admin/exams/settings/route.ts" \
+  "src/lib/exercise-access.ts" \
+  "src/lib/exercise-report.ts" \
+  "src/components/panel/course/exercise-report.tsx" \
+  "src/app/api/admin/courses/[id]/exercise-report/route.ts" \
+  "src/app/api/teacher/courses/[id]/exercise-report/route.ts" \
+  "src/app/api/uploads/exercises/[...path]/route.ts" \
+  "tests/exam-upgrades-integration.ts" \
+  "src/components/rich/rich-text-editor.tsx" \
+  "src/components/rich/rich-text-field.tsx" \
+  "src/components/rich/rich-content.tsx" \
+  "src/components/rich/rich-text.css" \
+  "src/components/rich/extensions/block-attrs.ts" \
+  "src/components/rich/extensions/math-node.tsx" \
+  "src/components/rich/special-chars.ts" \
+  "src/components/rich/fonts.ts" \
+  "src/lib/rich/rich-html.ts" \
+  "src/lib/rich/word-paste.ts" \
+  "src/lib/html-sanitize.ts" \
+  "src/components/math/math-input.tsx" \
+  "src/components/math/math-text.tsx" \
+  "src/components/math/math-editor-dialog.tsx" \
+  "src/components/math/math-paste-dialog.tsx" \
+  "prisma/migrations/20261229000000_exam_scheduled_start/migration.sql" \
+  "src/lib/upload-client.ts" \
+  "src/components/shared/upload-progress-bar.tsx" \
+  "src/components/shared/exam-countdown.tsx" \
   "prisma/migrations/migration_lock.toml" \
   "tests/enrollment-flow.cjs" \
   "src/lib/enrollment-duplicates.ts" \

@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Award,
   Ban,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -16,6 +17,7 @@ import {
   Globe,
   GraduationCap,
   GripVertical,
+  ImagePlus,
   Inbox,
   KeyRound,
   Link as LinkIcon,
@@ -78,6 +80,7 @@ import {
 } from "@/components/ui/select";
 import type {
   PanelExam,
+  PanelExamListResponse,
   PanelExamResult,
   PanelExamStart,
   PanelQuestionView,
@@ -86,6 +89,8 @@ import type {
 
 import { AnswerFileGallery, AnswerFilePicker } from "./exam-answer-files";
 import { acceptsAnswerFiles, DEFAULT_EXAM_UPLOAD_LIMITS, type AnswerFile } from "@/lib/exam-attachments";
+import { ExamCountdown } from "@/components/shared/exam-countdown";
+import { uploadWithProgress } from "@/lib/upload-client";
 
 /* ————————————————— ابزارهای مشترک ————————————————— */
 
@@ -314,6 +319,8 @@ function QuestionMedia({
 export function ExamsSection() {
   const [exams, setExams] = React.useState<PanelExam[] | null>(null);
   const [loading, setLoading] = React.useState(true);
+  // زمان قطعی سرور هنگام آخرین دریافت فهرست — مبنای تایمر معکوس آزمون‌های زمان‌دار
+  const [serverNow, setServerNow] = React.useState(Date.now());
 
   // دیالوگ رمز آزمون رمزدار
   const [pwdExam, setPwdExam] = React.useState<PanelExam | null>(null);
@@ -328,8 +335,9 @@ export function ExamsSection() {
       setLoading(true);
       const res = await fetch("/api/panel/exams", { cache: "no-store" });
       if (!res.ok) throw new Error();
-      const json = (await res.json()) as { exams: PanelExam[] };
+      const json = (await res.json()) as PanelExamListResponse;
       setExams(json.exams);
+      setServerNow(json.serverNowMs);
     } catch {
       setExams([]);
       toast.error("دریافت آزمون‌ها ناموفق بود؛ دوباره تلاش کنید.");
@@ -344,7 +352,9 @@ export function ExamsSection() {
 
   /** شروع آزمون (بدون رمز — آزمون آزاد/دوره) */
   async function startExam(exam: PanelExam) {
-    if (starting || !exam.canStart) return;
+    // آزمون زمان‌داری که تایمرش همین حالا صفر شده: canStart فهرست کهنه است؛
+    // سرور تصمیم نهایی را می‌گیرد (پیش از startsAt با 403 رد می‌کند).
+    if (starting || (!exam.canStart && !exam.notYetOpen)) return;
     setStarting(true);
     try {
       const res = await fetch(`/api/panel/exams/${exam.id}/start`, {
@@ -372,7 +382,8 @@ export function ExamsSection() {
 
   /** شروع آزمون رمزدار — با رمز واردشده */
   async function startPasswordExam() {
-    if (!pwdExam || !pwdExam.canStart || starting) return;
+    // مانند startExam — آزمون زمان‌دارِ تازه‌بازشده را رد نکن (سرور تصمیم می‌گیرد)
+    if (!pwdExam || starting || (!pwdExam.canStart && !pwdExam.notYetOpen)) return;
     if (password.trim().length === 0) {
       toast.error("رمز آزمون را وارد کنید.");
       return;
@@ -451,6 +462,7 @@ export function ExamsSection() {
               icon={GraduationCap}
               title="آزمون‌های دوره‌های من"
               exams={courseExams}
+              serverNowMs={serverNow}
               starting={starting}
               onStart={startExam}
               onLocked={setPwdExam}
@@ -461,6 +473,7 @@ export function ExamsSection() {
               icon={UsersRound}
               title="آزمون‌های کلاس‌های من"
               exams={classExams}
+              serverNowMs={serverNow}
               starting={starting}
               onStart={startExam}
               onLocked={setPwdExam}
@@ -471,6 +484,7 @@ export function ExamsSection() {
               icon={Globe}
               title="آزمون‌های آزاد"
               exams={openExams}
+              serverNowMs={serverNow}
               starting={starting}
               onStart={startExam}
               onLocked={setPwdExam}
@@ -481,6 +495,7 @@ export function ExamsSection() {
               icon={KeyRound}
               title="آزمون‌های رمزدار"
               exams={pwdExams}
+              serverNowMs={serverNow}
               starting={starting}
               onStart={startExam}
               onLocked={setPwdExam}
@@ -570,6 +585,7 @@ function ExamGroup({
   icon: Icon,
   title,
   exams,
+  serverNowMs,
   starting,
   onStart,
   onLocked,
@@ -577,6 +593,8 @@ function ExamGroup({
   icon: typeof Globe;
   title: string;
   exams: PanelExam[];
+  /** زمان قطعی سرور — مبنای تایمر معکوس کارت‌های زمان‌دار */
+  serverNowMs: number;
   starting: boolean;
   onStart: (exam: PanelExam) => void;
   onLocked: (exam: PanelExam) => void;
@@ -595,6 +613,7 @@ function ExamGroup({
           <ExamCard
             key={exam.id}
             exam={exam}
+            serverNowMs={serverNowMs}
             starting={starting}
             onStart={onStart}
             onLocked={onLocked}
@@ -609,17 +628,60 @@ function ExamGroup({
 
 function ExamCard({
   exam,
+  serverNowMs,
   starting,
   onStart,
   onLocked,
 }: {
   exam: PanelExam;
+  /** زمان قطعی سرور هنگام دریافت فهرست — مبنای ساعت مقاوم و تایمر معکوس کارت */
+  serverNowMs: number;
   starting: boolean;
   onStart: (exam: PanelExam) => void;
   onLocked: (exam: PanelExam) => void;
 }) {
   const last = exam.myAttempts[0] ?? null;
-  const exhausted = !exam.canStart;
+
+  /* ————— آزمون زمان‌دار که لحظه‌ی شروعش هنوز نرسیده ————— */
+  const startsAtMs =
+    exam.startsAt !== null ? new Date(exam.startsAt).getTime() : null;
+  const gated = startsAtMs !== null && exam.notYetOpen;
+
+  // ساعت مقاوم (مبنای سرور — مصون از اختلاف ساعت دستگاه): فقط برای کارت‌های
+  // زمان‌دار تیک می‌خورد؛ با صفر شدن تایمر، دکمه بدون رفرش صفحه باز می‌شود.
+  const [localNow, setLocalNow] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (!gated || startsAtMs === null) return;
+    const start = performance.now();
+    const tick = () => {
+      const now = serverNowMs + performance.now() - start;
+      // پس از رسیدن به لحظه‌ی شروع، تیک‌های بعدی چیزی را عوض نمی‌کنند
+      // (بایل‌اوت ری‌اکت روی مقدار یکسان state).
+      setLocalNow((prev) =>
+        prev !== null && prev >= startsAtMs ? prev : now,
+      );
+    };
+    tick();
+    const iv = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [gated, startsAtMs, serverNowMs]);
+  const serverNow = localNow ?? serverNowMs;
+  const waiting = gated && startsAtMs !== null && serverNow < startsAtMs;
+
+  // سقف دفعات: سرور تا پیش از زمان شروع، canStart را فقط به‌خاطر تایمر false
+  // کرده است؛ شرط دفعات از روی داده‌های موجود بازسازی می‌شود تا پس از باز شدن
+  // تایمر، دکمه‌ی درست (شروع/شرکت مجدد یا «سقف دفعات») نمایش داده شود.
+  const finishedAttempts =
+    exam.attemptCount - (exam.activeAttempt ? 1 : 0);
+  const attemptsExhausted = !(
+    finishedAttempts < exam.maxAttempts &&
+    (exam.activeAttempt || exam.attemptCount < exam.maxAttempts)
+  );
+  const exhausted = gated ? attemptsExhausted : !exam.canStart;
 
   return (
     <div className={cn(CARD, "flex flex-col gap-3 p-4 sm:p-5")}>
@@ -693,12 +755,30 @@ function ExamCard({
         </div>
       ) : null}
 
+      {/* تایمر معکوس شروع آزمون زمان‌دار — برجسته، بالای دکمه‌ی ورود */}
+      {exam.startsAt && waiting ? (
+        <ExamCountdown
+          startsAtIso={exam.startsAt}
+          serverNowMs={serverNowMs}
+        />
+      ) : null}
+
       <p className="text-xs font-bold text-muted-foreground">
         {faDigits(exam.attemptCount)} از {faDigits(exam.maxAttempts)} نوبت شرکت
         {exhausted ? " — تعداد دفعات مجاز به پایان رسیده است." : exam.activeAttempt ? " — پاسخ‌برگه‌ی فعال دارید." : ""}
       </p>
       <div className="mt-auto flex items-center gap-2">
-        {exam.accessType === "password" ? (
+        {waiting ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled
+            className="h-10 flex-1 rounded-xl border-dashed text-xs font-black text-muted-foreground"
+          >
+            <CalendarClock className="size-4" />
+            شروع آزمون پس از شمارش معکوس
+          </Button>
+        ) : exam.accessType === "password" ? (
           <Button
             type="button"
             disabled={starting || exhausted || exam.questionCount === 0}
@@ -742,6 +822,8 @@ export function ExamPlayer({
   }, [draftKey]);
   const [files, setFiles] = React.useState<AnswerFile[]>(start.answerFiles ?? []);
   const [uploadBusy, setUploadBusy] = React.useState(false);
+  // درصد بارگذاری فایل پاسخ (۰ تا ۱۰۰) — null یعنی آپلودی در جریان نیست
+  const [uploadPct, setUploadPct] = React.useState<number | null>(null);
   const uploadLock = React.useRef(false);
   const limits = start.uploadLimits ?? DEFAULT_EXAM_UPLOAD_LIMITS;
   const filesEndpoint = `/api/panel/exams/${exam.id}/files?attemptId=${encodeURIComponent(start.attemptId)}`;
@@ -751,16 +833,32 @@ export function ExamPlayer({
     if (selected.length > remaining) { toast.error("تعداد فایل‌های انتخابی از ظرفیت باقی‌مانده بیشتر است."); return; }
     uploadLock.current = true;
     setUploadBusy(true);
+    setUploadPct(0);
     try {
+      // فایل‌ها ترتیبی ارسال می‌شوند؛ درصدِ نمایشی «تجمعی» است:
+      // سهم فایل‌های تمام‌شده + کسر پیشرفت فایل جاری (حتی ردشده‌ها سهم خود را
+      // می‌گیرند تا در پایان همیشه به ۱۰۰٪ برسد).
+      let done = 0;
       for (const file of selected) {
-        if (!file.size || file.size > limits.maxMb * 1024 * 1024) { toast.error(`حجم فایل ${file.name} مجاز نیست.`); continue; }
-        const res = await fetch(filesEndpoint + "&questionId=" + encodeURIComponent(questionId), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) }, body: file });
-        const data = await res.json().catch(() => null);
-        if (!res.ok) { toast.error(data?.error ?? "ارسال فایل ناموفق بود."); continue; }
-        setFiles(old => [...old, data as AnswerFile]);
+        if (!file.size || file.size > limits.maxMb * 1024 * 1024) { toast.error(`حجم فایل ${file.name} مجاز نیست.`); done++; continue; }
+        try {
+          const data = await uploadWithProgress<AnswerFile>(
+            filesEndpoint + "&questionId=" + encodeURIComponent(questionId),
+            file,
+            {
+              headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },
+              onProgress: (p) => setUploadPct(Math.min(100, Math.round(((done + p.percent / 100) / selected.length) * 100))),
+            },
+          );
+          if (!data) throw new Error("ارسال فایل ناموفق بود.");
+          setFiles(old => [...old, data]);
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "ارسال فایل ناموفق بود.");
+        }
+        done++;
       }
     } catch { toast.error("ارتباط برای ارسال فایل برقرار نشد."); }
-    finally { uploadLock.current = false; setUploadBusy(false); }
+    finally { uploadLock.current = false; setUploadBusy(false); setUploadPct(null); }
   }
   async function removeFile(id: string) {
     if (uploadLock.current) return;
@@ -789,6 +887,7 @@ export function ExamPlayer({
     "exam"
   );
   const [result, setResult] = React.useState<PanelExamResult | null>(null);
+  const [clockOffset] = React.useState(() => (start.serverNowMs ?? Date.now()) - Date.now());
   const [secondsLeft, setSecondsLeft] = React.useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
 
@@ -835,7 +934,8 @@ export function ExamPlayer({
       try { sessionStorage.removeItem(draftKey); } catch { /* private browsing */ }
       setPhase("result");
       setConfirmOpen(false);
-      toast.success("پاسخ‌های شما ثبت شد.");
+      if ((data as unknown as PanelExamResult).expired) toast.warning("مهلت ثبت پاسخ متنی پایان یافته بود؛ فقط فایل‌های قبلاً ارسال‌شده ثبت شدند.");
+      else toast.success("پاسخ‌های شما ثبت شد.");
       onFinished();
     } catch (error) {
       setPhase("exam");
@@ -852,15 +952,15 @@ export function ExamPlayer({
   React.useEffect(() => {
     if (exam.durationMinutes <= 0) return;
     const deadline =
-      new Date(start.startedAt).getTime() + exam.durationMinutes * 60000 + 3000;
+      new Date(start.startedAt).getTime() + exam.durationMinutes * 60000;
     const tick = () => {
-      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((deadline - (Date.now() + clockOffset)) / 1000));
       setSecondsLeft(left);
     };
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [exam.durationMinutes, start.startedAt]);
+  }, [exam.durationMinutes, start.startedAt, clockOffset]);
 
   React.useEffect(() => {
     if (secondsLeft === 0 && phase === "exam" && !uploadBusy) {
@@ -1018,7 +1118,7 @@ export function ExamPlayer({
               onChange={(value) => setAnswer(q.id, value)}
             />
 
-            {acceptsAnswerFiles(q.type) && <AnswerFilePicker files={files.filter(f => f.questionId === q.id)} count={files.length} limits={limits} busy={uploadBusy} onAdd={selected => void addFiles(q.id, selected)} onRemove={id => void removeFile(id)} />}
+            {acceptsAnswerFiles(q.type) && <AnswerFilePicker files={files.filter(f => f.questionId === q.id)} count={files.length} limits={limits} busy={uploadBusy} fileOnly={(q.options as Record<string, unknown>).fileOnly === true} progress={uploadPct} onAdd={selected => void addFiles(q.id, selected)} onRemove={id => void removeFile(id)} />}
             {/* ناوبری قبلی/بعدی + ثبت نهایی */}
             <div className="flex flex-wrap items-center gap-2 pt-2">
               {allowBack ? (
@@ -1144,6 +1244,8 @@ function QuestionView({
   onChange: (value: unknown) => void;
 }) {
   const opts = question.options as Record<string, unknown>;
+  // فقط فایل پاسخ — کادر پاسخ متنی برای کاربر مخفی است (سوییچ مدیر)
+  const fileOnly = opts.fileOnly === true;
 
   return (
     <div className={cn(CARD, "space-y-4")}>
@@ -1159,11 +1261,18 @@ function QuestionView({
         </div>
 
         {question.type === "fill_blank" ? (
-          <FillBlankInput
-            text={question.text}
-            values={Array.isArray(value) ? (value as string[]) : []}
-            onChange={(next) => onChange(next)}
-          />
+          fileOnly ? (
+            // فقط فایل: متن سوال به‌صورت ساده (بدون کادرهای جای خالی)
+            <div className="text-sm font-bold leading-7 text-foreground">
+              <RichContent value={question.text} />
+            </div>
+          ) : (
+            <FillBlankInput
+              text={question.text}
+              values={Array.isArray(value) ? (value as string[]) : []}
+              onChange={(next) => onChange(next)}
+            />
+          )
         ) : (
           <div className="text-sm font-bold leading-7 text-foreground">
             <RichContent value={question.text} />
@@ -1186,7 +1295,7 @@ function QuestionView({
                 aria-checked={active}
                 onClick={() => onChange(i)}
                 className={cn(
-                  "flex w-full items-center gap-3 rounded-2xl border p-3.5 text-right transition-all",
+                  "exam-mc-option flex w-full items-center gap-3 rounded-2xl border p-3.5 text-right transition-all",
                   active
                     ? "border-teal-500/50 bg-teal-500/[0.07] shadow-sm shadow-teal-500/10 dark:border-teal-400/50 dark:bg-teal-400/[0.06]"
                     : "border-foreground/[0.12] bg-foreground/[0.02] hover:border-teal-500/30 dark:border-white/[0.12] dark:bg-white/[0.02] dark:hover:border-teal-400/30"
@@ -1245,47 +1354,55 @@ function QuestionView({
       ) : null}
 
       {question.type === "short_answer" ? (
-        <div className="space-y-2">
-          <Label htmlFor={`sa-${question.id}`}>پاسخ کوتاه شما</Label>
-          {opts.allowMath ? (
-            <MathTextInput
-              id={`sa-${question.id}`}
-              value={typeof value === "string" ? value : ""}
-              onChange={(v) => onChange(v)}
-              placeholder="پاسخ خود را بنویسید..."
-            />
-          ) : (
-            <Input
-              id={`sa-${question.id}`}
-              value={typeof value === "string" ? value : ""}
-              onChange={(e) => onChange(e.target.value)}
-              placeholder="پاسخ خود را بنویسید..."
-            />
-          )}
-        </div>
+        fileOnly ? (
+          <FileOnlyHint />
+        ) : (
+          <div className="space-y-2">
+            <Label htmlFor={`sa-${question.id}`}>پاسخ کوتاه شما</Label>
+            {opts.allowMath ? (
+              <MathTextInput
+                id={`sa-${question.id}`}
+                value={typeof value === "string" ? value : ""}
+                onChange={(v) => onChange(v)}
+                placeholder="پاسخ خود را بنویسید..."
+              />
+            ) : (
+              <Input
+                id={`sa-${question.id}`}
+                value={typeof value === "string" ? value : ""}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder="پاسخ خود را بنویسید..."
+              />
+            )}
+          </div>
+        )
       ) : null}
 
       {question.type === "essay" ? (
-        <div className="space-y-2">
-          <Label htmlFor={`es-${question.id}`}>پاسخ تشریحی شما</Label>
-          {opts.allowMath ? (
-            <MathTextarea
-              id={`es-${question.id}`}
-              value={typeof value === "string" ? value : ""}
-              onChange={(v) => onChange(v)}
-              placeholder="پاسخ خود را کامل بنویسید؛ با دکمه‌ی ƒx می‌توانید فرمول ریاضی درج کنید."
-              className="min-h-36"
-            />
-          ) : (
-            <Textarea
-              id={`es-${question.id}`}
-              value={typeof value === "string" ? value : ""}
-              onChange={(e) => onChange(e.target.value)}
-              placeholder="پاسخ خود را کامل بنویسید؛ پس از ثبت، توسط مدرس تصحیح می‌شود..."
-              className="min-h-36"
-            />
-          )}
-        </div>
+        fileOnly ? (
+          <FileOnlyHint />
+        ) : (
+          <div className="space-y-2">
+            <Label htmlFor={`es-${question.id}`}>پاسخ تشریحی شما</Label>
+            {opts.allowMath ? (
+              <MathTextarea
+                id={`es-${question.id}`}
+                value={typeof value === "string" ? value : ""}
+                onChange={(v) => onChange(v)}
+                placeholder="پاسخ خود را کامل بنویسید؛ با دکمه‌ی ƒx می‌توانید فرمول ریاضی درج کنید."
+                className="min-h-36"
+              />
+            ) : (
+              <Textarea
+                id={`es-${question.id}`}
+                value={typeof value === "string" ? value : ""}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder="پاسخ خود را کامل بنویسید؛ پس از ثبت، توسط مدرس تصحیح می‌شود..."
+                className="min-h-36"
+              />
+            )}
+          </div>
+        )
       ) : null}
 
       {question.type === "matching" ? (
@@ -1316,7 +1433,19 @@ function QuestionView({
           onChange={(next) => onChange(next)}
         />
       ) : null}
+      {question.type === "fill_blank" && fileOnly ? <FileOnlyHint /> : null}
     </div>
+  );
+}
+
+/** راهنمای «فقط فایل پاسخ» — جایگزین کادر متنی سوال */
+function FileOnlyHint() {
+  return (
+    <p className="flex items-center gap-2 rounded-xl border border-teal-500/30 bg-teal-500/[0.06] px-3 py-2.5 text-xs font-black leading-6 text-teal-700 dark:border-teal-400/25 dark:bg-teal-400/[0.06] dark:text-teal-300">
+      <ImagePlus className="size-4 shrink-0" />
+      پاسخ این سوال فقط از طریق ارسال فایل (عکس یا PDF) پذیرفته می‌شود — از
+      دکمه‌ی «ارسال عکس جواب» در پایین استفاده کنید.
+    </p>
   );
 }
 
@@ -1647,9 +1776,12 @@ function ExamResultView({
   const pct = result.autoMax > 0
     ? Math.round((result.autoScore / result.autoMax) * 100)
     : 0;
+  // سوییچ مدیر — نمایش یا عدم نمایش درست/نادرست و نمره‌ی هر سوال در مرور
+  const showResult = result.showReviewResult !== false;
 
   return (
     <div className="flex flex-col gap-5">
+      {result.expired && <p className="rounded-xl border border-amber-500/30 p-3 text-sm text-amber-700 dark:text-amber-300">مهلت ثبت پاسخ متنی پایان یافته بود؛ فقط فایل‌های قبلاً ارسال‌شده در تصحیح لحاظ شدند.</p>}
       {/* کارت نمره */}
       <div className={cn(CARD, "flex flex-col items-center gap-4 py-8 text-center")}>
         <span
@@ -1693,16 +1825,20 @@ function ExamResultView({
         {result.review.map((item, i) => {
           const question = questions.find((question2) => question2.id === item.id);
           const correct = item.correct;
+          // بدون نمایش نتیجه: نشان درست/نادرست مخفی، قاب خنثی، بدون نمره‌ی هر سوال
+          const pending = item.manualPending ?? (showResult && correct === null);
+          const neutral = !showResult;
           return (
             <div
               key={item.id}
               className={cn(
                 CARD,
                 "space-y-3 p-4 sm:p-5",
-                correct === true &&
+                neutral && "border-foreground/[0.08] dark:border-white/[0.08]",
+                showResult && correct === true &&
                   "border-emerald-500/30 dark:border-emerald-400/25",
-                correct === false && "border-red-500/30 dark:border-red-400/25",
-                correct === null &&
+                showResult && correct === false && "border-red-500/30 dark:border-red-400/25",
+                pending &&
                   "border-amber-500/30 dark:border-amber-400/25"
               )}
             >
@@ -1711,20 +1847,24 @@ function ExamResultView({
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.05] text-xs font-black tabular-nums text-foreground dark:bg-white/[0.05]">
                     {faDigits(i + 1)}
                   </span>
-                  <Badge3
-                    correct={correct}
-                    label={
-                      correct === true
-                        ? "درست"
-                        : correct === false
-                          ? "نادرست"
-                          : "در انتظار تصحیح مدرس"
-                    }
-                  />
+                  {pending ? (
+                    <Badge3 correct={null} label="در انتظار تصحیح مدرس" />
+                  ) : showResult ? (
+                    <Badge3
+                      correct={correct}
+                      label={correct === true ? "درست" : "نادرست"}
+                    />
+                  ) : null}
                 </div>
-                <span className="shrink-0 text-[0.65rem] font-black text-muted-foreground">
-                  {faDigits(item.earned)} از {faDigits(item.points)} نمره
-                </span>
+                {showResult ? (
+                  <span className="shrink-0 text-[0.65rem] font-black text-muted-foreground">
+                    {faDigits(item.earned)} از {faDigits(item.points)} نمره
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-[0.65rem] font-black text-muted-foreground">
+                    {faDigits(item.points)} نمره
+                  </span>
+                )}
               </div>
 
               {item.type === "fill_blank" && question ? (

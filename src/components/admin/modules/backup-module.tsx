@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { btnGradient, tileGradient } from "@/components/admin/shared/styles";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
 import { UNAUTHORIZED_EVENT } from "@/components/admin/api";
 import { faDigits } from "@/lib/fa";
 
@@ -247,11 +248,65 @@ function formatBytes(bytes: number): string {
   return `${faDigits(Math.round(value * 10) / 10)} ${units[i]}`;
 }
 
+/** بدنه‌ی JSON پاسخ بازیابی — موفق، خطا یا «نیازمند تأیید data-loss» */
+type ImportResponseBody = {
+  error?: string;
+  code?: string;
+  losses?: DataLossItem[];
+} & Partial<ImportResult>;
+
+/** پاسخ کامل درخواست بازیابی — وضعیت HTTP + بدنه‌ی تجزیه‌شده */
+interface ImportResponse {
+  status: number;
+  ok: boolean;
+  data: ImportResponseBody;
+}
+
+/**
+ * آپلود فایل بکاپ با «پیشرفت» — همان قرارداد هلپر مشترک
+ * (uploadWithProgress) اما با دسترسی به «بدنه‌ی کامل پاسخ»:
+ * بازیابی به وضعیت ۴۰۹ (code=data-loss + فهرست losses برای دیالوگ تأیید)
+ * و رویداد ۴۰۱ نیاز دارد؛ هلپر مشترک در خطا فقط پیام error را برمی‌گرداند.
+ * فایل تا ۵۱۲ مگابایت است — بدون درصد لحظه‌ای، انتظار بی‌بازخورد می‌ماند.
+ */
+function importBackupWithProgress(
+  body: FormData,
+  onProgress: (percent: number) => void
+): Promise<ImportResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/admin/backup/import");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        onProgress(Math.min(100, Math.round((e.loaded / e.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      let data: ImportResponseBody = {};
+      try {
+        data = JSON.parse(xhr.responseText) as ImportResponseBody;
+      } catch {
+        data = {};
+      }
+      resolve({
+        status: xhr.status,
+        ok: xhr.status >= 200 && xhr.status < 300,
+        data,
+      });
+    };
+    xhr.onerror = () =>
+      reject(new Error("ارتباط با سرور هنگام بارگذاری فایل بکاپ برقرار نشد."));
+    xhr.send(body);
+  });
+}
+
 export function BackupModule() {
   const [summary, setSummary] = useState<BackupSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
+  /** درصد پیشرفت آپلود فایل بکاپ — null یعنی عملیاتی در جریان نیست */
+  const [importPct, setImportPct] = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   /** محدوده‌ی بازیابی: همه‌ی بخش‌های فایل یا فقط یک بخش مشخص */
   const [scope, setScope] = useState<string>("all");
@@ -342,6 +397,7 @@ export function BackupModule() {
   async function runImport(force = false) {
     if (!file || importing) return;
     setImporting(true);
+    setImportPct(0);
     try {
       // formData — بدون Content-Type دستی (مرزبند multipart خودکار)
       const form = new FormData();
@@ -349,15 +405,9 @@ export function BackupModule() {
       if (force) form.append("force", "1");
       // محدوده‌ی بازیابی: فقط جدول‌های بخش انتخابی از فایل جایگزین شود
       if (scope !== "all") form.append("section", scope);
-      const res = await fetch("/api/admin/backup/import", {
-        method: "POST",
-        body: form,
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        code?: string;
-        losses?: DataLossItem[];
-      } & Partial<ImportResult>;
+      // آپلود با درصد لحظه‌ای — پس از ۱۰۰٪، سرور در حال بازیابی است
+      const res = await importBackupWithProgress(form, setImportPct);
+      const data = res.data;
 
       if (!res.ok) {
         if (res.status === 401) {
@@ -408,6 +458,8 @@ export function BackupModule() {
           rest.length > 0 ? rest.join(" — ") : undefined,
       });
       setImporting(false);
+    } finally {
+      setImportPct(null);
     }
   }
 
@@ -971,6 +1023,19 @@ export function BackupModule() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {/* نوار پیشرفت بازیابی — فاز ارسال فایل؛ پس از ۱۰۰٪ سرور در حال
+            پردازش است تا پاسخ برسد (اسپینر دکمه هم روشن می‌ماند) */}
+        {importing && importPct !== null ? (
+          <UploadProgressBar
+            percent={importPct}
+            label={
+              importPct >= 100
+                ? "در حال بازیابی…"
+                : "در حال بارگذاری فایل بکاپ…"
+            }
+          />
+        ) : null}
 
         {/* — تأیید صریحِ از دست رفتن داده‌ی فعلی (بکاپ قدیمی/بخشی فاقد
             بخش‌هایی که با حذف والد‌ها در خطر می‌افتند) — */}

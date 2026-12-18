@@ -133,6 +133,9 @@ import {
   renderRichHtml,
 } from "@/lib/rich/rich-html";
 import { cleanPastedHtml } from "@/lib/rich/word-paste";
+import { uploadWithProgress } from "@/lib/upload-client";
+import { useUploadUrl } from "@/components/admin/shared/upload-url-context";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
 import { cn } from "@/lib/utils";
 
 import { MathFormula } from "./extensions/math-node";
@@ -297,6 +300,11 @@ export function RichTextEditor({
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [uploadingImage, setUploadingImage] = React.useState(false);
+  /** درصد بارگذاری تصویر (۰ تا ۱۰۰) — فقط حین آپلود، وگرنه null */
+  const [uploadPct, setUploadPct] = React.useState<number | null>(null);
+  /* آدرس API آپلود از بافت — پیش‌فرض پنل مدیریت؛ پنل استاد با Provider
+     آدرس /api/teacher/upload را می‌دهد (رفع خطای ۴۰۱ آپلود تصویر استاد) */
+  const uploadUrl = useUploadUrl();
 
   /* — دیالوگ‌ها — */
   const [mathDlg, setMathDlg] = React.useState<{
@@ -655,28 +663,32 @@ export function RichTextEditor({
       return;
     }
     setUploadingImage(true);
+    setUploadPct(0);
     try {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("kind", uploadKind);
-      const res = await fetch("/api/admin/upload", {
-        method: "POST",
-        body: fd,
-      });
-      const data = (await res.json().catch(() => null)) as {
-        url?: string;
-        error?: string;
-      } | null;
-      if (res.ok && data?.url) {
+      // آپلود با درصد پیشرفت — خطای سرور در پیام Exception می‌آید
+      const data = await uploadWithProgress<{ url?: string; error?: string }>(
+        uploadUrl,
+        fd,
+        { onProgress: (p) => setUploadPct(p.percent) }
+      );
+      if (data?.url) {
         chain().setImage({ src: data.url, alt: file.name }).run();
         toast.success("تصویر درج شد");
       } else {
         toast.error(data?.error ?? "بارگذاری تصویر ممکن نشد");
       }
-    } catch {
-      toast.error("خطای شبکه هنگام بارگذاری تصویر");
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message
+          ? err.message
+          : "خطای شبکه هنگام بارگذاری تصویر"
+      );
     } finally {
       setUploadingImage(false);
+      setUploadPct(null);
     }
   };
 
@@ -1187,6 +1199,15 @@ export function RichTextEditor({
       <FontStylesheets cssTexts={fonts.map((f) => f.cssText ?? "")} />
 
       {toolbar}
+
+      {/* نوار پیشرفت بارگذاری تصویر — نوار باریک زیر نوار ابزار، فقط حین آپلود */}
+      {uploadPct !== null ? (
+        <UploadProgressBar
+          percent={uploadPct}
+          label="در حال بارگذاری تصویر…"
+          className="border-b border-border bg-muted/40 px-3 py-1.5"
+        />
+      ) : null}
 
       <EditorContent
         editor={editor}

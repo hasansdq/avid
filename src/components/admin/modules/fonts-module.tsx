@@ -27,6 +27,8 @@ import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { btnGradient } from "@/components/admin/shared/styles";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
+import { uploadWithProgress } from "@/lib/upload-client";
 import { FontStylesheets } from "@/components/font-loader";
 import { fontStack } from "@/lib/fonts";
 import type { ModuleProps, InstalledFont } from "@/components/admin/types";
@@ -57,6 +59,8 @@ export function FontsModule({ setActive }: ModuleProps) {
   const [installLabel, setInstallLabel] = useState("");
   const [installFile, setInstallFile] = useState<File | null>(null);
   const [installing, setInstalling] = useState(false);
+  /** درصد پیشرفت آپلود/نصب — null یعنی عملیاتی در جریان نیست */
+  const [installPct, setInstallPct] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -105,20 +109,15 @@ export function FontsModule({ setActive }: ModuleProps) {
     }
 
     setInstalling(true);
+    setInstallPct(0);
     try {
+      // نصب با پیشرفت از هلپر مشترک — پاسخ، رکورد فونت است (فقط وضعیت مهم است)
       const body = new FormData();
       body.append("file", installFile);
       body.append("label", label);
-      const res = await fetch("/api/admin/fonts", {
-        method: "POST",
-        body,
+      await uploadWithProgress<InstalledFont>("/api/admin/fonts", body, {
+        onProgress: (p) => setInstallPct(p.percent),
       });
-      const data = (await res.json().catch(() => null)) as {
-        error?: string;
-      } | null;
-      if (!res.ok) {
-        throw new Error(data?.error ?? "خطا در نصب فونت.");
-      }
       toast.success(`فونت «${label}» نصب شد`);
       setDialogOpen(false);
       setInstallLabel("");
@@ -129,6 +128,7 @@ export function FontsModule({ setActive }: ModuleProps) {
       toast.error(error instanceof Error ? error.message : "خطا در نصب فونت.");
     } finally {
       setInstalling(false);
+      setInstallPct(null);
     }
   }
 
@@ -374,6 +374,12 @@ export function FontsModule({ setActive }: ModuleProps) {
                   setInstallFile(e.target.files?.[0] ?? null);
                 }}
               />
+              {installPct !== null ? (
+                <UploadProgressBar
+                  percent={installPct}
+                  label={installPct >= 100 ? "در حال نصب فونت…" : "در حال بارگذاری فایل فونت…"}
+                />
+              ) : null}
             </div>
           </div>
 

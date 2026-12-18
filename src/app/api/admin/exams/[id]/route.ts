@@ -3,6 +3,13 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { bad } from "@/lib/api-helpers";
 import { parseExamInput } from "@/lib/exam-io";
+import { ExamCourseLinkError, syncExamCourseLinks } from "@/lib/exam-course-links";
+
+/** پیوند چنددوره‌ای در پاسخ‌های آزمون (عنوان دوره + گروه زمانی) */
+const COURSE_LINKS_INCLUDE = {
+  course: { select: { title: true } },
+  group: { select: { title: true, schedule: true } },
+} as const;
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -22,6 +29,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       include: {
         course: { select: { title: true } },
         class: { select: { title: true } },
+        courseLinks: { include: COURSE_LINKS_INCLUDE },
         questions: { orderBy: { order: "asc" } },
         _count: { select: { attempts: true } },
       },
@@ -62,32 +70,44 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (!classRoom) return bad("کلاس انتخاب‌شده یافت نشد.");
     }
 
-    const exam = await db.exam
-      .update({
+    const exam = await db.$transaction(async (tx) => {
+      const record = await tx.exam.update({
         where: { id },
         data: {
           title: data.title,
           description: data.description,
           accessType: data.accessType,
-          courseId: data.accessType === "course" ? data.courseId : null,
+          courseId: data.accessType === "course" && data.courses.length === 0 ? data.courseId : null,
           classId: data.accessType === "class" ? data.classId : null,
           password: data.password,
           durationMinutes: data.durationMinutes,
           maxAttempts: data.maxAttempts,
           allowBack: data.allowBack,
+          shuffleQuestions: data.shuffleQuestions,
+          shuffleOptions: data.shuffleOptions,
+          showReviewResult: data.showReviewResult,
+          startsAt: data.startsAt,
           published: data.published,
         },
-        include: {
-          course: { select: { title: true } },
-          class: { select: { title: true } },
-          _count: { select: { questions: true, attempts: true } },
-        },
-      })
-      .catch(() => null);
+      });
+      const linkError = await syncExamCourseLinks(tx, record.id,
+        data.accessType === "course" ? data.courses : []);
+      if (linkError) throw new ExamCourseLinkError(linkError);
+      return record;
+    });
 
-    if (!exam) return bad("آزمونی با این شناسه یافت نشد.", 404);
-    return NextResponse.json(exam);
+    const withLinks = await db.exam.findUnique({
+      where: { id: exam.id },
+      include: {
+        course: { select: { title: true } },
+        class: { select: { title: true } },
+        courseLinks: { include: COURSE_LINKS_INCLUDE },
+        _count: { select: { questions: true, attempts: true } },
+      },
+    });
+    return NextResponse.json(withLinks ?? exam);
   } catch (error) {
+    if (error instanceof ExamCourseLinkError) return bad(error.message);
     console.error("exam PATCH error:", error);
     return NextResponse.json(
       { error: "خطا در ویرایش آزمون. لطفاً دوباره تلاش کنید." },

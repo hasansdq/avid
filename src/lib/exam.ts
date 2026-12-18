@@ -82,10 +82,12 @@ export interface MatchingOptions {
 export interface OrderingOptions {
   items: string[];
 }
-/** گزینه‌های مشترک سوالات تشریحی/پاسخ کوتاه — امکان درج فرمول برای دانشجو */
+/** گزینه‌های مشترک سوالات تشریحی/پاسخ کوتاه/جای خالی — فرمول + فقط-فایل */
 export interface MathEnabledOptions {
   /** دانشجو دکمه ƒ(x) برای نوشتن پاسخ ریاضی دارد */
   allowMath?: boolean;
+  /** true = فقط فایل پاسخ پذیرفته می‌شود؛ کادر پاسخ متنی برای کاربر مخفی است */
+  fileOnly?: boolean;
 }
 export interface TableFillOptions {
   headers: string[];

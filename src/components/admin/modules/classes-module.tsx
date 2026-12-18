@@ -41,6 +41,8 @@ import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
 import { btnGradient } from "@/components/admin/shared/styles";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
+import { uploadWithProgress } from "@/lib/upload-client";
 import { MathTextInput } from "@/components/math/math-input";
 import { MathText } from "@/components/math/math-text";
 import { RichTextField } from "@/components/rich/rich-text-field";
@@ -69,6 +71,47 @@ interface AddBulkResult {
 /** تبدیل ارقام فارسی/عربی به انگلیسی */
 function faToEnDigits(s: string): string {
   return s.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
+}
+
+/**
+ * ذخیره‌ی تکلیف (ویرایش) با «پیشرفت» — همان قرارداد هلپر مشترک
+ * uploadWithProgress، فقط با متد PUT: ویرایش تکلیف به مسیر
+ * /assignments/[assignmentId] با PUT می‌رود و هلپر مشترک فقط POST است.
+ * خطاها مثل هلپر: Error با پیام error سرور (یا پیام عمومی).
+ */
+function putAssignmentWithProgress(
+  url: string,
+  body: FormData,
+  onProgress: (percent: number) => void
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        onProgress(Math.min(100, Math.round((e.loaded / e.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      let data: unknown = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+      } else {
+        reject(
+          new Error(
+            (data as { error?: string } | null)?.error ?? "خطا در ذخیره تکلیف."
+          )
+        );
+      }
+    };
+    xhr.onerror = () => reject(new Error("خطای شبکه هنگام ذخیره تکلیف."));
+    xhr.send(body);
+  });
 }
 
 /**
@@ -284,6 +327,8 @@ export function ClassesModule() {
   const [assignmentFiles, setAssignmentFiles] = useState<StagedFile[]>([]);
   const [assignmentLink, setAssignmentLink] = useState("");
   const [assignmentSaving, setAssignmentSaving] = useState(false);
+  /** درصد پیشرفت ارسال تکلیف (همه‌ی فایل‌ها در یک درخواست) — null یعنی ذخیره‌ای در جریان نیست */
+  const [assignmentPct, setAssignmentPct] = useState<number | null>(null);
   const [statusUpdating, setStatusUpdating] = useState<string | null>(null);
   // تکلیفِ بازشده برای دیدن ارسال‌هایش (آیکون چشم کنار ویرایش)
   const [expandedAssignmentId, setExpandedAssignmentId] = useState<string | null>(null);
@@ -692,18 +737,22 @@ export function ClassesModule() {
     }
 
     setAssignmentSaving(true);
+    setAssignmentPct(0);
     try {
-      const res = await fetch(
-        assignmentForm.id
-          ? `/api/admin/classes/${assignmentsClass.id}/assignments/${assignmentForm.id}`
-          : `/api/admin/classes/${assignmentsClass.id}/assignments`,
-        {
-          method: assignmentForm.id ? "PUT" : "POST",
-          body: data,
-        }
-      );
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(json.error || "خطا در ذخیره تکلیف.");
+      // همه‌ی فایل‌ها در «یک» درخواست multipart می‌روند — درصد، پیشرفت
+      // کل درخواست است (ویرایش PUT؛ ایجاد POST از هلپر مشترک)
+      const url = assignmentForm.id
+        ? `/api/admin/classes/${assignmentsClass.id}/assignments/${assignmentForm.id}`
+        : `/api/admin/classes/${assignmentsClass.id}/assignments`;
+      if (assignmentForm.id) {
+        await putAssignmentWithProgress(url, data, (percent) =>
+          setAssignmentPct(percent)
+        );
+      } else {
+        await uploadWithProgress(url, data, {
+          onProgress: (p) => setAssignmentPct(p.percent),
+        });
+      }
       toast.success(assignmentForm.id ? "تکلیف ویرایش شد" : "تکلیف ایجاد شد");
       setAssignmentForm(null);
       setAssignmentFiles([]);
@@ -716,6 +765,7 @@ export function ClassesModule() {
       );
     } finally {
       setAssignmentSaving(false);
+      setAssignmentPct(null);
     }
   }
 
@@ -1574,6 +1624,12 @@ export function ClassesModule() {
                     </p>
                   </div>
                 </div>
+                {assignmentPct !== null ? (
+                  <UploadProgressBar
+                    percent={assignmentPct}
+                    label="در حال ارسال تکلیف و پیوست‌ها…"
+                  />
+                ) : null}
                 <div className="flex items-center gap-2">
                   <Button
                     onClick={() => void handleAssignmentSave()}

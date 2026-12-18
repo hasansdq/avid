@@ -169,10 +169,21 @@ export interface PanelExam {
   classTitle: string | null;
   questionCount: number;
   maxAttempts: number;
+  /** زمان شروع زمان‌دار (ISO) — null یعنی بدون زمان‌بندی؛ در پنل با تایمر معکوس نمایش داده می‌شود */
+  startsAt: string | null;
+  /** true یعنی لحظه‌ی شروع هنوز نرسیده — شروع ممکن نیست تا صفر شدن تایمر */
+  notYetOpen: boolean;
   attemptCount: number;
   activeAttempt: boolean;
   canStart: boolean;
   myAttempts: PanelExamAttempt[];
+}
+
+/** پاسخ GET /api/panel/exams */
+export interface PanelExamListResponse {
+  /** زمان قطعی سرور هنگام پاسخ — مبنای تایمر معکوس مقاوم در برابر اختلاف ساعت دستگاه */
+  serverNowMs: number;
+  exams: PanelExam[];
 }
 
 /** نوع دسترسی آزمون از دید کاربر */
@@ -192,6 +203,7 @@ export interface PanelExamAttempt {
 export interface PanelExamStart {
   attemptId: string;
   startedAt: string;
+  serverNowMs?: number;
   answerFiles: AnswerFile[];
   uploadLimits: ExamUploadLimits;
   exam: {
@@ -230,6 +242,7 @@ export interface PanelReviewQuestion {
   options: QuestionOptions;
   userAnswer: unknown;
   correct: boolean | null;
+  manualPending?: boolean;
   earned: number;
   correctAnswer: QuestionAnswer | null;
   answerFiles?: AnswerFile[];
@@ -244,6 +257,9 @@ export interface PanelExamResult {
   hasEssay: boolean;
   finishedAt: string;
   showCorrectAnswers: boolean;
+  /** false = نشان درست/نادرست و نمره‌ی هر سوال در مرور نمایش داده نمی‌شود */
+  showReviewResult?: boolean;
+  expired?: boolean;
   review: PanelReviewQuestion[];
 }
 
