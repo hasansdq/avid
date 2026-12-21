@@ -55,14 +55,17 @@ export function ExamCountdown({
   const endMs = new Date(startsAtIso).getTime();
   const { days, hours, minutes, seconds } = remainingParts(endMs, now);
 
+  // ترتیب جعبه‌ها در ردیف RTL: اولین عضو در سمت «راست» می‌افتد.
+  // خواسته: ساعت‌شمار سمت چپ و ثانیه‌شمار سمت راست — یعنی
+  // (چپ→راست): روز · ساعت · دقیقه · ثانیه
   const units: { value: number; label: string }[] = [
-    { value: days, label: "روز" },
-    { value: hours, label: "ساعت" },
-    { value: minutes, label: "دقیقه" },
     { value: seconds, label: "ثانیه" },
+    { value: minutes, label: "دقیقه" },
+    { value: hours, label: "ساعت" },
+    { value: days, label: "روز" },
   ];
-  // روز فقط وقتی دیده می‌شود که باقی‌مانده باشد
-  const visible = days > 0 ? units : units.slice(1);
+  // روز فقط وقتی دیده می‌شود که باقی‌مانده باشد (چپ‌ترین جعبه)
+  const visible = days > 0 ? units : units.slice(0, 3);
 
   return (
     <div

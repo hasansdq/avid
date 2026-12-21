@@ -61,6 +61,10 @@ export async function POST(req: NextRequest, { params }: Params) {
           showReviewResult: origin.showReviewResult,
           published: true, // برگزاری تازه آماده‌ی شرکت است
           startsAt: null, // برگزاری تازه بی‌درنگ شروع می‌شود؛ زمان‌بندی جدید در ویرایش قابل تنظیم است
+          endsAt: null, // بازه‌ی ورود تازه در ویرایش قابل تنظیم است
+          // تنظیمات هر سوال و مرور مجدد از آزمون بانکی کپی می‌شوند
+          minSecondsPerQuestion: origin.minSecondsPerQuestion,
+          allowReviewRestart: origin.allowReviewRestart,
           sortOrder: origin.sortOrder,
           isBankCopy: true,
           bankOriginId: origin.id,

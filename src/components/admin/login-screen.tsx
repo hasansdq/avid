@@ -22,7 +22,11 @@ import {
   InputOTPGroup,
   InputOTPSlot,
 } from "@/components/ui/input-otp";
-import { apiFetch } from "@/components/admin/api";
+import {
+  otpPost,
+  otpErrorMessage,
+  OtpClientError,
+} from "@/lib/otp-client";
 import { btnGradient } from "@/components/admin/shared/styles";
 import { LogoMark } from "@/components/admin/shared/logo-mark";
 import { cn } from "@/lib/utils";
@@ -37,6 +41,8 @@ interface LoginStep1Result {
   /** حالت نمایشی: کد پیامکی واقعاً ارسال نشده و برای تست برگردانده شده است */
   demo?: boolean;
   devCode?: string;
+  /** زمان انتظار ارسال مجدد (ثانیه) — همیشه از سرور */
+  resendInSec?: number;
 }
 
 /** پاسخ POST /api/auth/login/verify */
@@ -110,16 +116,18 @@ export function LoginScreen({
     }
     setPending(true);
     try {
-      const res = await apiFetch<LoginStep1Result>("/api/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ username: username.trim(), password }),
+      // otpPost: مهلت پاسخ مشخص + تفکیک خطاها (شبکه/Timeout/محدودیت/سرویس)
+      const res = await otpPost<LoginStep1Result>("/api/auth/login", {
+        username: username.trim(),
+        password,
       });
 
       // — تایید دومرحله‌ای فعال → مرحله‌ی دوم (کد پیامکی) —
       if (res.twoFactor) {
         setStep("otp");
         setOtpCode("");
-        setResendIn(60);
+        // زمان انتظار ارسال مجدد — از سرور (نه مقدار ثابت کلاینت)
+        setResendIn(Math.max(1, res.resendInSec ?? 60));
         setDemoCode(res.devCode ?? null);
         if (res.demo) {
           toast.info("حالت نمایشی: سرویس پیامکی متصل نیست — کد نمایش داده شد.");
@@ -134,11 +142,9 @@ export function LoginScreen({
       toast.success(`خوش آمدید، ${res.username}`);
       onSuccess(res.username);
     } catch (error) {
-      if (error instanceof Error && error.message) {
-        toast.error(error.message);
-      } else {
-        toast.error("ورود ناموفق بود. لطفاً دوباره تلاش کنید.");
-      }
+      toast.error(
+        otpErrorMessage(error, "ورود ناموفق بود. لطفاً دوباره تلاش کنید.")
+      );
       setPending(false);
     }
   }
@@ -156,13 +162,14 @@ export function LoginScreen({
     if (pending || resendIn > 0) return;
     setPending(true);
     try {
-      const res = await apiFetch<LoginStep1Result>("/api/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ username: username.trim(), password }),
+      const res = await otpPost<LoginStep1Result>("/api/auth/login", {
+        username: username.trim(),
+        password,
       });
       if (res.twoFactor) {
         setOtpCode("");
-        setResendIn(60);
+        // زمان انتظار از سرور
+        setResendIn(Math.max(1, res.resendInSec ?? 60));
         setDemoCode(res.devCode ?? null);
         toast.success("کد تایید جدید ارسال شد.");
       } else {
@@ -172,7 +179,21 @@ export function LoginScreen({
         return;
       }
     } catch (error) {
-      if (error instanceof Error && error.message) toast.error(error.message);
+      // «زودهنگام»/«سهمیه پر شده» — شمارش معکوس از زمان سرور شروع می‌شود
+      if (error instanceof OtpClientError) {
+        const wait = error.retryAfterSec;
+        if (
+          (error.kind === "too-early" ||
+            error.kind === "rate-limited" ||
+            error.kind === "raw-limited") &&
+          wait && wait > 0
+        ) {
+          setResendIn(Math.min(Math.round(wait), 3600));
+        }
+      }
+      toast.error(
+        otpErrorMessage(error, "ارسال مجدد کد ناموفق بود. دوباره تلاش کنید.")
+      );
     } finally {
       setPending(false);
     }
@@ -187,22 +208,17 @@ export function LoginScreen({
     }
     setVerifying(true);
     try {
-      const res = await apiFetch<LoginVerifyResult>("/api/auth/login/verify", {
-        method: "POST",
-        body: JSON.stringify({
-          username: username.trim(),
-          password,
-          code: otpCode,
-        }),
+      const res = await otpPost<LoginVerifyResult>("/api/auth/login/verify", {
+        username: username.trim(),
+        password,
+        code: otpCode,
       });
       toast.success(`خوش آمدید، ${res.username}`);
       onSuccess(res.username);
     } catch (error) {
-      if (error instanceof Error && error.message) {
-        toast.error(error.message);
-      } else {
-        toast.error("تایید کد ناموفق بود. دوباره تلاش کنید.");
-      }
+      toast.error(
+        otpErrorMessage(error, "تایید کد ناموفق بود. دوباره تلاش کنید.")
+      );
       setVerifying(false);
     }
   }

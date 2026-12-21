@@ -490,6 +490,9 @@ CREATE TABLE "Exam" (
     "showReviewResult" BOOLEAN NOT NULL DEFAULT true,
     "published" BOOLEAN NOT NULL DEFAULT true,
     "startsAt" DATETIME,
+    "endsAt" DATETIME,
+    "minSecondsPerQuestion" INTEGER NOT NULL DEFAULT 5,
+    "allowReviewRestart" BOOLEAN NOT NULL DEFAULT true,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "isBankCopy" BOOLEAN NOT NULL DEFAULT false,
     "bankOriginId" TEXT,
@@ -543,6 +546,7 @@ CREATE TABLE "ExamAttempt" (
     "hasEssay" BOOLEAN NOT NULL DEFAULT false,
     "startedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "finishedAt" DATETIME,
+    "meta" TEXT NOT NULL DEFAULT '{}',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "ExamAttempt_examId_fkey" FOREIGN KEY ("examId") REFERENCES "Exam" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT "ExamAttempt_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -615,6 +619,12 @@ CREATE TABLE "SmsSettings" (
     "fromNumber" TEXT NOT NULL DEFAULT '',
     "otpBodyId" TEXT NOT NULL DEFAULT '',
     "signature" TEXT NOT NULL DEFAULT '',
+    "otpMaxPerPhone" INTEGER NOT NULL DEFAULT 10,
+    "otpMaxPerIp" INTEGER NOT NULL DEFAULT 200,
+    "otpResendSec" INTEGER NOT NULL DEFAULT 60,
+    "otpVerifyMaxPerPhone" INTEGER NOT NULL DEFAULT 20,
+    "otpVerifyMaxPerIp" INTEGER NOT NULL DEFAULT 300,
+    "otpRawMaxPerIp" INTEGER NOT NULL DEFAULT 600,
     "updatedAt" DATETIME NOT NULL
 );
 
@@ -728,6 +738,11 @@ CREATE TABLE "PromoBanner" (
     "desktopHeight" INTEGER NOT NULL DEFAULT 48,
     "mobileHeight" INTEGER NOT NULL DEFAULT 64,
     "desktopImageWidth" INTEGER NOT NULL DEFAULT 160,
+    "desktopImageHeight" INTEGER NOT NULL DEFAULT 40,
+    "mobileImageWidth" INTEGER NOT NULL DEFAULT 0,
+    "mobileImageHeight" INTEGER NOT NULL DEFAULT 0,
+    "imageFit" TEXT NOT NULL DEFAULT 'cover',
+    "imageScale" INTEGER NOT NULL DEFAULT 100,
     "bgColor" TEXT NOT NULL DEFAULT '#0b5138',
     "textColor" TEXT NOT NULL DEFAULT '#ffffff',
     "accentColor" TEXT NOT NULL DEFAULT '#ffd166',

@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { bad } from "@/lib/api-helpers";
 import { ensureFontsSeeded } from "@/lib/fonts";
 import { DEFAULT_SETTINGS } from "@/lib/default-settings";
-import { isRichSiteTextKey, parseRichText } from "@/lib/rich/rich-html";
+import { isRichSiteTextKey, parseRichText, codePointLength } from "@/lib/rich/rich-html";
 import {
   findSiteTextSlot,
   normalizeSiteTextColor,
@@ -80,7 +80,8 @@ export async function POST(req: NextRequest) {
       text = parsed.value || null;
     } else {
       const t = body.text.trim();
-      if (t.length > maxLen) {
+      // شمارش با کدپوینت یونیکد — پشتیبانی کامل UTF-8 (ایموجی/نمادهای خاص یک نویسه)
+      if (codePointLength(t) > maxLen) {
         return bad(`متن حداکثر ${maxLen.toLocaleString("fa-IR")} نویسه می‌تواند باشد.`);
       }
       text = t || null;

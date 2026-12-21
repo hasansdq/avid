@@ -87,3 +87,17 @@ export function mapDisplayedAnswerToOriginal(
   if (answer < 0 || answer >= perm.length) return answer;
   return perm[answer];
 }
+
+/**
+ * وارونِ نگاشت بالا — پاسخ ذخیره‌شده (اندیس «اصلی») به اندیس «نمایش».
+ * برای بازیابی پاسخ‌های ذخیره‌شده‌ی خودکار هنگام ادامه‌ی آزمون، وقتی
+ * گزینه‌ها برای این کاربر به‌هم‌ریخته دیده می‌شوند.
+ */
+export function mapOriginalAnswerToDisplayed(
+  answer: unknown,
+  perm: number[]
+): unknown {
+  if (typeof answer !== "number" || !Number.isInteger(answer)) return answer;
+  const displayed = perm.indexOf(answer);
+  return displayed >= 0 ? displayed : answer;
+}

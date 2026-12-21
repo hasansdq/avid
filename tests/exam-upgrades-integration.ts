@@ -14,6 +14,7 @@ sqlite.close();
 process.env.DATABASE_URL = "file:" + dbPath;
 const { db } = await import("../src/lib/db");
 const { POST: start } = await import("../src/app/api/panel/exams/[id]/start/route");
+const { POST: save } = await import("../src/app/api/panel/exams/[id]/save/route");
 const { POST: submit } = await import("../src/app/api/panel/exams/[id]/submit/route");
 const { POST: upload, DELETE: remove } = await import("../src/app/api/panel/exams/[id]/files/route");
 const { GET: download } = await import("../src/app/api/exam-answer-files/[fileId]/route");
@@ -147,10 +148,16 @@ try {
   assert.equal("examSnapshot" in shown, false);
   await db.exam.update({ where: { id: scheduled.id }, data: { shuffleOptions: false, shuffleQuestions: false, durationMinutes: 30, showReviewResult: true } });
   await db.examQuestion.update({ where: { id: "shuffle-choice" }, data: { options: JSON.stringify({ options: ["B","C"] }), answer: JSON.stringify({ answer: 1 }), points: 9 } });
+  await check(await save(request(sp + "/save", student, "POST", { attemptId: shown.attemptId, revision: 2, answers: { "shuffle-choice": displayedIndex }, currentQuestionId: "shuffle-essay" }), sc), 200);
+  await check(await save(request(sp + "/save", student, "POST", { attemptId: shown.attemptId, revision: 1, answers: { "shuffle-choice": (displayedIndex+1)%4 } }), sc), 409);
+  await db.exam.update({ where: { id: scheduled.id }, data: { endsAt: new Date(Date.now() - 1000) } });
   const again = await check(await start(sr(), sc), 200);
+  assert.equal(again.savedAnswers["shuffle-choice"], displayedIndex);
+  assert.equal(again.resumeQuestionId, "shuffle-essay");
+  await check(await start(request(sp + "/start", other, "POST", {}), sc), 403);
   assert.deepEqual(again.questions, shown.questions);
   assert.equal(again.exam.durationMinutes, 1);
-  const shuffled = await check(await submit(request(sp + "/submit", student, "POST", { attemptId: shown.attemptId, answers: { "shuffle-choice": displayedIndex } }), sc), 200);
+  const shuffled = await check(await submit(request(sp + "/submit", student, "POST", { attemptId: shown.attemptId, answers: {} }), sc), 200);
   assert.equal(shuffled.autoScore, 3);
   assert.equal(shuffled.totalPoints, 5);
   assert.equal(shuffled.showReviewResult, false);
@@ -163,9 +170,8 @@ try {
   const tc = { params: Promise.resolve({ id: timed.id }) };
   const ts = await check(await start(request("/api/panel/exams/" + timed.id + "/start", student, "POST", {}), tc), 200);
   await db.examAttempt.update({ where: { id: ts.attemptId }, data: { startedAt: new Date(Date.now() - 95000) } });
-  const late = await check(await submit(request("/api/panel/exams/" + timed.id + "/submit", student, "POST", { attemptId: ts.attemptId, answers: { "late-q": 0 } }), tc), 200);
-  assert.equal(late.expired, true);
-  assert.equal(late.autoScore, 0);
+  const late = await check(await submit(request("/api/panel/exams/" + timed.id + "/submit", student, "POST", { attemptId: ts.attemptId, answers: { "late-q": 0 } }), tc), 403);
+  assert.equal((await db.examAttempt.findUniqueOrThrow({where:{id:ts.attemptId}})).autoScore, 0);
 
   // A group-scoped link must not turn into an unrestricted course link after group deletion.
   const course = await db.course.create({ data: { title: "Test course", description: "", groups: { create: { title: "Group A" } } }, include: { groups: true } });

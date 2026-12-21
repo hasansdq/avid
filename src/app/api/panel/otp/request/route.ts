@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { findActiveOtp, issueOtp, deleteActiveOtp, OTP_RESEND_MS } from "@/lib/user-auth";
+import { issueOtp, deleteActiveOtp } from "@/lib/user-auth";
 import { sendOtpSms } from "@/lib/sms";
 import {
-  clientIpOf,
-  hitRate,
-  rateLimited,
-  rateStorageError,
-  RATE_LIMITS,
-} from "@/lib/rate-limit";
+  otpSendFlow,
+  otpSendCommit,
+  otpGateResponse,
+  smsOutcomeOf,
+} from "@/lib/otp-gate";
 
 /**
  * POST /api/panel/otp/request — درخواست کد ورود به پنل کاربر.
@@ -18,6 +17,10 @@ import {
  * برخلاف ثبت‌نام، حساب باید از قبل وجود داشته باشد؛ کاربران مسدود
  * نمی‌توانند کد دریافت کنند. در حالت نمایشی (سرویس پیامکی متصل نیست)
  * کد در پاسخ برگردانده می‌شود: { demo: true, devCode }.
+ *
+ * محدودیت‌ها یکپارچه با همه‌ی مسیرهای OTP (otp-gate.ts): محدودکننده‌ی خام
+ * هر IP، سهمیه‌ی ارسال هر شماره/IP که فقط با تحویل واقعی مصرف می‌شود، و
+ * قفل اتمیک فاصله‌ی ارسال مجدد با زمان انتظار از سرور.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -27,8 +30,11 @@ export async function POST(req: NextRequest) {
 
     if (!/^09\d{9}$/.test(phone)) {
       return NextResponse.json(
-        { error: "شماره موبایل معتبر نیست (مثال: 09123456789)." },
-        { status: 400 }
+        {
+          error: "شماره موبایل معتبر نیست (مثال: 09123456789).",
+          errorKind: "validation",
+        },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -39,8 +45,9 @@ export async function POST(req: NextRequest) {
         {
           error:
             "حسابی با این شماره یافت نشد. ابتدا از طریق فرم ثبت‌نام دوره، حساب بسازید.",
+          errorKind: "not-found",
         },
-        { status: 404 }
+        { status: 404, headers: { "Cache-Control": "no-store" } }
       );
     }
     if (user.status === "blocked") {
@@ -48,69 +55,26 @@ export async function POST(req: NextRequest) {
         {
           error:
             "حساب شما توسط مدیر مسدود شده است. برای پیگیری با پشتیبانی تماس بگیرید.",
+          errorKind: "blocked",
         },
-        { status: 403 }
+        { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    // — محدودیت پایدارِ ارسال کد: به‌ازای شماره و IP —
-    const byPhone = await hitRate(
-      `otp-req:p:${phone}`,
-      RATE_LIMITS.otpRequestPhone
-    );
-    const byIp = await hitRate(
-      `otp-req:ip:${clientIpOf(req)}`,
-      RATE_LIMITS.otpRequestIp
-    );
-    if (byPhone.storageError || byIp.storageError) {
-      // محدودکننده نتوانست شمارش را ذخیره/بخواند — بی‌صدا رها نمی‌شود
-      return rateStorageError();
-    }
-    if (byPhone.exceeded || byIp.exceeded) {
-      const r = byPhone.exceeded ? byPhone : byIp;
-      return rateLimited(r.retryAfterSec);
-    }
-
-    // — محدودیت ارسال مجدد (مشابه مسیر ثبت‌نام) —
-    const active = await findActiveOtp(phone, "panel_login");
-    if (active && Date.now() - active.createdAt.getTime() < OTP_RESEND_MS) {
-      const waitSec = Math.ceil(
-        (OTP_RESEND_MS - (Date.now() - active.createdAt.getTime())) / 1000
-      );
-      return NextResponse.json(
-        {
-          error: `کد تایید قبلی برای این شماره ارسال شده است؛ حدود ${waitSec} ثانیه دیگر دوباره درخواست دهید.`,
-        },
-        { status: 429 }
-      );
-    }
+    // — دروازه‌ی یکپارچه‌ی ارسال: خام + سهمیه + قفل فاصله‌ی ارسال مجدد —
+    const flow = await otpSendFlow(req, phone);
+    if (!flow.ok) return otpGateResponse(flow.rejection);
 
     const { code } = await issueOtp(phone, "panel_login");
     const sms = await sendOtpSms(phone, code);
 
-    if (!sms.delivered) {
-      // حالت نمایشی (فقط محیط توسعه و فقط وقتی هیچ سرویس پیامکی تنظیم
-      // نشده است): بدون سرویس پیامکی واقعی، کد برای تست در پاسخ برگردانده
-      // می‌شود. در production این مقدار هرگز برگردانده نمی‌شود (حتی با
-      // OTP_DEV_CODE=1) و اگر سرویس تنظیم شده باشد ولی تحویل شکست خورده
-      // باشد، همان خطای واقعی به فرم ورود برمی‌گردد.
-      const devCodeVisible =
-        sms.provider === "none" &&
-        process.env.NODE_ENV !== "production" &&
-        process.env.OTP_DEV_CODE !== "0";
-      if (devCodeVisible) {
-        return NextResponse.json({
-          ok: true,
-          demo: true,
-          devCode: code,
-          expiresInSec: 300,
-        });
-      }
-
-      // — ارسال پیامک واقعاً ناموفق بود: کد صادرشده بی‌استفاده است —
-      // حذف می‌شود تا «ارسال مجدد» بلافاصله ممکن باشد (بدون قفل
-      // ۶۰ ثانیه‌ای) و خطا همان‌جا در فرم نمایش داده شود.
+    const outcome = smsOutcomeOf(sms);
+    if (outcome === "failed") {
       await deleteActiveOtp(phone);
+    }
+    await otpSendCommit(phone, flow.ip, outcome);
+
+    if (outcome === "failed") {
       const reason =
         sms.provider === "none"
           ? "سرویس پیامک سایت تنظیم نشده است؛ لطفاً با پشتیبانی تماس بگیرید."
@@ -118,18 +82,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error: `ارسال کد پیامکی ناموفق بود — ${reason}`,
+          errorKind: "sms-failed",
           smsFailed: true,
         },
-        { status: 502 }
+        { status: 502, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    return NextResponse.json({ ok: true, demo: false, expiresInSec: 300 });
+    return NextResponse.json({
+      ok: true,
+      demo: outcome === "demo",
+      ...(outcome === "demo" ? { devCode: code } : {}),
+      resendInSec: flow.resendInSec,
+      expiresInSec: flow.expiresInSec,
+    });
   } catch (error) {
     console.error("panel otp request error:", error);
     return NextResponse.json(
-      { error: "خطا در ارسال کد تایید. لطفاً دوباره تلاش کنید." },
-      { status: 500 }
+      {
+        error: "خطا در ارسال کد تایید. لطفاً دوباره تلاش کنید.",
+        errorKind: "server",
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

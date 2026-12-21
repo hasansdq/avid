@@ -13,6 +13,7 @@ import {
   ChevronUp,
   ClipboardCheck,
   Clock,
+  CloudOff,
   FileQuestion,
   Globe,
   GraduationCap,
@@ -24,6 +25,7 @@ import {
   ListChecks,
   Loader2,
   Lock,
+  Repeat,
   Timer,
   UsersRound,
   X,
@@ -91,6 +93,7 @@ import { AnswerFileGallery, AnswerFilePicker } from "./exam-answer-files";
 import { acceptsAnswerFiles, DEFAULT_EXAM_UPLOAD_LIMITS, type AnswerFile } from "@/lib/exam-attachments";
 import { ExamCountdown } from "@/components/shared/exam-countdown";
 import { uploadWithProgress } from "@/lib/upload-client";
+import { useKeepAwake } from "@/lib/keep-awake";
 
 /* ————————————————— ابزارهای مشترک ————————————————— */
 
@@ -143,6 +146,27 @@ function defaultAnswerFor(q: PanelQuestionView): unknown {
     default:
       return null; // چندگزینه‌ای / درست-نادرست
   }
+}
+
+/** آیا این مقدار «پاسخ خالی» است؟ (null / رشته‌ی تهی / آرایه‌ی تهی‌ها / همه -1)
+ *  برای تشخیص پیش‌نویسِ بی‌پاسخ هنگام بازیابی پاسخ‌های ذخیره‌شده‌ی سرور */
+function isEmptyAnswer(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "string") return value.trim().length === 0;
+  if (Array.isArray(value)) {
+    // fill_blank: آرایه‌ی رشته‌ها · matching: آرایه‌ی اندیس‌ها (پیش‌فرض -1)
+    return value.every(
+      (v) =>
+        (typeof v === "string" && v.trim().length === 0) || v === -1
+    );
+  }
+  if (typeof value === "object") {
+    // table_fill: نقشه‌ی خانه‌ها — همه تهی؟
+    return Object.values(value as Record<string, unknown>).every(
+      (v) => typeof v === "string" && v.trim().length === 0
+    );
+  }
+  return false; // عدد (چندگزینه‌ای) و… — پاسخ واقعی است
 }
 
 /** نمایش متنی پاسخ کاربر (برگه‌ی مرور) */
@@ -682,6 +706,8 @@ function ExamCard({
     (exam.activeAttempt || exam.attemptCount < exam.maxAttempts)
   );
   const exhausted = gated ? attemptsExhausted : !exam.canStart;
+  // بازه‌ی ورود بسته شده و پاسخ‌برگه‌ی فعالی هم نیست — دکمه‌ی ورود قفل است
+  const entryLocked = !gated && exam.entryClosed && !exam.canStart;
 
   return (
     <div className={cn(CARD, "flex flex-col gap-3 p-4 sm:p-5")}>
@@ -734,15 +760,29 @@ function ExamCard({
             بدون بازگشت به سوال قبلی
           </span>
         ) : null}
+        {/* پایان بازه‌ی ورود — پیش از بسته شدن، به کاربر اعلام می‌شود */}
+        {exam.endsAt && !exam.entryClosed ? (
+          <span
+            className="flex items-center gap-1.5 text-amber-600 dark:text-amber-300"
+            title="پایان بازه‌ی ورود به آزمون — پس از آن شروع نوبت جدید ممکن نیست"
+          >
+            <CalendarClock className="size-3.5" />
+            ورود تا {faDate(exam.endsAt)}
+          </span>
+        ) : null}
       </div>
 
-      {/* آخرین نتیجه */}
+      {/* آخرین نتیجه — نمره با فونت درشت و رنگ متمایز */}
       {last ? (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/25 bg-teal-500/[0.05] px-3 py-2 dark:border-teal-400/20 dark:bg-teal-400/[0.04]">
-          <Award className="size-4 text-teal-600 dark:text-teal-300" />
-          <span className="text-xs font-black text-foreground">
-            {faDigits(last.score ?? last.autoScore)} از{" "}
-            {faDigits(last.totalPoints)}
+          <Award className="size-5 text-teal-600 dark:text-teal-300" />
+          <span className="flex items-baseline gap-1.5">
+            <span className="text-xl font-black leading-none tabular-nums text-teal-600 dark:text-teal-300">
+              {faDigits(last.score ?? last.autoScore)}
+            </span>
+            <span className="text-xs font-bold text-muted-foreground">
+              از {faDigits(last.totalPoints)}
+            </span>
           </span>
           <span className="text-[0.6rem] font-bold text-muted-foreground">
             آخرین شرکت: {faDate(last.finishedAt)}
@@ -763,9 +803,23 @@ function ExamCard({
         />
       ) : null}
 
+      {/* بازه‌ی ورود بسته شده — نوبت جدید ممکن نیست */}
+      {exam.entryClosed ? (
+        <div
+          className="flex items-center gap-2 rounded-xl border border-foreground/15 bg-foreground/[0.03] px-3 py-2 text-[0.65rem] font-black leading-5 text-muted-foreground dark:border-white/15 dark:bg-white/[0.03]"
+          role="note"
+        >
+          <CalendarClock className="size-3.5 shrink-0" />
+          بازه‌ی ورود به این آزمون به پایان رسیده است؛
+          {exam.activeAttempt
+            ? " اما پاسخ‌برگه‌ی فعال شما باز است و می‌توانید آن را کامل کنید."
+            : " دیگر نمی‌توانید نوبت جدیدی شروع کنید."}
+        </div>
+      ) : null}
+
       <p className="text-xs font-bold text-muted-foreground">
         {faDigits(exam.attemptCount)} از {faDigits(exam.maxAttempts)} نوبت شرکت
-        {exhausted ? " — تعداد دفعات مجاز به پایان رسیده است." : exam.activeAttempt ? " — پاسخ‌برگه‌ی فعال دارید." : ""}
+        {exhausted && !entryLocked ? " — تعداد دفعات مجاز به پایان رسیده است." : exam.activeAttempt ? " — پاسخ‌برگه‌ی فعال دارید؛ پاسخ‌های ذخیره‌شده با «ادامه آزمون» بازیابی می‌شود." : ""}
       </p>
       <div className="mt-auto flex items-center gap-2">
         {waiting ? (
@@ -777,6 +831,16 @@ function ExamCard({
           >
             <CalendarClock className="size-4" />
             شروع آزمون پس از شمارش معکوس
+          </Button>
+        ) : entryLocked ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled
+            className="h-10 flex-1 rounded-xl border-dashed text-xs font-black text-muted-foreground"
+          >
+            <Ban className="size-4" />
+            بازه‌ی ورود به پایان رسیده
           </Button>
         ) : exam.accessType === "password" ? (
           <Button
@@ -820,6 +884,12 @@ export function ExamPlayer({
   const draft = React.useMemo(() => {
     try { return JSON.parse(sessionStorage.getItem(draftKey) ?? "null") as { answers?: Record<string, unknown>; current?: number } | null; } catch { return null; }
   }, [draftKey]);
+  // پاسخ‌های ذخیره‌شده‌ی خودکار روی سرور (ادامه‌ی آزمون پس از خروج/قطعی)
+  const savedAnswers = React.useMemo(
+    () => (start.savedAnswers && typeof start.savedAnswers === "object" ? start.savedAnswers : {}),
+    [start.savedAnswers]
+  );
+  const hasRestored = Object.keys(savedAnswers).length > 0;
   const [files, setFiles] = React.useState<AnswerFile[]>(start.answerFiles ?? []);
   const [uploadBusy, setUploadBusy] = React.useState(false);
   // درصد بارگذاری فایل پاسخ (۰ تا ۱۰۰) — null یعنی آپلودی در جریان نیست
@@ -874,20 +944,55 @@ export function ExamPlayer({
 
   // سوییچ مدیر: امکان بازگشت به سوالات قبلی (پیش‌فرض روشن)
   const allowBack = exam.allowBack !== false;
+  // سوییچ مدیر: امکان «مرور دوباره از سوال اول» در سوال آخر (پیش‌فرض فعال)
+  const allowReviewRestart = exam.allowReviewRestart !== false;
+  // حداقل زمان اجباری ماندن روی هر سوال (ثانیه) — ۰ یعنی بدون محدودیت
+  const minSeconds = Math.max(0, Math.floor(exam.minSecondsPerQuestion ?? 0));
+  // حالت «مرور دوباره از سوال اول» — جابه‌جایی آزاد بین همه‌ی سوالات برای بازبینی
+  const [reviewMode, setReviewMode] = React.useState(false);
+  // زمانِ نخستین بازدید هر سوال — مبنای شمارش معکوس دکمه‌ی «سوال بعدی»
+  const firstSeenRef = React.useRef<Map<string, number>>(new Map());
+  // ثانیه‌های باقی‌مانده تا باز شدن دکمه‌ی «سوال بعدی» (۰ = آزاد)
+  const [qLockLeft, setQLockLeft] = React.useState(0);
+  // سوالاتی که زمان کافی روی آن‌ها گذاشته شده — آینه‌ی state‌ی نقشه‌ی بالا
+  // (خواندن ref هنگام رندر ممنوع است؛ این مجموعه در هر تیک به‌روز می‌شود)
+  const [unlockedIds, setUnlockedIds] = React.useState<ReadonlySet<string>>(
+    () => new Set()
+  );
 
   // پاسخ‌های کاربر — به ازای شناسه‌ی هر سوال
+  // اولویت بازیابی: پیش‌نویس همین تب (تازه‌تر) > ذخیره‌ی خودکار سرور > پیش‌فرض
   const [answers, setAnswers] = React.useState<Record<string, unknown>>(() => {
     const initial: Record<string, unknown> = {};
-    for (const q of questions) initial[q.id] = draft?.answers && q.id in draft.answers ? draft.answers[q.id] : defaultAnswerFor(q);
+    for (const q of questions) {
+      const draftVal =
+        draft?.answers && q.id in draft.answers ? draft.answers[q.id] : undefined;
+      initial[q.id] =
+        draftVal !== undefined && !isEmptyAnswer(draftVal)
+          ? draftVal
+          : q.id in savedAnswers
+            ? savedAnswers[q.id]
+            : defaultAnswerFor(q);
+    }
     return initial;
   });
 
-  const [current, setCurrent] = React.useState(() => Math.min(Math.max(0, Number.isInteger(draft?.current) ? draft!.current! : 0), Math.max(0, questions.length - 1)));
+  const [current, setCurrent] = React.useState(() => {
+    // پیش‌نویس همین تب ملاک است؛ وگرنه سوال جاریِ ذخیره‌شده روی سرور
+    const fromDraft = Number.isInteger(draft?.current) ? (draft!.current as number) : null;
+    if (fromDraft !== null)
+      return Math.min(Math.max(0, fromDraft), Math.max(0, questions.length - 1));
+    const rid = start.resumeQuestionId ?? null;
+    if (rid) {
+      const idx = questions.findIndex((q) => q.id === rid);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  });
   const [phase, setPhase] = React.useState<"exam" | "submitting" | "result">(
     "exam"
   );
   const [result, setResult] = React.useState<PanelExamResult | null>(null);
-  const [clockOffset] = React.useState(() => (start.serverNowMs ?? Date.now()) - Date.now());
   const [secondsLeft, setSecondsLeft] = React.useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
 
@@ -896,6 +1001,149 @@ export function ExamPlayer({
   React.useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
+
+  /* ————— ذخیره‌ی خودکار پاسخ‌ها روی سرور —————
+   * با هر جابه‌جایی بین سوالات (بعدی/قبلی/نقطه‌های ناوبری) و کمی پس از
+   * آخرین تغییر پاسخ، پاسخ‌ها روی سرور ذخیره می‌شوند تا با خروج از آزمون،
+   * بستن تب یا قطعی اینترنت، «ادامه‌ی آزمون» از همان‌جا ممکن بماند. */
+  const [saveState, setSaveState] = React.useState<"idle" | "saving" | "saved" | "error">(
+    () => (hasRestored ? "saved" : "idle")
+  );
+  const saveRevision = React.useRef(start.saveRevision ?? 0);
+  const saveInFlight = React.useRef(false);
+  const saveQueued = React.useRef(false);
+  const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  // سوال مقصد هنگام جابه‌جایی — ذخیره‌ی خودکار باید «سوالی که کاربر به آن می‌رود»
+  // را ثبت کند نه سوالی که ترک می‌کند (پیش از به‌روزرسانی state شلیک می‌شود)
+  const saveTargetQidRef = React.useRef<string | null>(null);
+  const phaseRef = React.useRef(phase);
+  React.useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+  const currentRef = React.useRef(current);
+  React.useEffect(() => {
+    currentRef.current = current;
+  }, [current]);
+
+  const saveEndpoint = `/api/panel/exams/${exam.id}/save`;
+
+  /** ارسال پاسخ‌ها به سرور — با قفل ضد هم‌زمانی و صفِ «حین ارسال پاسخ رسید» */
+  const persistAnswers = React.useCallback(async (): Promise<void> => {
+    // پس از ثبت نهایی/در حال ثبت، ذخیره‌ی خودکار دیگر معنا ندارد
+    if (phaseRef.current !== "exam") return;
+    if (saveInFlight.current) {
+      saveQueued.current = true;
+      return;
+    }
+    saveInFlight.current = true;
+    setSaveState("saving");
+    try {
+      const res = await fetch(saveEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          attemptId: start.attemptId,
+          revision: ++saveRevision.current,
+          answers: answersRef.current,
+          currentQuestionId:
+            saveTargetQidRef.current ??
+            questions[currentRef.current]?.id ??
+            null,
+        }),
+      });
+      if (!res.ok) throw new Error("save failed");
+      setSaveState("saved");
+    } catch {
+      setSaveState("error");
+    } finally {
+      saveInFlight.current = false;
+      if (saveQueued.current && phaseRef.current === "exam") {
+        saveQueued.current = false;
+        void persistAnswers();
+      }
+    }
+  }, [saveEndpoint, start.attemptId, questions]);
+
+  /** ذخیره‌ی با تأخیر — پس از هر تغییر پاسخ (حین تایپ مدام شلیک نشود) */
+  const queueSave = React.useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      void persistAnswers();
+    }, 1500);
+  }, [persistAnswers]);
+
+  /** ذخیره‌ی فوری — هنگام جابه‌جایی بین سوالات یا خروج از پلیر */
+  const flushSave = React.useCallback(() => {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    void persistAnswers();
+  }, [persistAnswers]);
+
+  /** جابه‌جایی به سوال i — ذخیره‌ی فوری همراه با ثبت «سوال مقصد» تا ادامه‌ی
+   *  آزمون پس از خروج دقیقاً از همان سوالی باشد که کاربر روی آن رفته است */
+  const goTo = React.useCallback(
+    (i: number) => {
+      const target = questions[i];
+      if (target) saveTargetQidRef.current = target.id;
+      flushSave();
+      setCurrent(i);
+    },
+    [questions, flushSave]
+  );
+
+  // پاک‌سازی تایمرِ در انتظار هنگام unmount
+  React.useEffect(() => {
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, []);
+
+  // بیدِ خروج از صفحه/مخفی‌شدن تب — آخرین لحظه، حتی بدون منتظر ماندن fetch
+  React.useEffect(() => {
+    const beacon = () => {
+      if (phaseRef.current !== "exam") return;
+      try {
+        const blob = new Blob(
+          [
+            JSON.stringify({
+              attemptId: start.attemptId,
+              revision: ++saveRevision.current,
+              answers: answersRef.current,
+              currentQuestionId:
+                saveTargetQidRef.current ??
+                questions[currentRef.current]?.id ??
+                null,
+            }),
+          ],
+          { type: "application/json" }
+        );
+        navigator.sendBeacon(saveEndpoint, blob);
+      } catch {
+        /* best effort */
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") beacon();
+    };
+    window.addEventListener("pagehide", beacon);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", beacon);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [saveEndpoint, start.attemptId]);
+
+  // بازیابی پاسخ‌های ذخیره‌شده — اطلاع‌رسانی یک‌باره در شروع ادامه‌ی آزمون
+  const restoredNotified = React.useRef(false);
+  React.useEffect(() => {
+    if (hasRestored && !restoredNotified.current) {
+      restoredNotified.current = true;
+      toast.success("پاسخ‌های ذخیره‌شده‌ی شما بازیابی شد؛ ادامه دهید.");
+    }
+  }, [hasRestored]);
 
   const [submitting, setSubmitting] = React.useState(false);
   const submitLock = React.useRef(false);
@@ -909,6 +1157,62 @@ export function ExamPlayer({
     return () => document.documentElement.removeAttribute("data-exam-active");
   }, []);
 
+  // روشن ماندن اجباری صفحه در حین آزمون — حتی بدون لمس/کلیک (Wake Lock)
+  useKeepAwake(phase === "exam");
+
+  // شمارش معکوس حداقل‌زمان هر سوال — با نخستین ورود به هر سوال آغاز می‌شود؛
+  // سوال‌هایی که پیش‌تر به‌اندازه‌ی کافی روی آن‌ها وقت گذاشته شده بلافاصله آزادند
+  React.useEffect(() => {
+    if (phase !== "exam" || minSeconds <= 0) {
+      setQLockLeft(0);
+      setUnlockedIds(new Set());
+      return;
+    }
+    const q = questions[current];
+    if (!q) return;
+    if (!firstSeenRef.current.has(q.id)) {
+      firstSeenRef.current.set(q.id, Date.now());
+    }
+    const enteredAt = firstSeenRef.current.get(q.id) as number;
+    const tick = () => {
+      const now = Date.now();
+      setQLockLeft(
+        Math.max(
+          0,
+          Math.ceil((enteredAt + minSeconds * 1000 - now) / 1000)
+        )
+      );
+      // مجموعه‌ی سوالات آزادشده — بدون خواندن ref هنگام رندر
+      const unlocked = new Set<string>();
+      for (const [qid, seen] of firstSeenRef.current) {
+        if (now - seen >= minSeconds * 1000) unlocked.add(qid);
+      }
+      setUnlockedIds(unlocked);
+    };
+    tick();
+    const iv = setInterval(tick, 500);
+    return () => clearInterval(iv);
+  }, [current, phase, minSeconds, questions]);
+
+  /** آیا رفتن به سوال i مجاز است؟ (حداقل‌زمان هر سوال + قانون بدون بازگشت)
+   *  در حالت مرور (reviewMode) همه‌ی سوالات آزادند. */
+  const canJumpTo = React.useCallback(
+    (i: number) => {
+      if (i === current) return true;
+      if (reviewMode) return true;
+      if (i < current) return allowBack;
+      // حرکت رو به جلو با نقطه‌های ناوبری: فقط به سوالاتی که پیش‌تر دیده
+      // شده و زمان کافی روی آن‌ها گذاشته شده است (ضمانت حداقل‌زمان)
+      if (minSeconds > 0) {
+        const target = questions[i];
+        if (!target) return false;
+        return unlockedIds.has(target.id);
+      }
+      return true;
+    },
+    [current, reviewMode, allowBack, minSeconds, questions, unlockedIds]
+  );
+
   /** ثبت نهایی پاسخ‌ها */
   const submit = React.useCallback(async (): Promise<void> => {
     if (submitting || uploadLock.current || submitLock.current) return;
@@ -921,6 +1225,7 @@ export function ExamPlayer({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           attemptId: start.attemptId,
+          revision: ++saveRevision.current,
           answers: answersRef.current,
         }),
       });
@@ -934,8 +1239,7 @@ export function ExamPlayer({
       try { sessionStorage.removeItem(draftKey); } catch { /* private browsing */ }
       setPhase("result");
       setConfirmOpen(false);
-      if ((data as unknown as PanelExamResult).expired) toast.warning("مهلت ثبت پاسخ متنی پایان یافته بود؛ فقط فایل‌های قبلاً ارسال‌شده ثبت شدند.");
-      else toast.success("پاسخ‌های شما ثبت شد.");
+      toast.success("پاسخ‌های شما ثبت شد.");
       onFinished();
     } catch (error) {
       setPhase("exam");
@@ -948,19 +1252,29 @@ export function ExamPlayer({
     }
   }, [exam.id, start.attemptId, submitting, onFinished, draftKey]);
 
-  // شمارش معکوس (در صورت محدودیت زمانی) + ثبت خودکار در پایان
+  // شمارش معکوس (در صورت محدودیت زمانی) + ثبت خودکار در پایان.
+  // ساعت مقاوم: اختلاف سرور/دستگاه یک‌بار محاسبه می‌شود تا ساعت کجِ دستگاه
+  // تایمر را جلو/عقب نیندازد — مرز زمانی نهایی را سرور تعیین می‌کند.
+  const clockOffsetRef = React.useRef(
+    typeof start.serverNowMs === "number" ? start.serverNowMs - Date.now() : 0
+  );
   React.useEffect(() => {
     if (exam.durationMinutes <= 0) return;
     const deadline =
-      new Date(start.startedAt).getTime() + exam.durationMinutes * 60000;
+      new Date(start.startedAt).getTime() +
+      exam.durationMinutes * 60000 +
+      3000;
     const tick = () => {
-      const left = Math.max(0, Math.ceil((deadline - (Date.now() + clockOffset)) / 1000));
+      const left = Math.max(
+        0,
+        Math.ceil((deadline - (Date.now() + clockOffsetRef.current)) / 1000)
+      );
       setSecondsLeft(left);
     };
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [exam.durationMinutes, start.startedAt, clockOffset]);
+  }, [exam.durationMinutes, start.startedAt]);
 
   React.useEffect(() => {
     if (secondsLeft === 0 && phase === "exam" && !uploadBusy) {
@@ -1006,8 +1320,11 @@ export function ExamPlayer({
     (question) => !isAnswered(question)
   ).length;
 
-  const setAnswer = (qid: string, value: unknown) =>
+  const setAnswer = (qid: string, value: unknown) => {
     setAnswers((prev) => ({ ...prev, [qid]: value }));
+    // ذخیره‌ی خودکار — کمی پس از آخرین تغییر (تایپ پیوسته شلیک نکند)
+    queueSave();
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background">
@@ -1044,11 +1361,48 @@ export function ExamPlayer({
             </span>
           ) : null}
 
+          {/* وضعیت ذخیره‌ی خودکار پاسخ‌ها روی سرور */}
+          {phase === "exam" ? (
+            <span
+              role="status"
+              title={
+                saveState === "error"
+                  ? "ذخیره‌ی پاسخ‌ها ناموفق بود — اتصال اینترنت را بررسی کنید؛ با بازگشت اتصال دوباره تلاش می‌شود"
+                  : saveState === "saving"
+                    ? "در حال ذخیره‌ی پاسخ‌ها روی سرور"
+                    : "پاسخ‌های شما تا این لحظه روی سرور ذخیره شده است"
+              }
+              className={cn(
+                "hidden select-none items-center gap-1 rounded-xl border px-2 py-1.5 text-[0.6rem] font-black sm:flex",
+                saveState === "error"
+                  ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
+                  : "border-foreground/[0.1] bg-foreground/[0.04] text-muted-foreground dark:border-white/[0.1] dark:bg-white/[0.04]"
+              )}
+            >
+              {saveState === "saving" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : saveState === "error" ? (
+                <CloudOff className="size-3.5" />
+              ) : (
+                <CheckCircle2 className="size-3.5" />
+              )}
+              {saveState === "error"
+                ? "ذخیره نشد"
+                : saveState === "saving"
+                  ? "در حال ذخیره"
+                  : "ذخیره شد"}
+            </span>
+          ) : null}
+
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            onClick={onClose}
+            onClick={() => {
+              // پیش از خروج، پاسخ‌ها تا همین لحظه ذخیره می‌شوند
+              flushSave();
+              onClose();
+            }}
             disabled={uploadBusy || submitting}
             aria-label="بستن آزمون"
             className="size-9 shrink-0 rounded-xl text-muted-foreground"
@@ -1075,16 +1429,20 @@ export function ExamPlayer({
             {/* نقطه‌های ناوبری */}
             <div className="flex flex-wrap items-center gap-1.5" role="navigation" aria-label="رفتن به سوال">
               {questions.map((question, i) => {
-                const pastBlocked = !allowBack && i < current;
+                const pastBlocked = !allowBack && !reviewMode && i < current;
+                const jumpBlocked = !pastBlocked && !canJumpTo(i);
                 return (
                   <button
                     key={question.id}
                     type="button"
-                    disabled={pastBlocked}
-                    onClick={() => setCurrent(i)}
+                    disabled={pastBlocked || jumpBlocked}
+                    onClick={() => {
+                      // پیش از جابه‌جایی، پاسخِ همین سوال ذخیره می‌شود
+                      goTo(i);
+                    }}
                     aria-label={`سوال ${faDigits(i + 1)}`}
                     aria-current={i === current ? "true" : undefined}
-                    aria-disabled={pastBlocked || undefined}
+                    aria-disabled={pastBlocked || jumpBlocked || undefined}
                     className={cn(
                       "flex size-8 items-center justify-center rounded-lg text-xs font-black tabular-nums transition-all",
                       i === current
@@ -1092,7 +1450,7 @@ export function ExamPlayer({
                         : isAnswered(question)
                           ? "bg-teal-500/15 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300"
                           : "bg-foreground/[0.05] text-muted-foreground dark:bg-white/[0.05]",
-                      pastBlocked &&
+                      (pastBlocked || jumpBlocked) &&
                         "cursor-not-allowed opacity-45"
                     )}
                   >
@@ -1103,11 +1461,33 @@ export function ExamPlayer({
             </div>
 
             {/* اطلاع‌رسانی: آزمون بدون بازگشت */}
-            {!allowBack ? (
+            {!allowBack && !reviewMode ? (
               <p className="flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[0.65rem] font-black leading-5 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300">
                 <Ban className="size-3.5 shrink-0" />
                 در این آزمون امکان بازگشت به سوالات قبلی وجود ندارد؛ پاسخ هر
                 سوال را با دقت ثبت کنید.
+              </p>
+            ) : null}
+
+            {/* اطلاع‌رسانی: حالت مرور دوباره از سوال اول */}
+            {reviewMode ? (
+              <p className="flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-[0.65rem] font-black leading-5 text-violet-700 dark:border-violet-400/30 dark:bg-violet-400/10 dark:text-violet-300">
+                <Repeat className="size-3.5 shrink-0" />
+                حالت مرور پاسخ‌ها — سوالات را از ابتدا بازبینی و اصلاح کنید؛ در
+                پایان، «ثبت نهایی پاسخ‌ها» را بزنید.
+              </p>
+            ) : null}
+
+            {/* اطلاع‌رسانی: حداقل زمان هر سوال */}
+            {minSeconds > 0 && qLockLeft > 0 && !reviewMode ? (
+              <p
+                className="flex items-center gap-1.5 rounded-xl border border-foreground/[0.1] bg-foreground/[0.03] px-3 py-2 text-[0.65rem] font-black leading-5 text-muted-foreground dark:border-white/[0.1] dark:bg-white/[0.03]"
+                role="status"
+                aria-live="polite"
+              >
+                <Timer className="size-3.5 shrink-0 animate-pulse" />
+                برای رفتن به سوال بعدی، {faDigits(qLockLeft)} ثانیه روی این سوال
+                بمانید.
               </p>
             ) : null}
 
@@ -1119,14 +1499,14 @@ export function ExamPlayer({
             />
 
             {acceptsAnswerFiles(q.type) && <AnswerFilePicker files={files.filter(f => f.questionId === q.id)} count={files.length} limits={limits} busy={uploadBusy} fileOnly={(q.options as Record<string, unknown>).fileOnly === true} progress={uploadPct} onAdd={selected => void addFiles(q.id, selected)} onRemove={id => void removeFile(id)} />}
-            {/* ناوبری قبلی/بعدی + ثبت نهایی */}
+            {/* ناوبری قبلی/بعدی + مرور مجدد + ثبت نهایی */}
             <div className="flex flex-wrap items-center gap-2 pt-2">
-              {allowBack ? (
+              {allowBack || reviewMode ? (
                 <Button
                   type="button"
                   variant="outline"
                   disabled={current === 0}
-                  onClick={() => setCurrent((c) => Math.max(0, c - 1))}
+                  onClick={() => goTo(Math.max(0, current - 1))}
                   className="rounded-xl"
                 >
                   <ChevronRight className="size-4" />
@@ -1136,13 +1516,38 @@ export function ExamPlayer({
               {current < questions.length - 1 ? (
                 <Button
                   type="button"
-                  onClick={() =>
-                    setCurrent((c) => Math.min(questions.length - 1, c + 1))
-                  }
+                  disabled={minSeconds > 0 && qLockLeft > 0}
+                  onClick={() => {
+                    // ذخیره‌ی پاسخ‌ها هنگام رفتن به سوال بعدی — پیش‌نیاز ادامه‌ی آزمون
+                    goTo(Math.min(questions.length - 1, current + 1));
+                  }}
                   className="rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 font-black text-teal-950 shadow-lg shadow-teal-500/25 hover:shadow-teal-400/40"
                 >
+                  {/* شمارش معکوس حداقل‌زمان روی خود دکمه‌ی بعدی */}
+                  {minSeconds > 0 && qLockLeft > 0 ? (
+                    <span className="flex items-center gap-1.5 tabular-nums" aria-live="polite">
+                      <Timer className="size-4 animate-pulse" />
+                      {faDigits(qLockLeft)}
+                    </span>
+                  ) : null}
                   سوال بعدی
                   <ChevronLeft className="size-4" />
+                </Button>
+              ) : null}
+              {/* مرور دوباره از سوال اول — در سوال آخر (سوییچ مدیر، پیش‌فرض فعال) */}
+              {current === questions.length - 1 &&
+              allowReviewRestart &&
+              !reviewMode ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setReviewMode(true);
+                    goTo(0);
+                  }}
+                  className="rounded-xl bg-gradient-to-l from-violet-400 to-violet-600 font-black text-violet-950 shadow-lg shadow-violet-500/25 hover:shadow-violet-400/40"
+                >
+                  <Repeat className="size-4" />
+                  مرور دوباره از سوال اول
                 </Button>
               ) : null}
               <Button
@@ -1287,6 +1692,13 @@ function QuestionView({
         <div className="space-y-2" role="radiogroup" aria-label="گزینه‌ها">
           {((opts.options as string[]) ?? []).map((option, i) => {
             const active = value === i;
+            // تصویر اختیاری گزینه — کنار/زیر متن همان گزینه (گزینه‌ی تصویری)
+            const rawImages = opts.images;
+            const optImage =
+              Array.isArray(rawImages) &&
+              typeof (rawImages as unknown[])[i] === "string"
+                ? ((rawImages as unknown[])[i] as string).trim()
+                : "";
             return (
               <button
                 key={i}
@@ -1295,29 +1707,33 @@ function QuestionView({
                 aria-checked={active}
                 onClick={() => onChange(i)}
                 className={cn(
-                  "exam-mc-option flex w-full items-center gap-3 rounded-2xl border p-3.5 text-right transition-all",
+                  "exam-mc-option flex w-full items-start gap-3 rounded-2xl border p-3.5 text-right transition-all",
                   active
                     ? "border-teal-500/50 bg-teal-500/[0.07] shadow-sm shadow-teal-500/10 dark:border-teal-400/50 dark:bg-teal-400/[0.06]"
-                    : "border-foreground/[0.12] bg-foreground/[0.02] hover:border-teal-500/30 dark:border-white/[0.12] dark:bg-white/[0.02] dark:hover:border-teal-400/30"
+                    : "border-foreground/[0.12] bg-foreground/[0.02] hover:border-teal-500/30 dark:border-white/[0.12] dark:bg-white/[0.02] dark:hover:border-teal-400/30",
+                  optImage && "items-stretch"
                 )}
               >
                 <span
                   className={cn(
                     "flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all",
                     active
-                      ? "border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 dark:border-teal-400"
-                      : "border-foreground/30 bg-card dark:border-white/30"
+                      ? "mt-0.5 border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 dark:border-teal-400"
+                      : "mt-0.5 border-foreground/30 bg-card dark:border-white/30"
                   )}
                 >
                   {active ? (
                     <CheckCircle2 className="size-3 text-teal-950" />
                   ) : null}
                 </span>
-                <RichContent
-                  as="span"
-                  value={option}
-                  className="min-w-0 flex-1 text-sm font-bold leading-6 text-foreground"
-                />
+                <span className="min-w-0 flex-1">
+                  <RichContent
+                    as="span"
+                    value={option}
+                    className="block text-sm font-bold leading-6 text-foreground"
+                  />
+                  {optImage ? <OptionImage src={optImage} /> : null}
+                </span>
               </button>
             );
           })}
@@ -1446,6 +1862,22 @@ function FileOnlyHint() {
       پاسخ این سوال فقط از طریق ارسال فایل (عکس یا PDF) پذیرفته می‌شود — از
       دکمه‌ی «ارسال عکس جواب» در پایین استفاده کنید.
     </p>
+  );
+}
+
+/** تصویر گزینه‌ی چهارگزینه‌ای — زیر متن همان گزینه */
+function OptionImage({ src }: { src: string }) {
+  const [failed, setFailed] = React.useState(false);
+  if (failed || !src) return null;
+  return (
+    <img
+      src={src}
+      alt="تصویر گزینه"
+      onError={() => setFailed(true)}
+      loading="lazy"
+      className="mt-2 w-auto max-h-44 rounded-xl border border-foreground/[0.1] dark:border-white/[0.1]"
+      style={{ maxWidth: "100%" }}
+    />
   );
 }
 
@@ -1781,7 +2213,6 @@ function ExamResultView({
 
   return (
     <div className="flex flex-col gap-5">
-      {result.expired && <p className="rounded-xl border border-amber-500/30 p-3 text-sm text-amber-700 dark:text-amber-300">مهلت ثبت پاسخ متنی پایان یافته بود؛ فقط فایل‌های قبلاً ارسال‌شده در تصحیح لحاظ شدند.</p>}
       {/* کارت نمره */}
       <div className={cn(CARD, "flex flex-col items-center gap-4 py-8 text-center")}>
         <span
@@ -1825,9 +2256,10 @@ function ExamResultView({
         {result.review.map((item, i) => {
           const question = questions.find((question2) => question2.id === item.id);
           const correct = item.correct;
+          // در انتظار تصحیح مدرس — پرچم سرور؛ برای داده‌ی قدیمی correct===null
+          const awaiting = item.pendingReview ?? correct === null;
           // بدون نمایش نتیجه: نشان درست/نادرست مخفی، قاب خنثی، بدون نمره‌ی هر سوال
-          const pending = item.manualPending ?? (showResult && correct === null);
-          const neutral = !showResult;
+          const neutral = !showResult && !awaiting;
           return (
             <div
               key={item.id}
@@ -1838,7 +2270,7 @@ function ExamResultView({
                 showResult && correct === true &&
                   "border-emerald-500/30 dark:border-emerald-400/25",
                 showResult && correct === false && "border-red-500/30 dark:border-red-400/25",
-                pending &&
+                awaiting &&
                   "border-amber-500/30 dark:border-amber-400/25"
               )}
             >
@@ -1847,7 +2279,7 @@ function ExamResultView({
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.05] text-xs font-black tabular-nums text-foreground dark:bg-white/[0.05]">
                     {faDigits(i + 1)}
                   </span>
-                  {pending ? (
+                  {awaiting ? (
                     <Badge3 correct={null} label="در انتظار تصحیح مدرس" />
                   ) : showResult ? (
                     <Badge3
@@ -1856,7 +2288,7 @@ function ExamResultView({
                     />
                   ) : null}
                 </div>
-                {showResult ? (
+                {showResult || awaiting ? (
                   <span className="shrink-0 text-[0.65rem] font-black text-muted-foreground">
                     {faDigits(item.earned)} از {faDigits(item.points)} نمره
                   </span>

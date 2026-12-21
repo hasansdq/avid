@@ -29,6 +29,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { apiFetch, toastApiError } from "@/components/admin/api";
+import {
+  otpRequest,
+  otpErrorMessage,
+  OtpClientError,
+} from "@/lib/otp-client";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { btnGradient } from "@/components/admin/shared/styles";
 import { faDigits } from "@/lib/fa";
@@ -95,6 +100,14 @@ export function AccountModule() {
   const [otpCode, setOtpCode] = useState("");
   const [sendingCode, setSendingCode] = useState(false);
   const [demoCode, setDemoCode] = useState<string | null>(null);
+  // زمان انتظار ارسال مجدد — همیشه از سرور (resendInSec / retryAfterSec)
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((s) => (s > 0 ? s - 1 : 0)), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
 
   const load = useCallback(async () => {
     try {
@@ -180,23 +193,36 @@ export function AccountModule() {
     }
     setSendingCode(true);
     try {
-      const data = await apiFetch<{ otpSent?: boolean; demo?: boolean; devCode?: string }>(
-        "/api/admin/account/2fa",
-        {
-          method: "PUT",
-          body: JSON.stringify({
-            phone: twoFactorPhone.trim(),
-            currentPassword: authPassword,
-          }),
-        }
-      );
+      const data = await otpRequest<{
+        otpSent?: boolean;
+        demo?: boolean;
+        devCode?: string;
+        resendInSec?: number;
+      }>("/api/admin/account/2fa", {
+        phone: twoFactorPhone.trim(),
+        currentPassword: authPassword,
+      }, "PUT");
       setOtpSent(true);
       setDemoCode(data.devCode ?? null);
+      // زمان انتظار ارسال مجدد از سرور (نه مقدار ثابت کلاینت)
+      setResendIn(Math.max(1, data.resendInSec ?? 60));
       toast.success(
         "کد تایید به شماره‌ی جدید پیامک شد؛ کد را وارد و ذخیره کنید."
       );
     } catch (error) {
-      toastApiError(error);
+      // «زودهنگام»/«سهمیه پر شده» — شمارش معکوس از زمان سرور
+      if (error instanceof OtpClientError) {
+        const wait = error.retryAfterSec;
+        if (
+          (error.kind === "too-early" ||
+            error.kind === "rate-limited" ||
+            error.kind === "raw-limited") &&
+          wait && wait > 0
+        ) {
+          setResendIn(Math.min(Math.round(wait), 3600));
+        }
+      }
+      toast.error(otpErrorMessage(error, "ارسال کد تایید ناموفق بود."));
     } finally {
       setSendingCode(false);
     }
@@ -224,17 +250,18 @@ export function AccountModule() {
     }
     setSaving2fa(true);
     try {
-      await apiFetch("/api/admin/account/2fa", {
-        method: "PUT",
-        body: JSON.stringify({
+      await otpRequest(
+        "/api/admin/account/2fa",
+        {
           ...(twoFactorPhone.trim() !== savedPhone
             ? { phone: twoFactorPhone.trim() }
             : {}),
           twoFactorEnabled,
           currentPassword: authPassword,
           ...(phoneChanged ? { code: otpCode.trim() } : {}),
-        }),
-      });
+        },
+        "PUT"
+      );
       toast.success(
         twoFactorEnabled
           ? "تایید دومرحله‌ای پیامکی فعال شد؛ ورود از این پس دومرحله‌ای است."
@@ -245,9 +272,10 @@ export function AccountModule() {
       setOtpCode("");
       setOtpSent(false);
       setDemoCode(null);
+      setResendIn(0);
       load();
     } catch (error) {
-      toastApiError(error);
+      toast.error(otpErrorMessage(error, "ذخیره‌ی تنظیمات ناموفق بود."));
     } finally {
       setSaving2fa(false);
     }
@@ -372,6 +400,7 @@ export function AccountModule() {
                   );
                   setOtpSent(false); // شماره عوض شد — تایید از نو
                   setDemoCode(null);
+                  setResendIn(0);
                 }}
                 placeholder="09123456789"
                 inputMode="numeric"
@@ -430,7 +459,7 @@ export function AccountModule() {
                     onClick={() => {
                       void handleSendOtp();
                     }}
-                    disabled={sendingCode || saving2fa || otpSent}
+                    disabled={sendingCode || saving2fa || (otpSent && resendIn > 0)}
                     className="h-10 rounded-xl text-sm"
                   >
                     {sendingCode ? (
@@ -438,7 +467,13 @@ export function AccountModule() {
                     ) : (
                       <Send className="size-4" />
                     )}
-                    {otpSent ? "کد ارسال شد" : "ارسال کد به شماره‌ی جدید"}
+                    {sendingCode
+                      ? "در حال ارسال..."
+                      : otpSent && resendIn > 0
+                        ? `ارسال مجدد (${faDigits(resendIn)} ثانیه)`
+                        : otpSent
+                          ? "ارسال مجدد کد"
+                          : "ارسال کد به شماره‌ی جدید"}
                   </Button>
                 </div>
                 {demoCode ? (

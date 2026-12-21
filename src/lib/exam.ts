@@ -8,7 +8,9 @@
  *
  * options (ساختار سوال) · answer (پاسخ صحیح/مجاز) · پاسخ کاربر:
  *
- *  multiple_choice : options={ options: string[] } · answer={ answer: number } (اندیس گزینه صحیح)
+ *  multiple_choice : options={ options: string[]; images?: string[] } (تصویر اختیاری هر گزینه —
+ *                    هم‌اندازه‌ی options؛ رشته‌ی خالی = بدون تصویر)
+ *                    answer={ answer: number } (اندیس گزینه صحیح)
  *                    پاسخ کاربر: number | null
  *  true_false      : options={} · answer={ answer: "true" | "false" } · پاسخ کاربر: "true"|"false"|null
  *  fill_blank      : متن سوال با نشانگر ___ · answer={ blanks: string[][] } (پاسخ‌های مجاز هر جای خالی)
@@ -74,6 +76,8 @@ export const isExamAccessType = (v: unknown): v is ExamAccessType =>
 
 export interface McOptions {
   options: string[];
+  /** تصویر اختیاری هر گزینه — هم‌اندازه‌ی options؛ رشته‌ی خالی = بدون تصویر */
+  images?: string[];
 }
 export interface MatchingOptions {
   left: string[];

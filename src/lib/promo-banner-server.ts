@@ -17,6 +17,11 @@ export interface ActivePromoBanner {
   desktopHeight: number;
   mobileHeight: number;
   desktopImageWidth: number;
+  desktopImageHeight: number;
+  mobileImageWidth: number;
+  mobileImageHeight: number;
+  imageFit: string;
+  imageScale: number;
   bgColor: string;
   textColor: string;
   accentColor: string;
@@ -88,6 +93,11 @@ export async function getActivePromoBanner(
       desktopHeight: banner.desktopHeight,
       mobileHeight: banner.mobileHeight,
       desktopImageWidth: banner.desktopImageWidth,
+      desktopImageHeight: banner.desktopImageHeight,
+      mobileImageWidth: banner.mobileImageWidth,
+      mobileImageHeight: banner.mobileImageHeight,
+      imageFit: banner.imageFit,
+      imageScale: banner.imageScale,
       bgColor: banner.bgColor,
       textColor: banner.textColor,
       accentColor: banner.accentColor,

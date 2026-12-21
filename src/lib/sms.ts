@@ -54,7 +54,7 @@ const SMS_SETTINGS_TTL_MS = 10_000; // کش حافظه‌ای برای پرهی�
 
 let smsSettingsCache: { value: SmsSettings; at: number } | null = null;
 
-/** دریافت (و در صورت نبود، ایجاد) تنظیمات یکتای پیامک */
+/** دریافت (و در صورت نبود، ایجاد) تنظیمات یکتای پیامک — امن زیر بار همزمان */
 export async function getSmsSettings(): Promise<SmsSettings> {
   if (
     smsSettingsCache &&
@@ -62,11 +62,20 @@ export async function getSmsSettings(): Promise<SmsSettings> {
   ) {
     return smsSettingsCache.value;
   }
-  const settings = await db.smsSettings.upsert({
-    where: { id: "main" },
-    create: {},
-    update: {},
-  });
+  // خواندن مستقیم — مسیر داغ؛ بدون upsert (که زیر همزمانی ۱۰۰تایی می‌تواند
+  // به رقابت منجر شود). ایجاد فقط وقتی ردیف اصلاً نبود، با بازیابی از
+  // خطای «یکتایی» (ایجاد همزمان توسط درخواست دیگر).
+  let settings = await db.smsSettings.findUnique({ where: { id: "main" } });
+  if (!settings) {
+    try {
+      settings = await db.smsSettings.create({ data: {} });
+    } catch {
+      settings = await db.smsSettings.findUnique({ where: { id: "main" } });
+    }
+    if (!settings) {
+      throw new Error("sms settings row unavailable");
+    }
+  }
   smsSettingsCache = { value: settings, at: Date.now() };
   return settings;
 }

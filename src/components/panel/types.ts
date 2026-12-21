@@ -171,8 +171,12 @@ export interface PanelExam {
   maxAttempts: number;
   /** زمان شروع زمان‌دار (ISO) — null یعنی بدون زمان‌بندی؛ در پنل با تایمر معکوس نمایش داده می‌شود */
   startsAt: string | null;
+  /** پایان بازه‌ی ورود (ISO) — null یعنی بدون محدودیت پایانی */
+  endsAt: string | null;
   /** true یعنی لحظه‌ی شروع هنوز نرسیده — شروع ممکن نیست تا صفر شدن تایمر */
   notYetOpen: boolean;
+  /** true یعنی بازه‌ی ورود به پایان رسیده — نوبت جدید ممکن نیست؛ ادامه‌ی پاسخ‌برگه‌ی فعال مجاز است */
+  entryClosed: boolean;
   attemptCount: number;
   activeAttempt: boolean;
   canStart: boolean;
@@ -203,9 +207,19 @@ export interface PanelExamAttempt {
 export interface PanelExamStart {
   attemptId: string;
   startedAt: string;
-  serverNowMs?: number;
   answerFiles: AnswerFile[];
   uploadLimits: ExamUploadLimits;
+  /**
+   * پاسخ‌های ذخیره‌شده‌ی خودکارِ همین پاسخ‌برگه (ذخیره حین آزمون) —
+   * برای بازیابی هنگام ادامه‌ی آزمون؛ اندیس چندگزینه‌ای در «فضای نمایش».
+   * غایب/خالی یعنی نوبت تازه یا پاسخی ذخیره نشده است.
+   */
+  savedAnswers?: Record<string, unknown>;
+  saveRevision?: number;
+  /** سوال جاریِ لحظه‌ی آخرین ذخیره — برای ادامه از همان سوال؛ null = سوال اول */
+  resumeQuestionId?: string | null;
+  /** زمان قطعی سرور هنگام شروع — مبنای ساعت مقاوم پلیر (مصون از ساعت کج دستگاه) */
+  serverNowMs?: number;
   exam: {
     id: string;
     title: string;
@@ -215,6 +229,10 @@ export interface PanelExamStart {
     allowBack: boolean;
     courseTitle: string | null;
     classTitle: string | null;
+    /** حداقل زمان اجباری ماندن روی هر سوال (ثانیه) — ۰ = بدون محدودیت */
+    minSecondsPerQuestion: number;
+    /** امکان «مرور دوباره از سوال اول» (پیش‌فرض فعال) */
+    allowReviewRestart: boolean;
   };
   questions: PanelQuestionView[];
 }
@@ -242,8 +260,9 @@ export interface PanelReviewQuestion {
   options: QuestionOptions;
   userAnswer: unknown;
   correct: boolean | null;
-  manualPending?: boolean;
   earned: number;
+  /** true = در انتظار تصحیح مدرس (تشریحی/فایل) — حتی وقتی نمایش نتیجه خاموش است */
+  pendingReview?: boolean;
   correctAnswer: QuestionAnswer | null;
   answerFiles?: AnswerFile[];
 }
@@ -259,7 +278,6 @@ export interface PanelExamResult {
   showCorrectAnswers: boolean;
   /** false = نشان درست/نادرست و نمره‌ی هر سوال در مرور نمایش داده نمی‌شود */
   showReviewResult?: boolean;
-  expired?: boolean;
   review: PanelReviewQuestion[];
 }
 

@@ -855,6 +855,16 @@ model Exam {
   // آزمون در پنل کاربر با تایمر معکوس نمایش داده می‌شود و تا رسیدن به
   // این لحظه شروع آن (ساخت پاسخ‌برگه) ممکن نیست.
   startsAt        DateTime?
+  // پایان بازه‌ی ورود به آزمون — null یعنی بدون محدودیت پایانی.
+  // خارج از بازه [startsAt, endsAt] کاربر «نوبت جدید» نمی‌تواند شروع کند؛
+  // اما پاسخ‌برگه‌ی فعال (در جریان) همیشه قابل ادامه و پایان است و
+  // تایمر مدت آزمون تحت تأثیر این بازه نیست.
+  endsAt          DateTime?
+  // حداقل زمان اجباری ماندن روی هر سوال (ثانیه) — ۰ یعنی بدون محدودیت؛
+  // دکمه‌ی «سوال بعدی» تا پایان شمارش معکوس غیرفعال می‌ماند
+  minSecondsPerQuestion Int @default(5)
+  // امکان «مرور دوباره از سوال اول» هنگام رسیدن به سوال آخر (پیش‌فرض فعال)
+  allowReviewRestart Boolean @default(true)
   sortOrder       Int      @default(0) // ترتیب نمایش در پنل مدیر و پنل کاربر — با کشیدن و رها کردن تغییر می‌کند
   // بانک آزمون‌ها — true یعنی این ردیف یک «برگزاری دوباره» است (در بانک فهرست نمی‌شود)؛
   // bankOriginId شناسه‌ی آزمون اصلی بانک است (فقط برای شمارش برگزاری‌ها؛ بدون کلید خارجی).
@@ -935,7 +945,7 @@ model ExamAttempt {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId     String
   answerFiles ExamAnswerFile[]
-  examSnapshot String? // fixed questions/settings for new attempts; legacy rows remain intact
+  examSnapshot String? // immutable questions/settings; keep V12 historical snapshots
   answers     String    @default("{}") // JSON پاسخ‌های کاربر
   grades      String    @default("{}") // JSON نمره‌ی کسب‌شده‌ی هر سوال (questionId → نمره) — قابل ویرایش توسط مدیر
   score       Float? // نمره‌ی نهایی — null تا تصحیح توسط مدیر
@@ -945,6 +955,12 @@ model ExamAttempt {
   hasEssay    Boolean   @default(false) // دارای سوال تشریحی در انتظار تصحیح
   startedAt   DateTime  @default(now())
   finishedAt  DateTime?
+  // اسنپ‌شات تنظیمات لحظه‌ی شروع (JSON) — مصون از تغییرات مدیر حین آزمون:
+  // {v, shuffleQuestions, shuffleOptions, durationMinutes, questionIds}.
+  // ترتیب تصحیح (نگاشت معکوس گزینه‌ها)، مرز زمانی و فهرست سوالات همیشه
+  // بر اساس همین اسنپ‌شاتِ ثابت محاسبه می‌شود؛ پاسخ‌برگه‌های قدیمی
+  // (بدون اسنپ‌شات) به تنظیمات فعلی آزمون برمی‌گردند.
+  meta        String    @default("{}")
   createdAt   DateTime  @default(now())
 
   @@index([examId, userId])
@@ -1039,6 +1055,15 @@ model SmsSettings {
   fromNumber    String   @default("") // شماره‌ی خط فرستنده (مثل 500040...)
   otpBodyId     String   @default("") // شناسه‌ی پترن OTP برای ارسال خدماتی (اختیاری؛ خالی = ارسال ساده/SendOTP)
   signature     String   @default("") // امضای انتهای همه‌ی پیامک‌ها (اختیاری)
+  // — محدودیت‌های نرخ درخواست‌های ورود/ثبت‌نام/OTP (قابل تنظیم از پنل مدیر) —
+  // پیش‌فرض‌ها مطابق سیاست امنیتی سایت؛ همه‌ی ستون‌ها «افزایشی» با مقدار
+  // پیش‌فرض اضافه شده‌اند تا مهاجرت غیرمخرب باشد و داده‌های موجود دست‌نخورده بمانند.
+  otpMaxPerPhone       Int @default(10)   // حداکثر درخواست پیامک هر شماره در ساعت
+  otpMaxPerIp          Int @default(200)  // حداکثر درخواست پیامک هر IP در ساعت
+  otpResendSec         Int @default(60)   // فاصله‌ی ارسال مجدد پیامک (ثانیه)
+  otpVerifyMaxPerPhone Int @default(20)   // حداکثر تلاش تایید کد هر شماره در ۱۵ دقیقه
+  otpVerifyMaxPerIp    Int @default(300)  // حداکثر تلاش تایید کد هر IP در ۱۵ دقیقه
+  otpRawMaxPerIp       Int @default(600)  // محدودکننده‌ی مستقل درخواست‌های خام هر IP در ساعت
   updatedAt     DateTime @updatedAt
 }
 
@@ -1204,12 +1229,21 @@ model PromoBanner {
   discountCodeId String?
   // لینک اختیاری (دوره یا فهرست دوره‌های مشمول)
   linkUrl     String   @default("")
-  // تصویر اختصاصی جشنواره — فقط دسکتاپ؛ عرض ثابت desktopImageWidth
+  // تصویر اختصاصی جشنواره — دسکتاپ همیشه (در صورت وجود)؛ موبایل فقط وقتی
+  // mobileImageWidth > 0 و mobileImageHeight > 0 (پیش‌فرض ۰ = بدون تصویر در موبایل)
   imageUrl    String   @default("")
   // — ارتفاع بنر (پیکسل) — جداگانه برای دسکتاپ و موبایل
   desktopHeight Int    @default(48)
   mobileHeight  Int    @default(64)
-  desktopImageWidth Int @default(160)
+  // — ابعاد باکس تصویر (پیکسل) — قابل شخصی‌سازی مستقل برای دسکتاپ/موبایل
+  desktopImageWidth  Int @default(160)
+  desktopImageHeight Int @default(40)
+  mobileImageWidth   Int @default(0)
+  mobileImageHeight  Int @default(0)
+  // نحوه‌ی جا شدن خود تصویر در باکس: cover (پرکردن+برش) / contain (کامل، با حاشیه) / fill (کشیده)
+  imageFit    String   @default("cover")
+  // بزرگ‌نمایی خود تصویر در باکس (درصد) — ۱۰۰ تا ۲۵۰؛ فقط برای cover/fill معنا دارد
+  imageScale  Int      @default(100)
   // — رنگ‌ها (hex با #) —
   bgColor     String   @default("#0b5138") // پس‌زمینه (سبز جشنواره)
   textColor   String   @default("#ffffff") // متن

@@ -45,6 +45,12 @@ export interface ExamInput {
   showReviewResult: boolean;
   /** زمان شروع زمان‌دار آزمون — null = فعال بلافاصله */
   startsAt: Date | null;
+  /** پایان بازه‌ی ورود به آزمون — null = بدون محدودیت پایانی */
+  endsAt: Date | null;
+  /** حداقل زمان اجباری ماندن روی هر سوال (ثانیه) — ۰ = بدون محدودیت */
+  minSecondsPerQuestion: number;
+  /** امکان «مرور دوباره از سوال اول» در سوال آخر (پیش‌فرض فعال) */
+  allowReviewRestart: boolean;
   published: boolean;
 }
 
@@ -131,6 +137,25 @@ export function parseExamInput(body: unknown): ExamInput | string {
     startsAt = d;
   }
 
+  // پایان بازه‌ی ورود (اختیاری) — خالی = بدون محدودیت پایانی؛
+  // باید بعد از زمان شروع باشد (اگر شروع تعیین شده)
+  const endsRaw = str(b.endsAt);
+  let endsAt: Date | null = null;
+  if (endsRaw) {
+    const d = new Date(endsRaw);
+    if (Number.isNaN(d.getTime()))
+      return "تاریخ/ساعت پایان بازه‌ی ورود معتبر نیست.";
+    endsAt = d;
+  }
+  if (startsAt && endsAt && endsAt.getTime() <= startsAt.getTime())
+    return "پایان بازه‌ی ورود باید بعد از زمان شروع آزمون باشد.";
+
+  // حداقل زمان اجباری ماندن روی هر سوال (ثانیه) — پیش‌فرض ۵؛ ۰ = بدون محدودیت
+  const minSecondsPerQuestion = Math.max(
+    0,
+    Math.min(3600, int(b.minSecondsPerQuestion, 5))
+  );
+
   return {
     title,
     description: description.value,
@@ -146,6 +171,9 @@ export function parseExamInput(body: unknown): ExamInput | string {
     shuffleOptions: bool(b.shuffleOptions, false),
     showReviewResult: bool(b.showReviewResult, true),
     startsAt,
+    endsAt,
+    minSecondsPerQuestion,
+    allowReviewRestart: bool(b.allowReviewRestart, true),
     published: bool(b.published, true),
   };
 }
@@ -239,9 +267,22 @@ export function parseQuestionsInput(body: unknown): QuestionRow[] | string {
         const ans = (answer as { answer?: unknown }).answer;
         if (typeof ans !== "number" || ans < 0 || ans >= opts.length)
           return `${label}: گزینه‌ی صحیح انتخاب نشده است.`;
+        // تصویر اختیاری هر گزینه — هم‌اندازه‌ی گزینه‌ها می‌شود (کوتاه‌تر = تکمیل با "")
+        const rawImages = options.images;
+        let images: string[] | null = null;
+        if (Array.isArray(rawImages)) {
+          images = opts.map(
+            (_, i) =>
+              typeof rawImages[i] === "string" ? (rawImages[i] as string).trim() : ""
+          );
+        }
         rows.push({
           type, text, image, video, points,
-          options: JSON.stringify({ options: opts }),
+          options: JSON.stringify(
+            images && images.some((s) => s)
+              ? { options: opts, images }
+              : { options: opts }
+          ),
           answer: JSON.stringify({ answer: Math.round(ans) }),
           order: n,
         });

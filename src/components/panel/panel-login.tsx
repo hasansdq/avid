@@ -27,16 +27,21 @@ import { JalaliBirthField } from "@/components/ui/jalali-birth-field";
 import { birthDateError } from "@/lib/age";
 import { cn } from "@/lib/utils";
 import { faDigits } from "@/lib/fa";
+import {
+  otpPost,
+  otpErrorMessage,
+  OtpClientError,
+  faCountdown,
+} from "@/lib/otp-client";
 
-/** مدت شمارش معکوس ارسال مجدد کد (ثانیه) */
-const RESEND_SECONDS = 120;
-
-/** پاسخ POST /api/user/phone/request */
+/** پاسخ POST /api/user/phone/request — زمان انتظار ارسال مجدد از سرور می‌آید */
 interface PhoneRequestResult {
   ok?: boolean;
   exists?: boolean;
   demo?: boolean;
   devCode?: string;
+  resendInSec?: number;
+  expiresInSec?: number;
   error?: string;
   smsFailed?: boolean;
 }
@@ -128,6 +133,8 @@ export function PanelLogin({
   /* ————————————————— مرحله‌ی ۱: درخواست کد ————————————————— */
 
   async function requestCode() {
+    // جلوگیری از درخواست همزمان/تکراری — فقط یک درخواست در پرواز
+    if (sending) return;
     const cleanPhone = phone.replace(/[\s-]/g, "");
     if (!/^09\d{9}$/.test(cleanPhone)) {
       setPhoneError("شماره موبایل معتبر نیست (مثال: 09123456789)");
@@ -138,23 +145,16 @@ export function PanelLogin({
     setSmsRetry(false);
     setSending(true);
     try {
-      const res = await fetch("/api/user/phone/request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: cleanPhone }),
-      });
-      const data = (await res.json().catch(() => ({}))) as PhoneRequestResult;
-
-      if (!res.ok) {
-        // شکست ارسال پیامک — علامت‌گذاری برای دکمه‌ی ارسال مجدد
-        if (data.smsFailed) setSmsRetry(true);
-        throw new Error(data.error || "خطا در ارسال کد تایید.");
-      }
+      const data = await otpPost<PhoneRequestResult>(
+        "/api/user/phone/request",
+        { phone: cleanPhone }
+      );
 
       setPhoneExists(!!data.exists);
       setCodeSent(true);
       setCode("");
-      setResendIn(RESEND_SECONDS);
+      // زمان انتظار ارسال مجدد از سرور (نه مقدار ثابت کلاینت)
+      setResendIn(Math.max(1, data.resendInSec ?? 60));
       if (data.demo && data.devCode) {
         setDevCode(String(data.devCode));
         toast.info("حالت نمایشی: سامانه پیامکی متصل نیست", {
@@ -167,8 +167,26 @@ export function PanelLogin({
         });
       }
     } catch (err) {
+      // تفکیک خطا: قطع اینترنت / Timeout / محدودیت نرخ / فاصله ارسال مجدد /
+      // اختلال سرور / شکست سرویس پیامک — هرکدام پیام فارسی مناسب دارد
+      if (err instanceof OtpClientError) {
+        if (err.kind === "sms-failed") setSmsRetry(true);
+        // «زودهنگام» — کد قبلی هنوز معتبر است: شمارش معکوس از سرور شروع می‌شود
+        if (err.kind === "too-early") {
+          setCodeSent(true);
+          setResendIn(Math.max(1, err.retryAfterSec ?? 60));
+        }
+        // «سهمیه پر شده» — زمان رفع محدودیت هم از سرور می‌آید
+        if (err.kind === "rate-limited" || err.kind === "raw-limited") {
+          const wait = err.retryAfterSec;
+          if (wait && wait <= 90) {
+            setCodeSent(true);
+            setResendIn(Math.max(1, wait));
+          }
+        }
+      }
       setFormError(
-        err instanceof Error ? err.message : "خطا در ارسال کد تایید."
+        otpErrorMessage(err, "خطا در ارسال کد تایید.")
       );
     } finally {
       setSending(false);
@@ -178,6 +196,8 @@ export function PanelLogin({
   /* ————————————————— مرحله‌ی ۱: تایید کد ————————————————— */
 
   async function verifyCode() {
+    // جلوگیری از درخواست همزمان/تکراری
+    if (verifying) return;
     const cleanPhone = phone.replace(/[\s-]/g, "");
     const cleanCode = code.replace(/\D/g, "");
     if (cleanCode.length !== 6) {
@@ -188,16 +208,10 @@ export function PanelLogin({
     setFormError("");
     setVerifying(true);
     try {
-      const res = await fetch("/api/user/phone/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: cleanPhone, code: cleanCode }),
-      });
-      const data = (await res.json().catch(() => ({}))) as PhoneVerifyResult;
-      if (!res.ok) {
-        throw new Error(data.error || "کد تایید اشتباه است؛ دوباره تلاش کنید.");
-      }
-
+      const data = await otpPost<PhoneVerifyResult>(
+        "/api/user/phone/verify",
+        { phone: cleanPhone, code: cleanCode }
+      );
       // — شماره از قبل ثبت شده: ورود مستقیم به پنل —
       if (data.user) {
         toast.success("خوش آمدید!", {
@@ -216,9 +230,7 @@ export function PanelLogin({
       });
     } catch (err) {
       setFormError(
-        err instanceof Error
-          ? err.message
-          : "کد تایید اشتباه است؛ دوباره تلاش کنید."
+        otpErrorMessage(err, "کد تایید اشتباه است؛ دوباره تلاش کنید.")
       );
     } finally {
       setVerifying(false);
@@ -528,12 +540,15 @@ export function PanelLogin({
                   </button>
                 </div>
 
-                {/* ارسال مجدد / شمارش معکوس */}
+                {/* ارسال مجدد / شمارش معکوس — زمان انتظار از سرور */}
                 <div className="flex items-center justify-between gap-2">
                   {resendIn > 0 ? (
-                    <p className="flex select-none items-center gap-1.5 text-[0.7rem] font-semibold text-muted-foreground">
-                      <Clock3 className="size-3.5 shrink-0" />
-                      ارسال مجدد کد تا {faDigits(resendIn)} ثانیه دیگر
+                    <p
+                      className="flex select-none items-center gap-1.5 text-[0.7rem] font-semibold text-muted-foreground"
+                      aria-live="polite"
+                    >
+                      <Clock3 className="size-3.5 shrink-0 animate-pulse" />
+                      ارسال مجدد کد تا {faDigits(faCountdown(resendIn))} دیگر
                     </p>
                   ) : (
                     <button
@@ -542,7 +557,7 @@ export function PanelLogin({
                       disabled={sending}
                       className="select-none text-xs font-bold text-teal-700 underline-offset-4 transition-colors hover:text-teal-800 hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline dark:text-teal-300 dark:hover:text-teal-200"
                     >
-                      ارسال مجدد کد
+                      {sending ? "در حال ارسال..." : "ارسال مجدد کد"}
                     </button>
                   )}
                   <span className="select-none text-[0.6rem] font-semibold text-muted-foreground/70">

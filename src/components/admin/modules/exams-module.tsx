@@ -6,6 +6,7 @@ import { RichContent } from "@/components/rich/rich-content";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -19,14 +20,17 @@ import {
   ClipboardCheck,
   ClipboardList,
   Clock,
+  Copy,
   Globe,
   GraduationCap,
   GripVertical,
+  ImageIcon,
   KeyRound,
   Layers,
   Library,
   Link as LinkIcon,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   Repeat,
@@ -152,6 +156,12 @@ interface ExamForm {
   published: boolean;
   /** زمان شروع زمان‌دار (ISO) — خالی یعنی فعال بلافاصله */
   startsAt: string;
+  /** پایان بازه‌ی ورود (ISO) — خالی یعنی بدون محدودیت پایانی */
+  endsAt: string;
+  /** حداقل زمان اجباری ماندن روی هر سوال (ثانیه) — ۰ یعنی بدون محدودیت */
+  minSecondsPerQuestion: string;
+  /** امکان «مرور دوباره از سوال اول» (پیش‌فرض فعال) */
+  allowReviewRestart: boolean;
 }
 
 /** پیوند دوره/گروه زمانی در فرم آزمون */
@@ -797,6 +807,9 @@ export function ExamsModule() {
       showReviewResult: true,
       published: true,
       startsAt: "",
+      endsAt: "",
+      minSecondsPerQuestion: "5",
+      allowReviewRestart: true,
     });
     setExamDialogOpen(true);
   }
@@ -832,12 +845,21 @@ export function ExamsModule() {
       startsAt: exam.startsAt
         ? new Date(exam.startsAt as unknown as string | Date).toISOString()
         : "",
+      endsAt: exam.endsAt
+        ? new Date(exam.endsAt as unknown as string | Date).toISOString()
+        : "",
+      minSecondsPerQuestion: String(exam.minSecondsPerQuestion ?? 5),
+      allowReviewRestart: exam.allowReviewRestart ?? true,
     });
     setExamDialogOpen(true);
   }
 
   const set = <K extends keyof ExamForm>(key: K, value: ExamForm[K]) =>
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
+
+  // قفل ویرایش حین برگزاری — کاربرانی همین حالا در حال پاسخ‌دهی‌اند؛
+  // فقط تغییر «وضعیت انتشار» مجاز است (سرور نیز همین را اعمال می‌کند)
+  const editLocked = !!editing && (editing._activeAttempts ?? 0) > 0;
 
   async function handleSaveExam() {
     if (!form) return;
@@ -878,6 +900,9 @@ export function ExamsModule() {
         showReviewResult: form.showReviewResult,
         published: form.published,
         startsAt: form.startsAt,
+        endsAt: form.endsAt,
+        minSecondsPerQuestion: form.minSecondsPerQuestion,
+        allowReviewRestart: form.allowReviewRestart,
       };
       if (editing) {
         await apiFetch(`/api/admin/exams/${editing.id}`, {
@@ -935,6 +960,11 @@ export function ExamsModule() {
           startsAt: exam.startsAt
             ? new Date(exam.startsAt as unknown as string | Date).toISOString()
             : "",
+          endsAt: exam.endsAt
+            ? new Date(exam.endsAt as unknown as string | Date).toISOString()
+            : "",
+          minSecondsPerQuestion: exam.minSecondsPerQuestion ?? 5,
+          allowReviewRestart: exam.allowReviewRestart ?? true,
         }),
       });
       setExams(
@@ -1066,7 +1096,7 @@ export function ExamsModule() {
         {/* — تب «آزمون‌ها»: برگزاری‌های فعال (اصلی + برگزاری دوباره) — */}
         <TabsContent value="list" className="mt-1 space-y-0">
       {loading ? (
-        <TableSkeleton cols={7} />
+        <TableSkeleton cols={8} />
       ) : !exams || exams.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
@@ -1099,6 +1129,7 @@ export function ExamsModule() {
                 <TableHead>دوره / کلاس</TableHead>
                 <TableHead>سوالات</TableHead>
                 <TableHead>پاسخ‌برگه‌ها</TableHead>
+                <TableHead>در حال آزمون</TableHead>
                 <TableHead>وضعیت</TableHead>
                 <TableHead className="text-left">عملیات</TableHead>
               </TableRow>
@@ -1181,6 +1212,30 @@ export function ExamsModule() {
                     <span className="font-bold tabular-nums text-foreground">
                       {faDigits(exam._count?.attempts ?? 0)}
                     </span>
+                  </TableCell>
+                  {/* شمار کاربران «در حال انجام آزمون» — پاسخ‌برگه‌های زنده؛
+                      وجود کاربر فعال یعنی ویرایش سوالات/تنظیمات قفل است */}
+                  <TableCell>
+                    {(exam._activeAttempts ?? 0) > 0 ? (
+                      <span
+                        className="flex items-center gap-1.5 text-sm font-black tabular-nums text-teal-600 dark:text-teal-300"
+                        title="کاربران در حال انجام این آزمون — تا پایان برگزاری، ویرایش سوالات و تنظیمات قفل است (فقط تغییر انتشار مجاز است)"
+                      >
+                        <Lock
+                          className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400"
+                          aria-label="ویرایش قفل است"
+                        />
+                        <span
+                          className="size-1.5 animate-pulse rounded-full bg-teal-500 dark:bg-teal-400"
+                          aria-hidden
+                        />
+                        {faDigits(exam._activeAttempts ?? 0)}
+                      </span>
+                    ) : (
+                      <span className="text-sm font-bold tabular-nums text-muted-foreground">
+                        {faDigits(0)}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>
                     <PublishSwitch
@@ -1415,6 +1470,32 @@ export function ExamsModule() {
 
           {form ? (
             <div className="space-y-4">
+              {/* بنر قفل ویرایش حین برگزاری + سوییچ انتشارِ همیشه فعال */}
+              {editLocked ? (
+                <div
+                  className="space-y-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 dark:border-amber-400/30 dark:bg-amber-400/10"
+                  role="alert"
+                >
+                  <p className="flex items-start gap-2 text-xs font-black leading-5 text-amber-700 dark:text-amber-300">
+                    <Lock className="size-4 shrink-0" />
+                    هم‌اکنون {faDigits(editing?._activeAttempts ?? 0)} کاربر در
+                    حال پاسخ‌دهی به این آزمون است؛ تا پایان برگزاری، ویرایش
+                    تنظیمات و سوالات قفل است و فقط می‌توانید وضعیت انتشار را
+                    تغییر دهید (قطع/وصل ورود کاربران تازه).
+                  </p>
+                  <div className="flex items-center justify-between gap-3">
+                    <Label className="text-xs">وضعیت انتشار</Label>
+                    <PublishSwitch
+                      published={form.published}
+                      onToggle={(next) => set("published", next)}
+                    />
+                  </div>
+                </div>
+              ) : null}
+              <fieldset
+                disabled={editLocked}
+                className="space-y-4 disabled:opacity-60"
+              >
               <div className="space-y-2">
                 <Label htmlFor="exam-title">عنوان آزمون</Label>
                 <MathTextInput
@@ -1571,7 +1652,7 @@ export function ExamsModule() {
                     صفر یعنی بدون محدودیت زمانی.
                   </p>
                 </div>
-                <div className="space-y-2">
+                <div className={cn("space-y-2", editLocked && "hidden")}>
                   <Label>وضعیت انتشار</Label>
                   <div className="flex h-10 items-center">
                     <PublishSwitch
@@ -1582,18 +1663,60 @@ export function ExamsModule() {
                 </div>
               </div>
 
-              {/* زمان شروع زمان‌دار (اختیاری) — تقویم شمسی + ساعت تهران */}
-              <JalaliDateTimeField
-                id="exam-starts-at"
-                label="زمان شروع آزمون (اختیاری — به وقت تهران)"
-                value={form.startsAt}
-                onChange={(v) => set("startsAt", v)}
-              />
-              <p className="-mt-1 text-[0.7rem] leading-5 text-muted-foreground">
-                خالی یعنی آزمون بلافاصله فعال است؛ اگر تعیین کنید، آزمون در پنل
-                کاربر با تایمر معکوس نمایش داده می‌شود و فقط در همان لحظه قابل
-                شروع خواهد بود.
-              </p>
+              {/* ————— بازه‌ی زمانی ورود به آزمون (شروع + پایان) ————— */}
+              <div className="space-y-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] p-3 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                <div className="flex items-center gap-2">
+                  <CalendarClock className="size-4 text-teal-600 dark:text-teal-300" />
+                  <p className="text-xs font-black text-foreground">
+                    بازه‌ی زمانی ورود به آزمون (اختیاری — به وقت تهران)
+                  </p>
+                </div>
+                {/* زمان شروع زمان‌دار — با دکمه‌ی حذف، زمان‌بندی لغو و آزمون آنی فعال می‌شود */}
+                <JalaliDateTimeField
+                  id="exam-starts-at"
+                  label="زمان شروع (خالی = فعال بلافاصله)"
+                  value={form.startsAt}
+                  onChange={(v) => set("startsAt", v)}
+                  onClear={() => set("startsAt", "")}
+                  clearLabel="لغو زمان شروع"
+                />
+                {/* پایان بازه‌ی ورود — خارج از بازه، شروع «نوبت جدید» ممکن نیست */}
+                <JalaliDateTimeField
+                  id="exam-ends-at"
+                  label="پایان بازه‌ی ورود (خالی = بدون محدودیت پایانی)"
+                  value={form.endsAt}
+                  onChange={(v) => set("endsAt", v)}
+                  onClear={() => set("endsAt", "")}
+                  clearLabel="لغو پایان بازه"
+                />
+                <p className="text-[0.7rem] leading-5 text-muted-foreground">
+                  خارج از این بازه، کاربر نمی‌تواند نوبت جدیدی از آزمون شروع کند؛
+                  اما کسی که در میانه‌ی آزمون است، آزمونش را تا انتها تمام می‌کند
+                  و تایمر مدت آزمون متوقف نمی‌شود. با «لغو زمان شروع»، آزمون
+                  بلافاصله فعال و تایمر شروع حذف می‌شود.
+                </p>
+              </div>
+
+              {/* حداقل زمان اجباری ماندن روی هر سوال */}
+              <div className="space-y-2">
+                <Label htmlFor="exam-min-seconds">
+                  حداقل زمان ماندن روی هر سوال (ثانیه)
+                </Label>
+                <Input
+                  id="exam-min-seconds"
+                  type="number"
+                  min={0}
+                  max={3600}
+                  step={1}
+                  value={form.minSecondsPerQuestion}
+                  onChange={(e) => set("minSecondsPerQuestion", e.target.value)}
+                  placeholder="۵"
+                />
+                <p className="text-xs leading-5 text-muted-foreground">
+                  پیش‌فرض ۵ ثانیه؛ آزمون‌دهنده تا پایان شمارش معکوس روی دکمه‌ی
+                  «سوال بعدی» باید روی همان سوال بماند. صفر یعنی بدون محدودیت.
+                </p>
+              </div>
 
               <div className="space-y-2">
                 <Label htmlFor="exam-max-attempts">حداکثر دفعات مجاز شرکت هر کاربر</Label>
@@ -1692,6 +1815,37 @@ export function ExamsModule() {
                   </span>
                 </div>
               </div>
+              {/* سوییچ: امکان «مرور دوباره از سوال اول» در سوال آخر */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                <div className="min-w-0 space-y-0.5">
+                  <Label htmlFor="exam-review-restart" className="text-xs">
+                    مرور دوباره از سوال اول
+                  </Label>
+                  <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                    روشن (پیش‌فرض): با رسیدن به سوال آخر، دکمه‌ی «مرور دوباره از
+                    سوال اول» نمایش داده می‌شود و آزمون‌دهنده می‌تواند پاسخ‌هایش
+                    را از ابتدا بازبینی و اصلاح کند · خاموش: بدون امکان مرور مجدد.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-center gap-1">
+                  <Switch
+                    id="exam-review-restart"
+                    checked={form.allowReviewRestart}
+                    onCheckedChange={(next) => set("allowReviewRestart", next)}
+                    aria-label="مرور دوباره از سوال اول"
+                  />
+                  <span
+                    className={cn(
+                      "text-[0.6rem] font-black whitespace-nowrap",
+                      form.allowReviewRestart
+                        ? "text-teal-600 dark:text-teal-300"
+                        : "text-amber-600 dark:text-amber-300"
+                    )}
+                  >
+                    {form.allowReviewRestart ? "فعال" : "غیرفعال"}
+                  </span>
+                </div>
+              </div>
               {/* سوییچ: نمایش درست/نادرست در مرور پاسخ‌ها */}
               <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
                 <div className="min-w-0 space-y-0.5">
@@ -1722,6 +1876,7 @@ export function ExamsModule() {
                   </span>
                 </div>
               </div>
+              </fieldset>
             </div>
           ) : null}
 
@@ -1867,6 +2022,8 @@ export function QuestionsEditor({
   const [newType, setNewType] = useState<QuestionType>("multiple_choice");
   /** ذخیره‌ی گروهی (ثبت همه و بستن) */
   const [saving, setSaving] = useState(false);
+  /** شمار کاربران «در حال پاسخ‌دهی» — قفل ویرایش حین برگزاری */
+  const [liveCount, setLiveCount] = useState(0);
   /** کلید سوال‌هایی که ثبت لحظه‌ای‌شان در حال ارسال است */
   const [savingKeys, setSavingKeysState] = useState<ReadonlySet<string>>(
     new Set()
@@ -1909,9 +2066,12 @@ export function QuestionsEditor({
       try {
         const full = await apiFetch<ExamWithStats & {
           questions: ExamQuestion[];
+          _liveAttempts?: number;
         }>(`${apiBase}/${exam.id}`);
         if (cancelled) return;
         setDrafts(full.questions.map(draftFromQuestion));
+        // قفل ویرایش حین برگزاری — شمار زنده از سرور (تازه‌تر از فهرست)
+        setLiveCount(Math.max(0, full._liveAttempts ?? 0));
       } catch (error) {
         toastApiError(error);
         onClose();
@@ -2209,9 +2369,25 @@ export function QuestionsEditor({
           </DialogDescription>
         </DialogHeader>
 
+        {/* بنر قفل ویرایش حین برگزاری — مشاهده آزاد، ویرایش قفل */}
+        {liveCount > 0 ? (
+          <p
+            className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs font-black leading-5 text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
+            role="alert"
+          >
+            <Lock className="size-4 shrink-0" />
+            هم‌اکنون {faDigits(liveCount)} کاربر در حال پاسخ‌دهی به این آزمون
+            است؛ مشاهده‌ی سوالات آزاد است اما افزودن، ویرایش، حذف و تغییر ترتیب
+            تا پایان برگزاری قفل است (سرور نیز درخواست‌های تغییر را رد می‌کند).
+          </p>
+        ) : null}
+
         <div ref={listRef} className="max-h-[60vh] space-y-3 overflow-y-auto p-1">
-          {/* نوار افزودن سوال */}
-          <div className="glass flex flex-wrap items-center gap-2 rounded-2xl p-3">
+          {/* نوار افزودن سوال — حین برگزاری قفل */}
+          <fieldset
+            disabled={liveCount > 0}
+            className="glass flex flex-wrap items-center gap-2 rounded-2xl p-3 disabled:opacity-60"
+          >
             <Select value={newType} onValueChange={(v) => setNewType(v as QuestionType)}>
               <SelectTrigger dir="rtl" className="w-full sm:w-64">
                 <SelectValue />
@@ -2250,7 +2426,7 @@ export function QuestionsEditor({
                 </span>
               ) : null}
             </span>
-          </div>
+          </fieldset>
 
           {drafts.length === 0 ? (
             <p className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-foreground/15 bg-foreground/[0.02] px-4 py-8 text-sm text-muted-foreground dark:border-white/15 dark:bg-white/[0.02]">
@@ -2269,6 +2445,7 @@ export function QuestionsEditor({
                 draft={d}
                 expanded={expandedKey === d.key}
                 saving={savingKeys.has(d.key)}
+                locked={liveCount > 0}
                 onToggle={() =>
                   setExpandedKey(expandedKey === d.key ? null : d.key)
                 }
@@ -2285,7 +2462,7 @@ export function QuestionsEditor({
         <DialogFooter className="gap-2 sm:justify-start">
           <Button
             type="button"
-            disabled={saving || savingKeys.size > 0}
+            disabled={saving || savingKeys.size > 0 || liveCount > 0}
             onClick={handleSaveAllAndClose}
             className={cn("rounded-xl", btnGradient)}
           >
@@ -2348,6 +2525,7 @@ function QuestionCard({
   draft,
   expanded,
   saving,
+  locked = false,
   onToggle,
   onSave,
   onRemove,
@@ -2360,6 +2538,8 @@ function QuestionCard({
   expanded: boolean;
   /** ثبت لحظه‌ای این سوال در حال ارسال است */
   saving: boolean;
+  /** قفل حین برگزاری — مشاهده آزاد، ویرایش/حذف/کشیدن قفل */
+  locked?: boolean;
   onToggle: () => void;
   /** ثبت فوری همین سوال (دکمه‌ی «ثبت») */
   onSave: () => void;
@@ -2420,12 +2600,16 @@ function QuestionCard({
         {/* دستگیره‌ی کشیدن — ترتیب سوالات را با کشیدن و رها کردن عوض کنید */}
         <button
           type="button"
-          {...attributes}
-          {...listeners}
+          {...(locked ? {} : { ...attributes, ...listeners })}
           ref={setActivatorNodeRef}
+          disabled={locked}
           aria-label={`تغییر ترتیب سوال ${faDigits(index + 1)}`}
-          title="برای تغییر ترتیب، بکشید و رها کنید"
-          className="flex size-7 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+          title={
+            locked
+              ? "حین برگزاری آزمون، تغییر ترتیب قفل است"
+              : "برای تغییر ترتیب، بکشید و رها کنید"
+          }
+          className="flex size-7 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40"
         >
           <GripVertical className="size-4" aria-hidden />
         </button>
@@ -2461,11 +2645,13 @@ function QuestionCard({
             type="button"
             size="sm"
             onClick={onSave}
-            disabled={saving || !dirty}
+            disabled={saving || !dirty || locked}
             title={
-              dirty
-                ? "ثبت این سوال — بلافاصله در آزمون ذخیره می‌شود"
-                : "این سوال ثبت شده است"
+              locked
+                ? "حین برگزاری آزمون، ثبت تغییرات قفل است"
+                : dirty
+                  ? "ثبت این سوال — بلافاصله در آزمون ذخیره می‌شود"
+                  : "این سوال ثبت شده است"
             }
             className={cn(
               "h-8 gap-1 rounded-lg px-2.5 text-xs font-black",
@@ -2508,7 +2694,7 @@ function QuestionCard({
               type="button"
               variant="ghost"
               size="icon"
-              disabled={saving}
+              disabled={saving || locked}
               aria-label="حذف سوال"
               className="size-8 text-muted-foreground hover:text-destructive"
             >
@@ -2518,9 +2704,15 @@ function QuestionCard({
         </div>
       </div>
 
-      {/* بدنه‌ی ویرایش */}
+      {/* بدنه‌ی ویرایش — حین برگزاری فقط-خواندنی (fieldset + سد اشاره‌گر) */}
       {expanded ? (
-        <div className="space-y-3 border-t border-foreground/[0.07] p-3 dark:border-white/[0.07]">
+        <fieldset
+          disabled={locked}
+          className={cn(
+            "space-y-3 border-t border-foreground/[0.07] p-3 dark:border-white/[0.07]",
+            locked && "pointer-events-none opacity-60"
+          )}
+        >
           {/* متن سوال */}
           <div className="space-y-2">
             <Label htmlFor={`${key}-text`}>متن سوال</Label>
@@ -2551,36 +2743,10 @@ function QuestionCard({
 
           {/* — فیلدهای اختصاصی هر نوع — */}
           {draft.type === "multiple_choice" ? (
-            <EditableList
-              label="گزینه‌ها (گزینه‌ی صحیح را با دکمه‌ی رادیویی تعیین کنید)"
-              items={(opts.options as string[]) ?? []}
-              onChange={(next) => {
-                const correct = (ans.answer as number) ?? 0;
-                updateOptions(key, { options: next });
-                if (correct >= next.length) {
-                  updateAnswer(key, { answer: Math.max(0, next.length - 1) });
-                }
-              }}
-              addLabel="گزینه‌ی جدید"
-              placeholder="متن گزینه"
-              min={2}
-              rowExtra={(i) => (
-                <button
-                  type="button"
-                  onClick={() => updateAnswer(key, { answer: i })}
-                  aria-label={`گزینه‌ی ${faDigits(i + 1)} صحیح است`}
-                  className={cn(
-                    "flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all",
-                    (ans.answer as number) === i
-                      ? "border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 dark:border-teal-400"
-                      : "border-foreground/30 bg-card dark:border-white/30"
-                  )}
-                >
-                  {(ans.answer as number) === i ? (
-                    <CheckCircle2 className="size-3 text-teal-950" />
-                  ) : null}
-                </button>
-              )}
+            <McOptionsEditor
+              draft={draft}
+              updateOptions={updateOptions}
+              updateAnswer={updateAnswer}
             />
           ) : null}
 
@@ -2797,8 +2963,196 @@ function QuestionCard({
               hint="فایل ویدئو (حداکثر ۲۵۶ مگابایت) یا آدرس مستقیم (mp4/webm)."
             />
           ) : null}
-        </div>
+        </fieldset>
       ) : null}
+    </div>
+  );
+}
+
+/* ————————————————— ادیتور گزینه‌های چهارگزینه‌ای (متن + تصویر هر گزینه) ————————————————— */
+
+/**
+ * گزینه‌های سوال چهارگزینه‌ای — هر گزینه: رادیوی پاسخ صحیح + متن +
+ * تصویر اختیاری (آپلود یا آدرس) + حذف. تصویرها در options.images
+ * هم‌اندازه‌ی گزینه‌ها نگه داشته می‌شوند و با حذف/افزودن گزینه جابه‌جا می‌شوند.
+ */
+function McOptionsEditor({
+  draft,
+  updateOptions,
+  updateAnswer,
+}: {
+  draft: QuestionDraft;
+  updateOptions: (key: string, patch: Record<string, unknown>) => void;
+  updateAnswer: (key: string, patch: Record<string, unknown>) => void;
+}) {
+  const key = draft.key;
+  const opts = draft.options as Record<string, unknown>;
+  const ans = draft.answer as Record<string, unknown>;
+  const items = (opts.options as string[]) ?? [];
+  const imagesRaw = opts.images;
+  const images: string[] = Array.isArray(imagesRaw)
+    ? (imagesRaw as unknown[]).map((v) => (typeof v === "string" ? v : ""))
+    : [];
+  /** تصویر گزینه‌ی i (خالی = بدون تصویر) */
+  const imageAt = (i: number): string => images[i] ?? "";
+  /** گزینه‌ای که فیلد تصویرش باز است */
+  const [openImage, setOpenImage] = useState<number | null>(null);
+
+  /** ذخیره‌ی هم‌زمان متن گزینه‌ها و تصویرهای هم‌اندازه */
+  const setItems = (next: string[], nextImages: string[]) => {
+    updateOptions(key, {
+      options: next,
+      // آرایه‌ی تصویر فقط وقتی نگه داشته می‌شود که حداقل یک تصویر باشد
+      ...(nextImages.some((s) => s.trim()) ? { images: nextImages } : {}),
+    });
+  };
+
+  const setItemText = (i: number, text: string) => {
+    setItems(
+      items.map((v, j) => (j === i ? text : v)),
+      items.map((_, j) => imageAt(j))
+    );
+  };
+
+  const setImageAt = (i: number, url: string) => {
+    setItems(
+      items.map((_, j) => items[j] ?? ""),
+      items.map((_, j) => (j === i ? url : imageAt(j)))
+    );
+  };
+
+  const addItem = () => {
+    setItems([...items, ""], [...items.map((_, j) => imageAt(j)), ""]);
+    // گزینه‌ی تازه در حالت بسته می‌ماند — متن اول نوشته می‌شود
+  };
+
+  const removeItem = (i: number) => {
+    if (items.length <= 2) return;
+    const correct = (ans.answer as number) ?? 0;
+    // جابه‌جایی اندیس پاسخ صحیح با حذف گزینه
+    let nextCorrect = correct;
+    if (i < correct) nextCorrect = correct - 1;
+    else if (i === correct) nextCorrect = Math.max(0, Math.min(i, items.length - 2));
+    setItems(
+      items.filter((_, j) => j !== i),
+      items.map((_, j) => imageAt(j)).filter((_, j) => j !== i)
+    );
+    updateAnswer(key, { answer: nextCorrect });
+    if (openImage === i) setOpenImage(null);
+  };
+
+  const hasAnyImage = images.some((s) => s.trim());
+
+  return (
+    <div className="space-y-2">
+      <Label>
+        گزینه‌ها (گزینه‌ی صحیح را با دکمه‌ی رادیویی تعیین کنید؛ هر گزینه می‌تواند
+        تصویر داشته باشد)
+      </Label>
+      <div className="space-y-2">
+        {items.map((item, i) => {
+          const correct = (ans.answer as number) === i;
+          const img = imageAt(i);
+          return (
+            <div
+              key={i}
+              className={cn(
+                "space-y-2 rounded-xl border p-2.5 transition-colors",
+                correct
+                  ? "border-teal-500/40 bg-teal-500/[0.04] dark:border-teal-400/40 dark:bg-teal-400/[0.04]"
+                  : "border-foreground/[0.1] bg-foreground/[0.02] dark:border-white/[0.1] dark:bg-white/[0.02]"
+              )}
+            >
+              <div className="flex items-center gap-2">
+                {/* رادیوی گزینه‌ی صحیح */}
+                <button
+                  type="button"
+                  onClick={() => updateAnswer(key, { answer: i })}
+                  aria-label={`گزینه‌ی ${faDigits(i + 1)} صحیح است`}
+                  className={cn(
+                    "flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all",
+                    correct
+                      ? "border-teal-500 bg-gradient-to-br from-teal-400 to-emerald-500 dark:border-teal-400"
+                      : "border-foreground/30 bg-card dark:border-white/30"
+                  )}
+                >
+                  {correct ? (
+                    <CheckCircle2 className="size-3 text-teal-950" />
+                  ) : null}
+                </button>
+                <MathTextInput
+                  value={item}
+                  onChange={(v) => setItemText(i, v)}
+                  placeholder="متن گزینه"
+                  aria-label={`متن گزینه‌ی ${faDigits(i + 1)}`}
+                />
+                {/* دکمه‌ی تصویر گزینه — باز/بسته شدن فیلد تصویر همین گزینه */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenImage(openImage === i ? null : i)
+                  }
+                  aria-expanded={openImage === i}
+                  title={
+                    img
+                      ? "این گزینه تصویر دارد — برای ویرایش کلیک کنید"
+                      : "افزودن تصویر به این گزینه"
+                  }
+                  className={cn(
+                    "relative flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors",
+                    img || openImage === i
+                      ? "border-teal-500/50 bg-teal-500/[0.08] text-teal-700 dark:border-teal-400/50 dark:bg-teal-400/[0.08] dark:text-teal-300"
+                      : "border-foreground/[0.12] bg-card text-muted-foreground hover:border-teal-500/40 hover:text-teal-700 dark:border-white/[0.12] dark:hover:border-teal-400/40 dark:hover:text-teal-300"
+                  )}
+                >
+                  <ImageIcon className="size-4" />
+                  {img ? (
+                    <span
+                      className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-teal-500 dark:bg-teal-400"
+                      aria-label="این گزینه تصویر دارد"
+                    />
+                  ) : null}
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={items.length <= 2}
+                  onClick={() => removeItem(i)}
+                  aria-label={`حذف گزینه‌ی ${faDigits(i + 1)}`}
+                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+              {/* فیلد تصویر همین گزینه — بازشونده */}
+              {openImage === i ? (
+                <ImageUrlField
+                  id={`${key}-opt-image-${i}`}
+                  label={`تصویر گزینه‌ی ${faDigits(i + 1)} (اختیاری — به‌عنوان خودِ گزینه نمایش داده می‌شود)`}
+                  value={img}
+                  onChange={(v) => setImageAt(i, v)}
+                  section="exams"
+                  previewClassName="h-16 w-16"
+                />
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={addItem}
+        className="rounded-lg text-[0.7rem] font-bold"
+      >
+        <Plus className="size-3.5" />
+        گزینه‌ی جدید
+      </Button>
+      <p className="text-[0.7rem] leading-5 text-muted-foreground">
+        حداقل دو گزینه لازم است{hasAnyImage ? "؛ تصویر هر گزینه زیر متن همان گزینه به کاربر نمایش داده می‌شود" : "؛ با دکمه‌ی تصویر می‌توانید برای هر گزینه تصویر (گزینه‌ی تصویری) تعیین کنید"}.
+      </p>
     </div>
   );
 }
@@ -3172,7 +3526,7 @@ function TableFillEditor({
 
 interface AttemptRow extends ExamAttempt {
   answerFiles?: AnswerFile[];
-  user: { firstName: string; lastName: string; phone: string };
+  user: { id: string; firstName: string; lastName: string; phone: string };
 }
 
 /** پیش‌نویس نمره‌دهی یک پاسخ‌برگه — مقادیر خام فرم (رشته‌ای) */
@@ -3211,6 +3565,45 @@ export function AttemptsViewer({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, GradeDraft>>({});
   const [gradingId, setGradingId] = useState<string | null>(null);
+  // نمایش «همه‌ی سوالات» به‌جای فقطِ سوالات نیازمند تصحیح — به ازای هر پاسخ‌برگه
+  const [showAllQuestions, setShowAllQuestions] = useState<Record<string, boolean>>({});
+
+  /* ترتیب نمایش پاسخ‌برگه‌ها — گروه‌بندی بر اساس کاربر:
+   * شرکت‌کنندگان مکرر (بیش از یک نوبت) کنار هم و با نشان «شرکت مکرر».
+   * ترتیب گروه‌ها = جدیدترین پاسخ‌برگه‌ی هر کاربر (نزولی)؛ درون گروه نیز نزولی. */
+  const { orderedAttempts, attemptBadgeInfo } = useMemo(() => {
+    const info = new Map<string, { num: number; total: number }>();
+    if (!attempts) return { orderedAttempts: null, attemptBadgeInfo: info };
+    const groups = new Map<string, AttemptRow[]>();
+    for (const a of attempts) {
+      const key = a.user.id || a.user.phone;
+      const list = groups.get(key);
+      if (list) list.push(a);
+      else groups.set(key, [a]);
+    }
+    // شماره‌گذاری نوبت هر پاسخ‌برگه بر اساس ترتیب زمانی (قدیمی → جدید)
+    for (const list of groups.values()) {
+      const chrono = [...list].sort(
+        (x, y) =>
+          new Date(x.createdAt).getTime() - new Date(y.createdAt).getTime()
+      );
+      chrono.forEach((a, i) => info.set(a.id, { num: i + 1, total: list.length }));
+    }
+    const ordered = Array.from(groups.values())
+      .map((list) =>
+        [...list].sort(
+          (x, y) =>
+            new Date(y.createdAt).getTime() - new Date(x.createdAt).getTime()
+        )
+      )
+      .sort(
+        (g1, g2) =>
+          new Date(g2[0].createdAt).getTime() -
+          new Date(g1[0].createdAt).getTime()
+      )
+      .flat();
+    return { orderedAttempts: ordered, attemptBadgeInfo: info };
+  }, [attempts]);
 
   const load = useCallback(async () => {
     try {
@@ -3477,7 +3870,7 @@ export function AttemptsViewer({
               هنوز کسی در این آزمون شرکت نکرده است.
             </p>
           ) : (
-            attempts.map((a) => {
+            (orderedAttempts ?? []).map((a) => {
               const expanded = expandedId === a.id;
               const answers = parseJsonField<Record<string, unknown>>(
                 a.answers,
@@ -3493,10 +3886,32 @@ export function AttemptsViewer({
               const autoEarned = new Map(
                 autoPerQuestion.map((g) => [g.questionId, g] as const)
               );
+              // نشان «شرکت مکرر» — کاربر بیش از یک نوبت در این آزمون داشته است
+              const badge = attemptBadgeInfo.get(a.id);
+              const isRepeatTaker = !!badge && badge.total > 1;
+              // سوالات نیازمند تصحیح (تشریحی / سوالِ دارای فایل پاسخ) —
+              // پیش‌فرضِ نمای بازشده فقط همین‌ها را نشان می‌دهد
+              const pendingCount = expanded && questions
+                ? questionsFor(a).filter(
+                    (q) => (autoEarned.get(q.id)?.correct ?? null) === null
+                  ).length
+                : 0;
+              const showAll = showAllQuestions[a.id] ?? pendingCount === 0;
+              const visibleEntries = questions
+                ? questionsFor(a)
+                    .map((q, i) => ({ q, num: i + 1 }))
+                    .filter(
+                      ({ q }) =>
+                        showAll || (autoEarned.get(q.id)?.correct ?? null) === null
+                    )
+                : [];
               return (
                 <div
                   key={a.id}
-                  className="rounded-2xl border border-foreground/[0.1] bg-foreground/[0.02] dark:border-white/[0.1] dark:bg-white/[0.02]"
+                  className={cn(
+                    "rounded-2xl border border-foreground/[0.1] bg-foreground/[0.02] dark:border-white/[0.1] dark:bg-white/[0.02]",
+                    isRepeatTaker && "border-amber-500/25 dark:border-amber-400/20"
+                  )}
                 >
                   <button
                     type="button"
@@ -3509,6 +3924,17 @@ export function AttemptsViewer({
                     <span dir="ltr" className="text-xs text-muted-foreground">
                       {a.user.phone}
                     </span>
+                    {isRepeatTaker && badge ? (
+                      <Badge
+                        variant="outline"
+                        title="این کاربر بیش از یک بار در این آزمون شرکت کرده است — نوبت‌هایش کنار هم گروه شده‌اند"
+                        className="border-amber-500/30 bg-amber-500/10 text-[0.6rem] text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300"
+                      >
+                        <Copy className="size-3" />
+                        شرکت مکرر — نوبت {faDigits(badge.num)} از{" "}
+                        {faDigits(badge.total)}
+                      </Badge>
+                    ) : null}
                     <span className="ms-auto flex items-center gap-2">
                       {a.hasEssay && a.score === null ? (
                         <Badge
@@ -3553,7 +3979,33 @@ export function AttemptsViewer({
                           <AnswerFileGallery files={(a.answerFiles ?? []).filter(f => !questionsFor(a).some(q => q.id === f.questionId))} />
                         </div>
                       )}
-                      {questionsFor(a).map((q, i) => {
+                      {/* فیلتر سوالات: پیش‌فرض فقط سوالات نیازمند تصحیح (تشریحی/پیوست‌دار)؛
+                          با «همه سوالات» سوالات تصحیح خودکار (مثل چهارگزینه‌ای) هم دیده می‌شوند */}
+                      {pendingCount > 0 && questions ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-foreground/[0.07] bg-foreground/[0.02] px-3 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
+                          <p className="text-[0.7rem] font-black leading-5 text-muted-foreground">
+                            {showAll
+                              ? `همه‌ی سوالات (${faDigits(questionsFor(a).length)})`
+                              : `فقط سوالات نیازمند تصحیح (${faDigits(pendingCount)} از ${faDigits(questionsFor(a).length)})`}
+                          </p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 rounded-lg px-2.5 text-[0.65rem] font-black"
+                            onClick={() =>
+                              setShowAllQuestions((prev) => ({
+                                ...prev,
+                                [a.id]: !showAll,
+                              }))
+                            }
+                          >
+                            <ClipboardList className="size-3.5" />
+                            {showAll ? "فقط سوالات نیازمند تصحیح" : "همه سوالات"}
+                          </Button>
+                        </div>
+                      ) : null}
+                      {visibleEntries.map(({ q, num }) => {
                         const user = answers[q.id];
                         const isEssay = q.type === "essay";
                         const autoG = autoEarned.get(q.id);
@@ -3574,7 +4026,7 @@ export function AttemptsViewer({
                               <p className="text-sm font-bold leading-6 text-foreground">
                                 <MathText
                                   as="span"
-                                  value={`${faDigits(i + 1)}. ${richTextPreview(q.text) || "—"}`}
+                                  value={`${faDigits(num)}. ${richTextPreview(q.text) || "—"}`}
                                 />
                                 <span className="ms-1 text-[0.62rem] font-medium text-muted-foreground">
                                   (

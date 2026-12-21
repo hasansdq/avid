@@ -11,10 +11,15 @@ import {
   clientIpOf,
   checkRate,
   hitRate,
-  rateLimited,
+  rateLimitedResponse,
   rateStorageError,
   RATE_LIMITS,
 } from "@/lib/rate-limit";
+import {
+  otpRawGate,
+  otpVerifyGate,
+  otpGateResponse,
+} from "@/lib/otp-gate";
 
 /**
  * POST /api/auth/login/verify — مرحله‌ی دوم ورود مدیر: تایید کد پیامکی.
@@ -25,7 +30,9 @@ import {
  * نشست ساخته و کوکی ست می‌شود.
  *
  * شکست رمز/کد در همان شمارنده‌های پایدارِ «ورود مدیر» (به‌ازای حساب و
- * IP) ثبت می‌شود تا brute-force روی هر دو مرحله با هم محدود بماند.
+ * IP — ثابت و غیرقابل تنظیم) ثبت می‌شود تا brute-force روی هر دو مرحله
+ * با هم محدود بماند. تلاش‌های تایید کد علاوه بر آن از دروازه‌ی یکپارچه‌ی
+ * OTP (شماره ۲۰ / IP ۳۰۰ در ۱۵ دقیقه + محدودکننده‌ی خام) می‌گذرند.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -37,14 +44,18 @@ export async function POST(req: NextRequest) {
 
     if (!username || !password || !code) {
       return NextResponse.json(
-        { error: "نام کاربری، رمز عبور و کد تایید را وارد کنید." },
-        { status: 400 }
+        {
+          error: "نام کاربری، رمز عبور و کد تایید را وارد کنید.",
+          errorKind: "validation",
+        },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    // — محدودیت پایدارِ شکست‌های ورود (همان کلیدهای مرحله‌ی اول) —
+    // — محدودیت پایدارِ شکست‌های ورود مدیر (همان کلیدهای مرحله‌ی اول) —
+    const ip = clientIpOf(req);
     const keyUser = `admin-login:u:${username.toLowerCase()}`;
-    const keyIp = `admin-login:ip:${clientIpOf(req)}`;
+    const keyIp = `admin-login:ip:${ip}`;
     const uLim = await checkRate(keyUser, RATE_LIMITS.adminLoginUser);
     const ipLim = await checkRate(keyIp, RATE_LIMITS.adminLoginIp);
     if (uLim.storageError || ipLim.storageError) {
@@ -53,22 +64,31 @@ export async function POST(req: NextRequest) {
     }
     if (uLim.exceeded || ipLim.exceeded) {
       const r = uLim.exceeded ? uLim : ipLim;
-      return rateLimited(r.retryAfterSec);
+      return rateLimitedResponse(
+        `تلاش‌های ناموفق ورود زیاد بوده است؛ حدود ${r.retryAfterSec} ثانیه دیگر دوباره تلاش کنید.`,
+        { retryAfterSec: r.retryAfterSec, errorKind: "rate-limited" }
+      );
     }
+
+    // — دروازه‌ی خام تایید (پیش از هر کار؛ همه‌ی درخواست‌ها را می‌شمارد) —
+    const raw = await otpRawGate("verify", ip);
+    if (raw) return otpGateResponse(raw);
 
     const admin = await db.adminUser.findUnique({ where: { username } });
     if (!admin || !verifyPassword(password, admin.passwordHash)) {
-      // شکست اعتبارنامه — شمارنده‌های پایدارِ ورود؛ نتیجه‌ی هر دو
-      // فراخوانی بررسی می‌شود تا خطای ثبت شمارنده (storageError) بی‌صدا
-      // نادیده گرفته نشود — پاسخ موقت ۵۰۳ قابل‌تلاش‌مجدد (بند ۳).
+      // شکست اعتبارنامه — شمارنده‌های پایدارِ ورود مدیر؛ خطای ذخیره‌سازی
+      // بی‌صدا نادیده گرفته نمی‌شود (پاسخ موقت ۵۰۳ قابل‌تلاش‌مجدد).
       const uHit = await hitRate(keyUser, RATE_LIMITS.adminLoginUser);
       const iHit = await hitRate(keyIp, RATE_LIMITS.adminLoginIp);
       if (uHit.storageError || iHit.storageError) {
         return rateStorageError();
       }
       return NextResponse.json(
-        { error: "اعتبارنامه معتبر نیست؛ دوباره از مرحله‌ی اول وارد شوید." },
-        { status: 401 }
+        {
+          error: "اعتبارنامه معتبر نیست؛ دوباره از مرحله‌ی اول وارد شوید.",
+          errorKind: "credentials",
+        },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
       );
     }
     if (!admin.twoFactorEnabled || !admin.phone.trim()) {
@@ -76,35 +96,22 @@ export async function POST(req: NextRequest) {
         {
           error:
             "تایید دومرحله‌ای برای این حساب فعال نیست؛ از مرحله‌ی اول (نام کاربری و رمز) وارد شوید.",
+          errorKind: "validation",
         },
-        { status: 400 }
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    // — محدودیت پایدارِ تایید کد: به‌ازای شماره و IP —
-    const byPhone = await hitRate(
-      `otp-verify:p:${admin.phone}`,
-      RATE_LIMITS.otpVerifyPhone
-    );
-    const byIp = await hitRate(
-      `otp-verify:ip:${clientIpOf(req)}`,
-      RATE_LIMITS.otpVerifyIp
-    );
-    if (byPhone.storageError || byIp.storageError) {
-      // محدودکننده نتوانست شمارش را ذخیره/بخواند — بی‌صدا رها نمی‌شود
-      return rateStorageError();
-    }
-    if (byPhone.exceeded || byIp.exceeded) {
-      const r = byPhone.exceeded ? byPhone : byIp;
-      return rateLimited(r.retryAfterSec);
-    }
+    // — دروازه‌ی یکپارچه‌ی تلاش تایید: سهمیه‌ی شماره + IP (اتمیک) —
+    const gate = await otpVerifyGate(admin.phone, "admin_2fa", ip);
+    if (gate) return otpGateResponse(gate);
 
     // کد دومرحله‌ای مدیر — هدف‌مند (admin_2fa)؛ مصرف اتمیک داخل تابع
     const verified = await verifyOtpOnly(admin.phone, code, "admin_2fa");
     if (!verified.ok) {
       return NextResponse.json(
-        { error: verified.error },
-        { status: verified.status }
+        { error: verified.error, errorKind: "otp" },
+        { status: verified.status, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -117,8 +124,11 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("login verify error:", error);
     return NextResponse.json(
-      { error: "خطای داخلی سرور. لطفاً دوباره تلاش کنید." },
-      { status: 500 }
+      {
+        error: "خطای داخلی سرور. لطفاً دوباره تلاش کنید.",
+        errorKind: "server",
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

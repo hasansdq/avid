@@ -29,6 +29,11 @@ import { JalaliBirthField } from "@/components/ui/jalali-birth-field";
 import { birthDateError } from "@/lib/age";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { faDigits } from "@/lib/fa";
+import {
+  otpPost,
+  otpErrorMessage,
+  OtpClientError,
+} from "@/lib/otp-client";
 
 /** اطلاعات کلاس از صفحه‌ی سرور — null یعنی لینک نامعتبر/کلاس حذف شده */
 export interface JoinClassInfo {
@@ -54,7 +59,8 @@ interface PhoneRequestResult {
   exists?: boolean;
   demo?: boolean;
   devCode?: string;
-  error?: string;
+  /** زمان انتظار ارسال مجدد (ثانیه) — همیشه از سرور */
+  resendInSec?: number;
 }
 
 /** پاسخ POST /api/user/phone/verify */
@@ -190,6 +196,7 @@ export function ClassJoinPage({
   /* ————————————— مرحله‌ی ۱: ارسال کد ————————————— */
 
   async function handleRequestOtp() {
+    if (sendingOtp) return; // جلوگیری از درخواست همزمان/تکراری (in-flight guard)
     const cleanPhone = phone.replace(/[\s-]/g, "");
     if (!/^09\d{9}$/.test(cleanPhone)) {
       toast.error("شماره موبایل معتبر وارد کنید (مثال: ۰۹۱۲۳۴۵۶۷۸۹).");
@@ -200,24 +207,15 @@ export function ClassJoinPage({
     setDevCode(null);
     setOtpError(null);
     try {
-      const res = await fetch("/api/user/phone/request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: cleanPhone }),
-      });
-      const data = (await res.json().catch(() => ({}))) as PhoneRequestResult;
-      if (!res.ok) {
-        setOtpError(
-          typeof data.error === "string" && data.error.trim()
-            ? data.error
-            : "خطا در ارسال کد تایید. لطفاً دوباره تلاش کنید."
-        );
-        return;
-      }
+      const data = await otpPost<PhoneRequestResult>(
+        "/api/user/phone/request",
+        { phone: cleanPhone }
+      );
 
       setPhoneExists(!!data.exists);
       setOtpSent(true);
-      setResendIn(60);
+      // زمان انتظار ارسال مجدد — همیشه از سرور (نه مقدار ثابت کلاینت)
+      setResendIn(Math.max(1, data.resendInSec ?? 60));
       setOtpCode("");
       if (data.devCode) {
         setDevCode(String(data.devCode));
@@ -229,9 +227,24 @@ export function ClassJoinPage({
           description: "کد ۵ دقیقه معتبر است.",
         });
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof OtpClientError) {
+        // «زودهنگام» — کد قبلی هنوز معتبر است: شمارش معکوس از سرور
+        if (err.kind === "too-early") {
+          setOtpSent(true);
+          setResendIn(Math.max(1, err.retryAfterSec ?? 60));
+        }
+        // «سهمیه پر شده» — اگر رفع محدودیت نزدیک است، شمارش معکوس از سرور
+        if (err.kind === "rate-limited" || err.kind === "raw-limited") {
+          const wait = err.retryAfterSec;
+          if (wait && wait <= 90) {
+            setOtpSent(true);
+            setResendIn(Math.max(1, wait));
+          }
+        }
+      }
       setOtpError(
-        "ارتباط با سرور برقرار نشد؛ لطفاً اتصال خود را بررسی و دوباره تلاش کنید."
+        otpErrorMessage(err, "خطا در ارسال کد تایید. لطفاً دوباره تلاش کنید.")
       );
     } finally {
       setSendingOtp(false);
@@ -241,6 +254,7 @@ export function ClassJoinPage({
   /* ————————————— مرحله‌ی ۱: تایید کد ————————————— */
 
   async function handleVerifyOtp() {
+    if (verifyingOtp) return; // جلوگیری از درخواست همزمان/تکراری
     const cleanPhone = phone.replace(/[\s-]/g, "");
     const code = otpCode.replace(/\D/g, "");
     if (code.length !== 6) {
@@ -250,16 +264,10 @@ export function ClassJoinPage({
 
     setVerifyingOtp(true);
     try {
-      const res = await fetch("/api/user/phone/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: cleanPhone, code }),
-      });
-      const data = (await res.json().catch(() => ({}))) as PhoneVerifyResult;
-      if (!res.ok) {
-        toast.error(data.error || "خطا در تایید کد.");
-        return;
-      }
+      const data = await otpPost<PhoneVerifyResult>(
+        "/api/user/phone/verify",
+        { phone: cleanPhone, code }
+      );
 
       // — حساب موجود → عضویت مستقیم —
       if (data.user) {
@@ -277,7 +285,7 @@ export function ClassJoinPage({
         description: "برای ساخت حساب کاربری، مشخصات خود را کامل کنید.",
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "خطا در تایید کد.");
+      toast.error(otpErrorMessage(err, "خطا در تایید کد."));
     } finally {
       setVerifyingOtp(false);
     }
@@ -564,7 +572,7 @@ export function ClassJoinPage({
                           <button
                             type="button"
                             onClick={handleRequestOtp}
-                            disabled={sendingOtp}
+                            disabled={sendingOtp || resendIn > 0}
                             className="inline-flex select-none items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-black text-red-700 transition-colors hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-400/30 dark:text-red-300 dark:hover:bg-red-400/10"
                           >
                             {sendingOtp ? (
@@ -574,7 +582,9 @@ export function ClassJoinPage({
                             )}
                             {sendingOtp
                               ? "در حال ارسال مجدد..."
-                              : "ارسال مجدد کد پیامکی"}
+                              : resendIn > 0
+                                ? `ارسال مجدد (${faDigits(resendIn)} ثانیه)`
+                                : "ارسال مجدد کد پیامکی"}
                           </button>
                         </div>
                       ) : null}

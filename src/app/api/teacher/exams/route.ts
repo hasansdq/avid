@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireTeacher } from "@/lib/teacher";
 import { bad } from "@/lib/api-helpers";
 import { parseExamInput } from "@/lib/exam-io";
+import { isAttemptExpired } from "@/lib/exam-attempt";
 
 /**
  * GET /api/teacher/exams — آزمون‌های ساخته‌شده در بخش «ساخت آزمون» پنل استاد.
@@ -27,7 +28,26 @@ export async function GET(req: NextRequest) {
         _count: { select: { questions: true, attempts: true } },
       },
     });
-    return NextResponse.json(exams);
+    // شمار «در حال انجام آزمون» — فقط پاسخ‌برگه‌های زنده (بدون پایان و داخل مهلت)
+    const nowMs = Date.now();
+    const unfinished = await db.examAttempt.findMany({
+      where: { finishedAt: null },
+      select: { examId: true, startedAt: true, meta: true, examSnapshot: true, finishedAt: true },
+    });
+    const activeMap = new Map<string, number>();
+    for (const a of unfinished) {
+      const examRow = exams.find((e) => e.id === a.examId);
+      if (!examRow) continue;
+      if (!isAttemptExpired(a, examRow.durationMinutes, nowMs)) {
+        activeMap.set(a.examId, (activeMap.get(a.examId) ?? 0) + 1);
+      }
+    }
+    return NextResponse.json(
+      exams.map((e) => ({
+        ...e,
+        _activeAttempts: activeMap.get(e.id) ?? 0,
+      }))
+    );
   } catch (error) {
     console.error("آزمون‌های استاد — GET:", error);
     return NextResponse.json(
@@ -82,6 +102,9 @@ export async function POST(req: NextRequest) {
         shuffleOptions: data.shuffleOptions,
         showReviewResult: data.showReviewResult,
         startsAt: data.startsAt,
+        endsAt: data.endsAt,
+        minSecondsPerQuestion: data.minSecondsPerQuestion,
+        allowReviewRestart: data.allowReviewRestart,
         published: data.published,
         creatorId: teacher.id,
       },

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Ban,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -15,6 +16,8 @@ import {
   ScrollText,
   Search,
   Send,
+  ShieldAlert,
+  Timer,
   Users,
   XCircle,
 } from "lucide-react";
@@ -39,6 +42,16 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch, toastApiError } from "@/components/admin/api";
 import { EmptyState } from "@/components/admin/shared/empty-state";
@@ -108,6 +121,15 @@ interface SmsLogsResponse {
   total: number;
   page: number;
   pageCount: number;
+  /** خلاصه‌ی شمارشی ارسال‌ها (موفق/ناموفق — بدون افشای کد) */
+  summary?: {
+    totalSent: number;
+    totalFailed: number;
+    todaySent: number;
+    todayFailed: number;
+    otpSent: number;
+    otpFailed: number;
+  };
 }
 
 /** انواع پیامک (kind) */
@@ -849,6 +871,7 @@ function LogsTab() {
   const [page, setPage] = useState(1);
   const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState<SmsLogsResponse["summary"] | null>(null);
 
   const [kind, setKind] = useState("all");
   const [phone, setPhone] = useState("");
@@ -875,6 +898,7 @@ function LogsTab() {
       setLogs(data.logs);
       setTotal(data.total);
       setPageCount(data.pageCount);
+      setSummary(data.summary ?? null);
       if (data.logs.length === 0 && data.page > data.pageCount) {
         setPage(data.pageCount);
       }
@@ -899,6 +923,54 @@ function LogsTab() {
 
   return (
     <div className="space-y-6">
+      {/* — خلاصه‌ی ارسال‌ها (موفق/ناموفق — بدون افشای کد) — */}
+      {summary ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            {
+              label: "مجموع موفق",
+              value: summary.totalSent,
+              cls: "border-emerald-500/25 bg-emerald-500/[0.07] text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/[0.06] dark:text-emerald-300",
+            },
+            {
+              label: "مجموع ناموفق",
+              value: summary.totalFailed,
+              cls: "border-red-500/25 bg-red-500/[0.07] text-red-700 dark:border-red-400/20 dark:bg-red-400/[0.06] dark:text-red-300",
+            },
+            {
+              label: "امروز موفق",
+              value: summary.todaySent,
+              cls: "border-teal-500/25 bg-teal-500/[0.07] text-teal-700 dark:border-teal-400/20 dark:bg-teal-400/[0.06] dark:text-teal-300",
+            },
+            {
+              label: "امروز ناموفق",
+              value: summary.todayFailed,
+              cls: "border-amber-500/25 bg-amber-500/[0.07] text-amber-700 dark:border-amber-400/20 dark:bg-amber-400/[0.06] dark:text-amber-300",
+            },
+            {
+              label: "کد تایید موفق",
+              value: summary.otpSent,
+              cls: "border-violet-500/25 bg-violet-500/[0.07] text-violet-700 dark:border-violet-400/20 dark:bg-violet-400/[0.06] dark:text-violet-300",
+            },
+            {
+              label: "کد تایید ناموفق",
+              value: summary.otpFailed,
+              cls: "border-foreground/15 bg-foreground/[0.04] text-muted-foreground",
+            },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className={`rounded-2xl border p-3.5 text-center ${item.cls}`}
+            >
+              <p className="text-lg font-black tabular-nums">
+                {faDigits(item.value)}
+              </p>
+              <p className="mt-0.5 text-[0.65rem] font-bold">{item.label}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       {/* — فیلترها — */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
@@ -1197,12 +1269,630 @@ function LogsTab() {
 }
 
 /* ------------------------------------------------------------------ */
+/*  تب ۴ — محدودیت‌های نرخ و امنیت OTP                                  */
+/* ------------------------------------------------------------------ */
+
+/** ردیف محدودیت فعال (پاسخ GET /api/admin/sms-limits) */
+interface ActiveLimitRow {
+  key: string;
+  label: string;
+  subject: string;
+  scope: "phone" | "ip" | "user";
+  count: number;
+  max: number;
+  remainingSec: number;
+  reason: string;
+}
+
+/** سیاست‌های مؤثر فعلی (قابل تنظیم) */
+interface OtpPoliciesInfo {
+  otpMaxPerPhone: number;
+  otpMaxPerIp: number;
+  otpResendSec: number;
+  otpVerifyMaxPerPhone: number;
+  otpVerifyMaxPerIp: number;
+  otpRawMaxPerIp: number;
+}
+
+/** پاسخ GET /api/admin/sms-limits */
+interface SmsLimitsResponse {
+  limits: ActiveLimitRow[];
+  policies: OtpPoliciesInfo;
+  adminLimits: { loginPerUser: number; loginPerIp: number; windowMin: number };
+}
+
+/** محدوده‌های امن تنظیم — همگام با POLICY_BOUNDS در otp-gate.ts */
+const LIMIT_BOUNDS: Record<keyof OtpPoliciesInfo, { min: number; max: number }> = {
+  otpMaxPerPhone: { min: 1, max: 100 },
+  otpMaxPerIp: { min: 5, max: 10_000 },
+  otpResendSec: { min: 30, max: 3_600 },
+  otpVerifyMaxPerPhone: { min: 3, max: 200 },
+  otpVerifyMaxPerIp: { min: 10, max: 10_000 },
+  otpRawMaxPerIp: { min: 100, max: 100_000 },
+};
+
+/** فیلدهای فرم سیاست‌ها — برچسب، واحد و مقدار پیش‌فرض امن */
+const LIMIT_FIELDS: {
+  key: keyof OtpPoliciesInfo;
+  label: string;
+  unit: string;
+  def: number;
+  hint: string;
+}[] = [
+  {
+    key: "otpMaxPerPhone",
+    label: "سهمیه ارسال پیامک هر شماره",
+    unit: "تا در ساعت",
+    def: 10,
+    hint: "پیش‌فرض امن: ۱۰ پیامک در ساعت برای هر شماره موبایل",
+  },
+  {
+    key: "otpMaxPerIp",
+    label: "سهمیه ارسال پیامک هر IP",
+    unit: "تا در ساعت",
+    def: 200,
+    hint: "پیش‌فرض امن: ۲۰۰ پیامک در ساعت از هر IP (شبکه‌های NAT/مشترک)",
+  },
+  {
+    key: "otpResendSec",
+    label: "فاصله ارسال مجدد پیامک",
+    unit: "ثانیه",
+    def: 60,
+    hint: "پیش‌فرض امن: ۶۰ ثانیه بین هر ارسال کد برای همان شماره",
+  },
+  {
+    key: "otpVerifyMaxPerPhone",
+    label: "سقف تلاش تایید کد هر شماره",
+    unit: "تا در ۱۵ دقیقه",
+    def: 20,
+    hint: "پیش‌فرض امن: ۲۰ تلاش تایید در ۱۵ دقیقه برای هر شماره",
+  },
+  {
+    key: "otpVerifyMaxPerIp",
+    label: "سقف تلاش تایید کد هر IP",
+    unit: "تا در ۱۵ دقیقه",
+    def: 300,
+    hint: "پیش‌فرض امن: ۳۰۰ تلاش تایید در ۱۵ دقیقه از هر IP",
+  },
+  {
+    key: "otpRawMaxPerIp",
+    label: "محدودکننده خام درخواست‌های هر IP",
+    unit: "تا در ساعت",
+    def: 600,
+    hint: "شمارنده‌ی مستقل همه‌ی درخواست‌ها (حتی ردشده) — سهمیه‌ی پیامک را مصرف نمی‌کند",
+  },
+];
+
+/** نمایش فارسی زمان باقی‌مانده تا رفع خودکار محدودیت */
+function faRemaining(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `${faDigits(s)} ثانیه`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  if (m < 60) {
+    return r > 0 ? `${faDigits(m)} دقیقه و ${faDigits(r)} ثانیه` : `${faDigits(m)} دقیقه`;
+  }
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return rm > 0 ? `${faDigits(h)} ساعت و ${faDigits(rm)} دقیقه` : `${faDigits(h)} ساعت`;
+}
+
+const SCOPE_LABELS: Record<ActiveLimitRow["scope"], { label: string; badge: string }> = {
+  phone: {
+    label: "شماره موبایل",
+    badge:
+      "border-violet-500/25 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300",
+  },
+  ip: {
+    label: "IP",
+    badge:
+      "border-teal-500/25 bg-teal-500/10 text-teal-700 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-300",
+  },
+  user: {
+    label: "حساب مدیر",
+    badge:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300",
+  },
+};
+
+function LimitsTab() {
+  const [info, setInfo] = useState<SmsLimitsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  /** پیش‌نویس سیاست‌ها — رشته برای ویرایش آزاد عددی */
+  const [draft, setDraft] = useState<Record<keyof OtpPoliciesInfo, string> | null>(null);
+  /** فرم رفع محدودیت دسته‌ای */
+  const [phoneInput, setPhoneInput] = useState("");
+  const [ipInput, setIpInput] = useState("");
+  const [confirmAllOpen, setConfirmAllOpen] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      const data = await apiFetch<SmsLimitsResponse>("/api/admin/sms-limits");
+      setInfo(data);
+      setDraft({
+        otpMaxPerPhone: String(data.policies.otpMaxPerPhone),
+        otpMaxPerIp: String(data.policies.otpMaxPerIp),
+        otpResendSec: String(data.policies.otpResendSec),
+        otpVerifyMaxPerPhone: String(data.policies.otpVerifyMaxPerPhone),
+        otpVerifyMaxPerIp: String(data.policies.otpVerifyMaxPerIp),
+        otpRawMaxPerIp: String(data.policies.otpRawMaxPerIp),
+      });
+    } catch (error) {
+      toastApiError(error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  /** ذخیره‌ی سیاست‌ها — فقط فیلدهای تغییریافته با اعتبارسنجی محدوده‌ی امن */
+  async function savePolicies() {
+    if (!draft || !info) return;
+    const payload: Partial<Record<keyof OtpPoliciesInfo, number>> = {};
+    for (const field of LIMIT_FIELDS) {
+      const raw = draft[field.key].trim();
+      const n = parseInt(raw, 10);
+      if (!Number.isFinite(n) || String(n) !== raw) {
+        toast.error(`مقدار «${field.label}» باید عدد صحیح باشد.`);
+        return;
+      }
+      const bound = LIMIT_BOUNDS[field.key];
+      if (n < bound.min || n > bound.max) {
+        toast.error(
+          `«${field.label}» باید بین ${faDigits(bound.min)} تا ${faDigits(bound.max)} باشد.`
+        );
+        return;
+      }
+      if (n !== info.policies[field.key]) {
+        payload[field.key] = n;
+      }
+    }
+    if (Object.keys(payload).length === 0) {
+      toast.info("تغییری برای ذخیره وجود ندارد.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await apiFetch("/api/admin/sms-settings", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      toast.success("سیاست‌های محدودیت ذخیره شد و از همین لحظه اعمال می‌شود.");
+      await load();
+    } catch (error) {
+      toastApiError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** رفع محدودیت — کلید / شماره / IP / همه */
+  async function removeLimit(body: Record<string, unknown>) {
+    setRemoving(true);
+    try {
+      const res = await apiFetch<{ ok: boolean; removed: number }>(
+        "/api/admin/sms-limits",
+        { method: "DELETE", body: JSON.stringify(body) }
+      );
+      toast.success(
+        res.removed > 0
+          ? `${faDigits(res.removed)} شمارنده‌ی محدودیت با موفقیت پاک شد.`
+          : "شمارنده‌ای برای پاک‌کردن یافت نشد."
+      );
+      await load();
+    } catch (error) {
+      toastApiError(error);
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  async function handleRemoveByPhone() {
+    const phone = phoneInput.replace(/[\s-]/g, "");
+    if (!/^09\d{9}$/.test(phone)) {
+      toast.error("شماره موبایل معتبر نیست (مثال: 09123456789).");
+      return;
+    }
+    await removeLimit({ phone });
+    setPhoneInput("");
+  }
+
+  async function handleRemoveByIp() {
+    const ip = ipInput.trim();
+    if (ip.length < 3 || ip.length > 45 || !/^[0-9a-fA-F:.]+$/.test(ip)) {
+      toast.error("عنوان IP معتبر نیست.");
+      return;
+    }
+    await removeLimit({ ip });
+    setIpInput("");
+  }
+
+  const dirty =
+    draft !== null &&
+    info !== null &&
+    LIMIT_FIELDS.some((f) => parseInt(draft[f.key], 10) !== info.policies[f.key]);
+
+  return (
+    <div className="space-y-6">
+      {/* — سیاست‌های محدودیت (قابل تنظیم) — */}
+      <section className="glass space-y-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span
+              className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${tileGradient} shadow-lg shadow-teal-500/20`}
+            >
+              <Timer className="size-5 text-white" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-black text-foreground">
+                سیاست‌های محدودیت نرخ درخواست‌ها
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                سهمیه ارسال و تایید کد پیامکی — روی همه‌ی مسیرهای ورود/ثبت‌نام اعمال می‌شود
+              </p>
+            </div>
+          </div>
+          <Button
+            onClick={() => void savePolicies()}
+            disabled={saving || loading || !dirty}
+            className={`h-10 rounded-xl px-5 text-sm ${btnGradient}`}
+          >
+            {saving ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Save className="size-4" />
+            )}
+            {saving ? "در حال ذخیره..." : "ذخیره سیاست‌ها"}
+          </Button>
+        </div>
+
+        {loading || !draft ? (
+          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-teal-600" />
+            در حال دریافت سیاست‌های فعلی...
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {LIMIT_FIELDS.map((field) => {
+              const bound = LIMIT_BOUNDS[field.key];
+              return (
+                <div key={field.key} className="space-y-1.5">
+                  <Label
+                    htmlFor={`limit-${field.key}`}
+                    className="text-xs font-bold text-foreground/90"
+                  >
+                    {field.label}
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id={`limit-${field.key}`}
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={draft[field.key]}
+                      onChange={(e) =>
+                        setDraft((d) =>
+                          d
+                            ? {
+                                ...d,
+                                [field.key]: e.target.value.replace(/[^\d]/g, ""),
+                              }
+                            : d
+                        )
+                      }
+                      disabled={saving}
+                      className="h-10 w-28 rounded-xl text-center font-black tabular-nums"
+                    />
+                    <span className="text-[0.7rem] font-bold text-muted-foreground">
+                      {field.unit}
+                    </span>
+                  </div>
+                  <p className="text-[0.65rem] leading-5 text-muted-foreground">
+                    {field.hint} — بازه‌ی مجاز: {faDigits(bound.min)} تا{" "}
+                    {faDigits(bound.max)}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <p className="flex items-start gap-2 rounded-xl border border-foreground/[0.08] bg-foreground/[0.03] p-3 text-[0.68rem] font-semibold leading-6 text-muted-foreground">
+          <Info className="mt-0.5 size-3.5 shrink-0" />
+          درخواست‌های زودهنگام، تکراری، ردشده و شکست تحویل سرویس پیامک، سهمیه‌ی
+          ارسال را مصرف نمی‌کنند — سهمیه فقط با تحویل واقعی پیامک کم می‌شود.
+        </p>
+      </section>
+
+      {/* — محدودیت‌های امنیتی مدیر (ثابت) — */}
+      {info ? (
+        <section className="glass space-y-3 rounded-2xl p-5">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 shadow-lg shadow-amber-500/20">
+              <ShieldAlert className="size-5 text-white" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-black text-foreground">
+                محدودیت‌های امنیتی ورود مدیر (ثابت)
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                برای حفاظت از حساب مدیر، سقف این شمارنده‌ها قابل تغییر نیست
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[0.7rem] font-bold text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300">
+              شکست ورود هر حساب: {faDigits(info.adminLimits.loginPerUser)} تلاش در{" "}
+              {faDigits(info.adminLimits.windowMin)} دقیقه
+            </span>
+            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[0.7rem] font-bold text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300">
+              شکست ورود هر IP: {faDigits(info.adminLimits.loginPerIp)} تلاش در{" "}
+              {faDigits(info.adminLimits.windowMin)} دقیقه
+            </span>
+          </div>
+        </section>
+      ) : null}
+
+      {/* — محدودیت‌های فعال — */}
+      <section className="glass space-y-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-red-400 to-rose-600 shadow-lg shadow-red-500/20">
+              <Ban className="size-5 text-white" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-black text-foreground">
+                محدودیت‌های فعال
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                شماره‌ها/IPها/حساب‌هایی که همین الان محدود شده‌اند — با علت و زمان
+                رفع خودکار
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() => load()}
+            disabled={loading}
+            aria-label="به‌روزرسانی محدودیت‌ها"
+            className="h-10 rounded-xl px-4 font-bold"
+          >
+            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+            <span className="sm:hidden">به‌روزرسانی</span>
+          </Button>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-teal-600" />
+            در حال دریافت محدودیت‌های فعال...
+          </div>
+        ) : info && info.limits.length > 0 ? (
+          <div className="max-h-96 overflow-y-auto rounded-xl border border-foreground/[0.06]">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>نوع محدودیت</TableHead>
+                  <TableHead>موضوع</TableHead>
+                  <TableHead>تلاش / سقف</TableHead>
+                  <TableHead>رفع خودکار</TableHead>
+                  <TableHead className="w-20">عملیات</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {info.limits.map((row) => {
+                  const scope = SCOPE_LABELS[row.scope];
+                  return (
+                    <TableRow key={row.key}>
+                      <TableCell>
+                        <span className="text-xs font-bold text-foreground">
+                          {row.label}
+                        </span>
+                        <span className="mt-0.5 block max-w-56 text-[0.62rem] leading-5 text-muted-foreground">
+                          {row.reason}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span
+                          className={cn(
+                            "inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-[0.65rem] font-bold",
+                            scope.badge
+                          )}
+                        >
+                          {scope.label}
+                        </span>
+                        <span
+                          dir="ltr"
+                          className="mt-0.5 block text-left text-xs font-semibold tabular-nums text-foreground"
+                        >
+                          {row.subject}
+                        </span>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs font-black tabular-nums">
+                        <span
+                          className={cn(
+                            row.count > row.max
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-foreground"
+                          )}
+                        >
+                          {faDigits(row.count)}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          / {faDigits(row.max)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs font-bold text-muted-foreground">
+                        {faRemaining(row.remainingSec)}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={removing}
+                          onClick={() => void removeLimit({ key: row.key })}
+                          className="h-8 rounded-lg px-3 text-[0.7rem] font-bold"
+                          title={`رفع محدودیت ${row.subject}`}
+                        >
+                          {removing ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : null}
+                          رفع محدودیت
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        ) : (
+          <EmptyState
+            icon={CheckCircle2}
+            title="هیچ محدودیت فعالی وجود ندارد"
+            description="در این لحزه شماره/IP مسدودشده‌ای نیست — همه‌ی مسیرها باز هستند."
+          />
+        )}
+      </section>
+
+      {/* — رفع محدودیت دسته‌ای — */}
+      <section className="glass space-y-4 rounded-2xl p-5">
+        <div className="flex items-center gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-lg shadow-teal-500/20">
+            <RefreshCw className="size-5 text-white" strokeWidth={1.9} />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-sm font-black text-foreground">
+              رفع محدودیت کاربر مشخص
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              پاک‌کردن همه‌ی شمارنده‌های یک شماره موبایل یا IP — برای وقتی که
+              کاربر با پشتیبانی تماس گرفته است
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="unblock-phone" className="text-xs font-bold">
+              شماره موبایل
+            </Label>
+            <div className="flex gap-2">
+              <Input
+                id="unblock-phone"
+                dir="ltr"
+                inputMode="tel"
+                placeholder="09123456789"
+                value={phoneInput}
+                onChange={(e) =>
+                  setPhoneInput(e.target.value.replace(/[^\d]/g, "").slice(0, 11))
+                }
+                disabled={removing}
+                className="h-10 flex-1 rounded-xl text-left tabular-nums"
+              />
+              <Button
+                variant="outline"
+                disabled={removing || phoneInput.length !== 11}
+                onClick={() => void handleRemoveByPhone()}
+                className="h-10 rounded-xl px-4 text-xs font-bold"
+              >
+                رفع
+              </Button>
+            </div>
+            <p className="text-[0.62rem] leading-5 text-muted-foreground">
+              سهمیه ارسال، سهمیه تایید و قفل ارسال مجددِ این شماره پاک می‌شود.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="unblock-ip" className="text-xs font-bold">
+              عنوان IP
+            </Label>
+            <div className="flex gap-2">
+              <Input
+                id="unblock-ip"
+                dir="ltr"
+                placeholder="192.168.1.1"
+                value={ipInput}
+                onChange={(e) => setIpInput(e.target.value.trim().slice(0, 45))}
+                disabled={removing}
+                className="h-10 flex-1 rounded-xl text-left tabular-nums"
+              />
+              <Button
+                variant="outline"
+                disabled={removing || ipInput.length < 3}
+                onClick={() => void handleRemoveByIp()}
+                className="h-10 rounded-xl px-4 text-xs font-bold"
+              >
+                رفع
+              </Button>
+            </div>
+            <p className="text-[0.62rem] leading-5 text-muted-foreground">
+              همه‌ی شمارنده‌های پیامکی این IP پاک می‌شود (مثل شبکه‌ی مدرسه/دانشگاه).
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-foreground/[0.06] pt-4">
+          <p className="text-[0.68rem] font-semibold leading-6 text-muted-foreground">
+            پاک‌سازی همه‌ی شمارنده‌های OTP — شمارنده‌های امنیتی مدیر دست‌نخورده
+            می‌مانند.
+          </p>
+          <Button
+            variant="outline"
+            disabled={removing}
+            onClick={() => setConfirmAllOpen(true)}
+            className="h-10 rounded-xl border-red-500/30 px-4 text-xs font-bold text-red-700 hover:bg-red-500/10 dark:border-red-400/30 dark:text-red-300 dark:hover:bg-red-400/10"
+          >
+            <AlertTriangle className="size-4" />
+            پاک‌سازی همه
+          </Button>
+        </div>
+
+        <AlertDialog open={confirmAllOpen} onOpenChange={setConfirmAllOpen}>
+          <AlertDialogContent dir="rtl">
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                پاک‌سازی همه‌ی محدودیت‌های OTP؟
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                همه‌ی شمارنده‌های سهمیه ارسال/تایید و قفل ارسال مجدد برای همه‌ی
+                شماره‌ها و IPها پاک می‌شود و کاربران می‌توانند بلافاصله کد جدید
+                دریافت کنند. شمارنده‌های امنیتی ورود مدیر دست‌نخورده می‌مانند.
+                آیا مطمئن هستید؟
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="rounded-xl">انصراف</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => void removeLimit({ all: true })}
+                className="rounded-xl bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600"
+              >
+                بله، همه را پاک کن
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /*  ماژول اصلی «پنل پیامکی»                                            */
 /* ------------------------------------------------------------------ */
 
 /**
  * ماژول «پنل پیامکی» —
- * سه تب: تنظیمات اتصال به ملی پیامک، ارسال پیامک دستی و گزارش ارسال‌ها.
+ * چهار تب: تنظیمات اتصال به ملی پیامک، ارسال پیامک دستی، گزارش ارسال‌ها و
+ * محدودیت‌های نرخ/امنیت (پیکربندی، مشاهده و رفع محدودیت‌ها).
  */
 export function SmsModule() {
   return (
@@ -1229,6 +1919,10 @@ export function SmsModule() {
             <ScrollText className="size-4" />
             گزارش ارسال
           </TabsTrigger>
+          <TabsTrigger value="limits" className="rounded-lg px-4 text-xs font-bold">
+            <ShieldAlert className="size-4" />
+            محدودیت‌ها
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="settings" className="mt-6">
@@ -1239,6 +1933,9 @@ export function SmsModule() {
         </TabsContent>
         <TabsContent value="logs" className="mt-6">
           <LogsTab />
+        </TabsContent>
+        <TabsContent value="limits" className="mt-6">
+          <LimitsTab />
         </TabsContent>
       </Tabs>
     </div>

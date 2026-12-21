@@ -6,6 +6,7 @@ import {
   getSmsSettings,
   invalidateSmsSettingsCache,
 } from "@/lib/sms";
+import { POLICY_BOUNDS } from "@/lib/otp-gate";
 
 /**
  * GET /api/admin/sms-settings — تنظیمات پنل پیامک (ملی پیامک)
@@ -17,6 +18,10 @@ import {
  *  • console → کلید API کنسول الزامی است
  *  • خط فرستنده (وقتی سرویس فعال است) باید ۸ تا ۱۵ رقم باشد
  *  • شناسه‌ی پترن OTP فقط رقم یا خالی
+ *  • محدودیت‌های نرخ OTP: ۶ فیلد عددی با محدوده‌ی امن (POLICY_BOUNDS) —
+ *    سهمیه‌ی ارسال شماره/IP در ساعت، فاصله‌ی ارسال مجدد (ثانیه)، سهمیه‌ی
+ *    تلاش تایید شماره/IP در ۱۵ دقیقه و محدودکننده‌ی خام هر IP در ساعت.
+ *    شمارنده‌های «ورود مدیر» (امنیت) جدا و از این‌جا قابل تغییر نیستند.
  */
 
 const PROVIDERS = new Set(["none", "rest", "console"]);
@@ -25,6 +30,42 @@ const PROVIDERS = new Set(["none", "rest", "console"]);
 function clean(v: unknown, max: number): string | undefined {
   return typeof v === "string" ? v.trim().slice(0, max) : undefined;
 }
+
+/** خواندن و اعتبارسنجی یک فیلد محدودیت نرخ (عدد صحیح داخل محدوده‌ی امن) */
+function parseLimitField(
+  body: Record<string, unknown>,
+  field: keyof typeof POLICY_BOUNDS,
+  current: number
+): { ok: true; value?: number } | { ok: false; error: string } {
+  if (!(field in body)) return { ok: true };
+  const raw = body[field];
+  const n =
+    typeof raw === "number" ? raw : typeof raw === "string" ? parseInt(raw, 10) : NaN;
+  if (!Number.isFinite(n)) {
+    return { ok: false, error: "مقدار محدودیت باید عدد صحیح باشد." };
+  }
+  const bound = POLICY_BOUNDS[field];
+  if (n < bound.min || n > bound.max) {
+    return {
+      ok: false,
+      error: `مقدار این محدودیت باید بین ${bound.min} تا ${bound.max} باشد.`,
+    };
+  }
+  if (n === current) return { ok: true }; // بدون تغییر — ارسال نشود
+  return { ok: true, value: Math.round(n) };
+}
+
+const LIMIT_FIELDS: {
+  field: keyof typeof POLICY_BOUNDS;
+  label: string;
+}[] = [
+  { field: "otpMaxPerPhone", label: "سهمیه ارسال پیامک هر شماره" },
+  { field: "otpMaxPerIp", label: "سهمیه ارسال پیامک هر IP" },
+  { field: "otpResendSec", label: "فاصله ارسال مجدد پیامک" },
+  { field: "otpVerifyMaxPerPhone", label: "سهمیه تلاش تایید هر شماره" },
+  { field: "otpVerifyMaxPerIp", label: "سهمیه تلاش تایید هر IP" },
+  { field: "otpRawMaxPerIp", label: "محدودکننده خام هر IP" },
+];
 
 export async function GET(req: NextRequest) {
   const { denial } = await requireAdmin(req);
@@ -115,6 +156,12 @@ export async function PUT(req: NextRequest) {
       fromNumber?: string;
       otpBodyId?: string;
       signature?: string;
+      otpMaxPerPhone?: number;
+      otpMaxPerIp?: number;
+      otpResendSec?: number;
+      otpVerifyMaxPerPhone?: number;
+      otpVerifyMaxPerIp?: number;
+      otpRawMaxPerIp?: number;
     } = {
       ...(provider !== undefined ? { provider } : {}),
       ...(username !== undefined ? { username } : {}),
@@ -125,6 +172,17 @@ export async function PUT(req: NextRequest) {
       ...(otpBodyId !== undefined ? { otpBodyId } : {}),
       ...(signature !== undefined ? { signature } : {}),
     };
+
+    // — محدودیت‌های نرخ OTP (۶ فیلد عددی با محدوده‌ی امن) —
+    for (const { field } of LIMIT_FIELDS) {
+      const parsed = parseLimitField(body, field, current[field]);
+      if (!parsed.ok) {
+        return bad(parsed.error);
+      }
+      if (parsed.value !== undefined) {
+        data[field] = parsed.value;
+      }
+    }
 
     if (Object.keys(data).length === 0) {
       return bad("هیچ فیلد قابل ویرایشی ارسال نشده است.");

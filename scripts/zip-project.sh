@@ -256,7 +256,11 @@ for CRITICAL in \
   "src/lib/promo-banner.ts" \
   "src/components/site/promo-banner.tsx" \
   "src/app/api/admin/promo-banners/route.ts" \
+  "src/app/api/admin/promo-banners/[id]/route.ts" \
+  "src/lib/promo-banner-admin.ts" \
+  "src/lib/promo-banner-server.ts" \
   "src/components/admin/modules/promo-banner-module.tsx" \
+  "prisma/migrations/20261230000000_promo_banner_image_custom/migration.sql" \
   "src/app/api/admin/homepage-background/route.ts" \
   "src/app/api/panel/course/[id]/exercises/progress/route.ts" \
   "src/components/panel/course/exercise-done-toggle.tsx" \

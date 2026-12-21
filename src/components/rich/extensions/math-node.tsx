@@ -18,12 +18,24 @@ import {
   type NodeViewProps,
 } from "@tiptap/react";
 import { latexToHtml } from "@/lib/math/render";
+import {
+  mathStyleClass,
+  normalizeMathFont,
+  normalizeMathSize,
+  type MathFontKey,
+  type MathStyle,
+} from "@/lib/math/style";
 import { cn } from "@/lib/utils";
 import * as React from "react";
 
 export interface MathFormulaOptions {
-  /** باز کردن ویرایشگر فرمول هنگام کلیک روی نود */
-  onEdit: (latex: string, display: boolean, pos: number) => void;
+  /** باز کردن ویرایشگر فرمول هنگام کلیک روی نود (به‌همراه تنظیمات نمایش) */
+  onEdit: (
+    latex: string,
+    display: boolean,
+    pos: number,
+    style: { font: MathFontKey | null; size: number | null },
+  ) => void;
 }
 
 /** ریجکس امن تایپ $…$ (lookbehind در مرورگرهای قدیمی در دسترس نیست) */
@@ -47,6 +59,8 @@ function validInlineLatex(latex: string): boolean {
 function MathNodeView({ node, selected, extension, getPos }: NodeViewProps) {
   const latex = String(node.attrs.latex ?? "");
   const display = Boolean(node.attrs.display);
+  const font = normalizeMathFont(node.attrs.font);
+  const size = normalizeMathSize(node.attrs.size);
   const options = extension.options as MathFormulaOptions;
   return (
     <NodeViewWrapper
@@ -57,11 +71,14 @@ function MathNodeView({ node, selected, extension, getPos }: NodeViewProps) {
         "rt-math",
         display && "rt-math--display",
         selected && "rt-math--selected",
+        mathStyleClass({ font, size }),
       )}
+      style={size ? { fontSize: size } : undefined}
       onClick={(e) => {
         e.preventDefault();
         const pos = typeof getPos === "function" ? getPos() : undefined;
-        if (typeof pos === "number") options.onEdit(latex, display, pos);
+        if (typeof pos === "number")
+          options.onEdit(latex, display, pos, { font, size });
       }}
       dangerouslySetInnerHTML={{ __html: latexToHtml(latex, display) }}
     />
@@ -94,6 +111,18 @@ export const MathFormula = Node.create<MathFormulaOptions>({
         parseHTML: (el) => el.getAttribute("data-display") === "1",
         renderHTML: () => ({}), // در تگِ بیرونی ساخته می‌شود
       },
+      /** فونت اختصاصی فرمول (sans/mono/bold — null = پیش‌فرض) */
+      font: {
+        default: null,
+        parseHTML: (el) => normalizeMathFont(el.getAttribute("data-font")),
+        renderHTML: () => ({}),
+      },
+      /** اندازه‌ی اختصاصی برحسب پیکسل (null = توارث از متن) */
+      size: {
+        default: null,
+        parseHTML: (el) => normalizeMathSize(el.getAttribute("data-size")),
+        renderHTML: () => ({}),
+      },
     };
   },
 
@@ -106,6 +135,8 @@ export const MathFormula = Node.create<MathFormulaOptions>({
           return {
             latex: node.textContent ?? "",
             display: node.getAttribute("data-display") === "1",
+            font: normalizeMathFont(node.getAttribute("data-font")),
+            size: normalizeMathSize(node.getAttribute("data-size")),
           };
         },
       },
@@ -113,11 +144,15 @@ export const MathFormula = Node.create<MathFormulaOptions>({
   },
 
   renderHTML({ node, HTMLAttributes }) {
+    const font = normalizeMathFont(node.attrs.font);
+    const size = normalizeMathSize(node.attrs.size);
     return [
       "span",
       mergeAttributes(HTMLAttributes, {
         "data-math": "1",
         "data-display": node.attrs.display ? "1" : "0",
+        ...(font ? { "data-font": font } : {}),
+        ...(size ? { "data-size": String(size) } : {}),
       }),
       node.attrs.latex,
     ];
@@ -170,19 +205,35 @@ export const MathFormula = Node.create<MathFormulaOptions>({
   addCommands() {
     return {
       insertMathFormula:
-        (latex: string, display: boolean) =>
+        (latex: string, display: boolean, style?: MathStyle | null) =>
         ({ commands }) =>
           commands.insertContent({
             type: this.name,
-            attrs: { latex, display },
+            attrs: {
+              latex,
+              display,
+              font: normalizeMathFont(style?.font),
+              size: normalizeMathSize(style?.size),
+            },
           }),
       updateMathFormula:
-        (pos: number, latex: string, display: boolean) =>
+        (
+          pos: number,
+          latex: string,
+          display: boolean,
+          style?: MathStyle | null,
+        ) =>
         ({ tr, dispatch }) => {
           const node = tr.doc.nodeAt(pos);
           if (!node || node.type.name !== this.name) return false;
           if (dispatch) {
-            tr.setNodeMarkup(pos, undefined, { ...node.attrs, latex, display });
+            tr.setNodeMarkup(pos, undefined, {
+              ...node.attrs,
+              latex,
+              display,
+              font: normalizeMathFont(style?.font),
+              size: normalizeMathSize(style?.size),
+            });
           }
           return true;
         },
@@ -203,13 +254,18 @@ export const MathFormula = Node.create<MathFormulaOptions>({
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     mathFormula: {
-      /** درج فرمول ریاضی در محل مکان‌نما */
-      insertMathFormula: (latex: string, display: boolean) => ReturnType;
+      /** درج فرمول ریاضی در محل مکان‌نما (به‌همراه تنظیمات نمایش) */
+      insertMathFormula: (
+        latex: string,
+        display: boolean,
+        style?: MathStyle | null,
+      ) => ReturnType;
       /** به‌روزرسانی فرمول موجود در جایگاه pos */
       updateMathFormula: (
         pos: number,
         latex: string,
         display: boolean,
+        style?: MathStyle | null,
       ) => ReturnType;
       /** حذف فرمول موجود در جایگاه pos */
       deleteMathFormula: (pos: number) => ReturnType;

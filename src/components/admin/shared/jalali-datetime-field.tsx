@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CalendarDays, Clock } from "lucide-react";
+import { CalendarDays, Clock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { JalaliCalendar } from "@/components/ui/jalali-calendar";
@@ -55,6 +55,8 @@ export function JalaliDateTimeField({
   label,
   className,
   error,
+  onClear,
+  clearLabel = "حذف زمان‌بندی",
 }: {
   id?: string;
   /** ISO UTC قطعی — خالی یعنی انتخاب‌نشده */
@@ -64,6 +66,10 @@ export function JalaliDateTimeField({
   label?: string;
   className?: string;
   error?: string | null;
+  /** اگر داده شود، دکمه‌ی حذف زمان‌بندی (لغو و فعال‌سازی آنی) نمایش داده می‌شود */
+  onClear?: () => void;
+  /** متن دکمه‌ی حذف زمان‌بندی */
+  clearLabel?: string;
 }) {
   const parts = partsFromIso(value);
   const [timeDraft, setTimeDraft] = React.useState(() =>
@@ -153,6 +159,21 @@ export function JalaliDateTimeField({
             aria-label="ساعت به وقت تهران"
           />
         </div>
+
+        {/* حذف زمان‌بندی — لغو شروع زمان‌دار و فعال‌سازی آنی آزمون */}
+        {onClear && value ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClear}
+            title={clearLabel}
+            aria-label={clearLabel}
+            className="h-10 shrink-0 rounded-xl border-destructive/30 px-2.5 text-xs font-bold text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <X className="size-3.5" />
+            <span className="hidden sm:inline">{clearLabel}</span>
+          </Button>
+        ) : null}
       </div>
       <p className="text-[0.65rem] leading-5 text-muted-foreground">
         تاریخ و ساعت به وقت تهران (IRST) انتخاب و به‌صورت قطعی ذخیره می‌شود.

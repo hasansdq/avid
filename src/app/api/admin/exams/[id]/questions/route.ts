@@ -3,6 +3,10 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { bad } from "@/lib/api-helpers";
 import { parseOneQuestion, parseQuestionsInput } from "@/lib/exam-io";
+import {
+  countLiveAttempts,
+  liveAttemptsLockedMessage,
+} from "@/lib/exam-attempt";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -29,6 +33,11 @@ export async function POST(req: NextRequest, { params }: Params) {
       .findUnique({ where: { id }, select: { id: true } })
       .catch(() => null);
     if (!exam) return bad("آزمونی با این شناسه یافت نشد.", 404);
+
+    // قفل ویرایش سوالات حین برگزاری — تغییر سوال وسط پاسخ‌دهی،
+    // برگه‌ی مرور و تصحیح کاربران فعال را بی‌اعتبار می‌کند
+    const live = await countLiveAttempts(id);
+    if (live > 0) return bad(liveAttemptsLockedMessage(live), 423);
 
     const body = (await req.json().catch(() => null)) as {
       question?: unknown;
@@ -128,6 +137,10 @@ export async function PUT(req: NextRequest, { params }: Params) {
       .findUnique({ where: { id }, select: { id: true } })
       .catch(() => null);
     if (!exam) return bad("آزمونی با این شناسه یافت نشد.", 404);
+
+    // قفل ویرایش سوالات حین برگزاری
+    const live = await countLiveAttempts(id);
+    if (live > 0) return bad(liveAttemptsLockedMessage(live), 423);
 
     const body = await req.json().catch(() => null);
     const rows = parseQuestionsInput(body);

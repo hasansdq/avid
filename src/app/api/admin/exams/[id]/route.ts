@@ -4,6 +4,11 @@ import { requireAdmin } from "@/lib/auth";
 import { bad } from "@/lib/api-helpers";
 import { parseExamInput } from "@/lib/exam-io";
 import { ExamCourseLinkError, syncExamCourseLinks } from "@/lib/exam-course-links";
+import {
+  countLiveAttempts,
+  liveAttemptsLockedMessage,
+  onlyPublicationChanged,
+} from "@/lib/exam-attempt";
 
 /** پیوند چنددوره‌ای در پاسخ‌های آزمون (عنوان دوره + گروه زمانی) */
 const COURSE_LINKS_INCLUDE = {
@@ -35,7 +40,11 @@ export async function GET(req: NextRequest, { params }: Params) {
       },
     });
     if (!exam) return bad("آزمونی با این شناسه یافت نشد.", 404);
-    return NextResponse.json(exam);
+    // شمار پاسخ‌برگه‌های زنده — برای نشان قفل ویرایش در ادیتور سوالات
+    return NextResponse.json({
+      ...exam,
+      _liveAttempts: await countLiveAttempts(exam.id),
+    });
   } catch (error) {
     console.error("exam GET error:", error);
     return NextResponse.json(
@@ -54,6 +63,34 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const body = await req.json().catch(() => null);
     const data = parseExamInput(body);
     if (typeof data === "string") return bad(data);
+
+    // ————— قفل ویرایش حین برگزاری —————
+    // تا وقتی کاربری در حال پاسخ‌دهی است، تنظیمات و سوالات تغییر نمی‌کند
+    // (تصحیح و اسنپ‌شات‌ها سالم می‌مانند)؛ تنها تغییر مجاز، وضعیت انتشار است
+    // تا مدیر بتواند ورود کاربران تازه را قطع کند.
+    const live = await countLiveAttempts(id);
+    if (live > 0) {
+      const current = await db.exam
+        .findUnique({ where: { id }, include: { courseLinks: true } })
+        .catch(() => null);
+      if (!current) return bad("آزمونی با این شناسه یافت نشد.", 404);
+      if (!onlyPublicationChanged(current, data))
+        return bad(liveAttemptsLockedMessage(live), 423);
+      const publishedOnly = await db.exam
+        .update({ where: { id }, data: { published: data.published } })
+        .catch(() => null);
+      if (!publishedOnly) return bad("آزمونی با این شناسه یافت نشد.", 404);
+      const withPub = await db.exam.findUnique({
+        where: { id },
+        include: {
+          course: { select: { title: true } },
+          class: { select: { title: true } },
+          courseLinks: { include: COURSE_LINKS_INCLUDE },
+          _count: { select: { questions: true, attempts: true } },
+        },
+      });
+      return NextResponse.json(withPub ?? publishedOnly);
+    }
 
     if (data.courseId) {
       const course = await db.course
@@ -87,6 +124,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           shuffleOptions: data.shuffleOptions,
           showReviewResult: data.showReviewResult,
           startsAt: data.startsAt,
+          endsAt: data.endsAt,
+          minSecondsPerQuestion: data.minSecondsPerQuestion,
+          allowReviewRestart: data.allowReviewRestart,
           published: data.published,
         },
       });
@@ -122,7 +162,15 @@ export async function DELETE(req: NextRequest, { params }: Params) {
 
   try {
     const { id } = await params;
-    const exam = await db.exam.delete({ where: { id } }).catch(() => null);
+    // حذف حین برگزاری ممنوع — پاسخ‌برگه‌های فعالِ کاربران نابود می‌شود
+    const live = await countLiveAttempts(id);
+    if (live > 0) return bad(liveAttemptsLockedMessage(live), 423);
+    const exam = await db.$transaction(async tx => {
+      await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${id}`;
+      if (await tx.examAttempt.count({ where: { examId: id } })) return "has-attempts" as const;
+      return tx.exam.delete({ where: { id } }).catch(() => null);
+    });
+    if (exam === "has-attempts") return bad("این آزمون پاسخ‌برگه دارد؛ برای حفظ سوابق، انتشار آن را غیرفعال کنید.", 409);
     if (!exam) return bad("آزمونی با این شناسه یافت نشد.", 404);
     return NextResponse.json({ ok: true });
   } catch (error) {

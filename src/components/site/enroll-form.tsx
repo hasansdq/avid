@@ -50,6 +50,12 @@ import { isValidNationalId, normalizeNationalId, toEnDigits } from "@/lib/nation
 import { toJalali, jalaliMonthName } from "@/lib/jalali";
 import { JalaliBirthField } from "@/components/ui/jalali-birth-field";
 import { courseGenderLabel, coursePrereqList } from "@/lib/course-public";
+import {
+  otpPost,
+  otpErrorMessage,
+  OtpClientError,
+  faCountdown,
+} from "@/lib/otp-client";
 import type {
   PublicAvailabilityMap,
   PublicCourseAvailability,
@@ -112,6 +118,8 @@ interface PhoneRequestResult {
   exists?: boolean;
   demo?: boolean;
   devCode?: string;
+  /** ثانیه‌های انتظار تا ارسال مجدد — همیشه از سرور می‌آید */
+  resendInSec?: number;
   error?: string;
 }
 
@@ -653,6 +661,8 @@ export function EnrollForm({
   /* ————————————————— مرحله‌ی ۱: ارسال کد ————————————————— */
 
   async function handleRequestOtp() {
+    // جلوگیری از درخواست همزمان/تکراری — فقط یک درخواست در پرواز
+    if (sendingOtp) return;
     const cleanPhone = phone.replace(/[\s-]/g, "");
     if (!/^09\d{9}$/.test(cleanPhone)) {
       toast.error("شماره موبایل معتبر وارد کنید (مثال: ۰۹۱۲۳۴۵۶۷۸۹).");
@@ -667,26 +677,15 @@ export function EnrollForm({
     setDevCode(null);
     setOtpError(null);
     try {
-      const res = await fetch("/api/user/phone/request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: cleanPhone }),
-      });
-      const data = (await res.json().catch(() => ({}))) as PhoneRequestResult;
-      if (!res.ok) {
-        // ارسال پیامک (یا اعتبارسنجی سرور) ناموفق بود — خطا همان‌جا
-        // در فرم نمایش داده می‌شود و «ارسال مجدد» در دسترس است.
-        setOtpError(
-          typeof data.error === "string" && data.error.trim()
-            ? data.error
-            : "خطا در ارسال کد تایید. لطفاً دوباره تلاش کنید."
-        );
-        return;
-      }
+      const data = await otpPost<PhoneRequestResult>(
+        "/api/user/phone/request",
+        { phone: cleanPhone }
+      );
 
       setPhoneExists(!!data.exists);
       setOtpSent(true);
-      setResendIn(60);
+      // زمان انتظار ارسال مجدد از سرور (نه مقدار ثابت کلاینت)
+      setResendIn(Math.max(1, data.resendInSec ?? 60));
       setOtpCode("");
       if (data.devCode) {
         setDevCode(String(data.devCode));
@@ -698,10 +697,25 @@ export function EnrollForm({
           description: "کد ۵ دقیقه معتبر است.",
         });
       }
-    } catch {
-      setOtpError(
-        "ارتباط با سرور برقرار نشد؛ لطفاً اتصال خود را بررسی و دوباره تلاش کنید."
-      );
+    } catch (err) {
+      // تفکیک خطا: قطع اینترنت / Timeout / محدودیت نرخ / فاصله ارسال مجدد /
+      // اختلال سرور / شکست سرویس پیامک — هرکدام پیام فارسی مناسب دارد
+      if (err instanceof OtpClientError) {
+        // «زودهنگام» — کد قبلی هنوز معتبر است: شمارش معکوس از سرور
+        if (err.kind === "too-early") {
+          setOtpSent(true);
+          setResendIn(Math.max(1, err.retryAfterSec ?? 60));
+        }
+        // «سهمیه پر شده» — زمان رفع محدودیت هم از سرور می‌آید
+        if (err.kind === "rate-limited" || err.kind === "raw-limited") {
+          const wait = err.retryAfterSec;
+          if (wait && wait <= 90) {
+            setOtpSent(true);
+            setResendIn(Math.max(1, wait));
+          }
+        }
+      }
+      setOtpError(otpErrorMessage(err, "خطا در ارسال کد تایید. لطفاً دوباره تلاش کنید."));
     } finally {
       setSendingOtp(false);
     }

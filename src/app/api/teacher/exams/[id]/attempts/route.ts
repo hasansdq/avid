@@ -47,7 +47,8 @@ export async function GET(req: NextRequest, { params }: Params) {
       include: {
         answerFiles: { select: answerFileSelect },
         user: {
-          select: { firstName: true, lastName: true, phone: true },
+          // id برای گروه‌بندی نوبت‌های یک کاربر (شرکت‌کنندگان مکرر) در پنل
+          select: { id: true, firstName: true, lastName: true, phone: true },
         },
       },
     });

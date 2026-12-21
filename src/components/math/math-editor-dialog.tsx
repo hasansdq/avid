@@ -19,13 +19,39 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { latexToHtml } from "@/lib/math/render";
 import { normalizeLatexInput } from "@/lib/math/segments";
-import { Keyboard, Trash2, Plus } from "lucide-react";
+import {
+  MATH_FONT_OPTIONS,
+  MATH_SIZE_MAX,
+  MATH_SIZE_MIN,
+  MATH_SIZE_PRESETS,
+  describeMathStyle,
+  isEmptyMathStyle,
+  mathStyleClass,
+  normalizeMathFont,
+  normalizeMathSize,
+  splitMathStyle,
+  type MathFontKey,
+  type MathStyle,
+} from "@/lib/math/style";
+import { faDigits } from "@/lib/fa";
+import { Keyboard, Trash2, Plus, RotateCcw, Type } from "lucide-react";
+
+import "katex/dist/katex.min.css";
+import "./math.css";
 
 type KVb = {
   layouts: unknown;
@@ -116,6 +142,8 @@ export function MathEditorDialog({
   mode,
   initialLatex,
   initialDisplay,
+  initialFont,
+  initialSize,
   onSubmit,
   onDelete,
 }: {
@@ -124,22 +152,41 @@ export function MathEditorDialog({
   mode: "insert" | "edit";
   initialLatex: string;
   initialDisplay: boolean;
-  onSubmit: (latex: string, display: boolean) => void;
+  /** فونت قبلی فرمول (در ویرایش حفظ می‌شود) */
+  initialFont?: MathFontKey | null;
+  /** اندازه‌ی قبلی فرمول برحسب پیکسل (در ویرایش حفظ می‌شود) */
+  initialSize?: number | null;
+  onSubmit: (latex: string, display: boolean, style: MathStyle) => void;
   onDelete?: () => void;
 }) {
   const [ready, setReady] = React.useState(false);
   const [latex, setLatex] = React.useState(initialLatex ?? "");
   const [display, setDisplay] = React.useState(initialDisplay ?? false);
+  const [font, setFont] = React.useState<MathFontKey | null>(null);
+  /** متن خام ورودی اندازه — خالی = پیش‌فرض (توارث از متن اطراف) */
+  const [sizeInput, setSizeInput] = React.useState("");
   const [tab, setTab] = React.useState<string>("editor");
   const hostRef = React.useRef<HTMLDivElement>(null);
   const kbHostRef = React.useRef<HTMLDivElement>(null);
   const fieldRef = React.useRef<HTMLElement | null>(null);
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
 
+  /** اندازه‌ی نرمال‌شده — null یعنی تنظیم نشده */
+  const size = normalizeMathSize(sizeInput);
+  const style: MathStyle = { font, size };
+
   React.useEffect(() => {
     if (!open) return;
-    setLatex(initialLatex ?? "");
+    // تنظیمات نمایش قبلی فرمول (اگر داخل LaTeX نشانه وجود داشت جدا می‌شود)
+    const parsed = splitMathStyle(initialLatex ?? "");
+    setLatex(parsed.latex);
     setDisplay(initialDisplay ?? false);
+    setFont(normalizeMathFont(initialFont ?? parsed.style.font));
+    setSizeInput(
+      normalizeMathSize(initialSize ?? parsed.style.size)
+        ? String(normalizeMathSize(initialSize ?? parsed.style.size))
+        : "",
+    );
     setTab("editor");
     setReady(false);
     let cancelled = false;
@@ -179,7 +226,8 @@ export function MathEditorDialog({
       if (cancelled || !hostRef.current) return;
       try {
         field = document.createElement("math-field");
-        (field as unknown as { value: string }).value = initialLatex ?? "";
+        (field as unknown as { value: string }).value =
+          splitMathStyle(initialLatex ?? "").latex;
         const onInput = () =>
           setLatex((field as unknown as { value: string }).value ?? "");
         field.addEventListener("input", onInput);
@@ -332,8 +380,14 @@ export function MathEditorDialog({
   const submit = () => {
     const clean = normalizeLatexInput(latex);
     if (!clean) return;
-    onSubmit(clean, display);
+    onSubmit(clean, display, { font, size });
     onOpenChange(false);
+  };
+
+  /** بازگرداندن تنظیمات نمایش به حالت پیش‌فرض */
+  const resetStyle = () => {
+    setFont(null);
+    setSizeInput("");
   };
 
   const previewLatex = normalizeLatexInput(latex);
@@ -400,18 +454,144 @@ export function MathEditorDialog({
           </TabsContent>
         </Tabs>
 
+        {/* — تنظیمات نمایش فرمول (فونت و اندازه — فقط همین فرمول) — */}
+        <div className="space-y-2.5 rounded-xl border border-foreground/[0.08] px-3 py-3 dark:border-white/[0.08]">
+          <div className="flex items-center justify-between gap-2">
+            <Label className="flex items-center gap-1.5 text-xs font-bold">
+              <Type className="size-3.5 text-teal-700 dark:text-teal-300" />
+              تنظیمات نمایش فرمول
+            </Label>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={resetStyle}
+              disabled={!font && !sizeInput.trim()}
+              title="بازگرداندن فونت و اندازه به حالت پیش‌فرض"
+              className="h-7 gap-1 rounded-lg px-2 text-[0.7rem] font-bold text-muted-foreground hover:text-foreground"
+            >
+              <RotateCcw className="size-3.5" />
+              پیش‌فرض
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {/* فونت‌های سازگار با نمایش ریاضی */}
+            <div className="space-y-1">
+              <Label
+                htmlFor="math-font-select"
+                className="text-[0.68rem] font-bold text-muted-foreground"
+              >
+                نوع فونت
+              </Label>
+              <Select
+                value={font ?? "default"}
+                onValueChange={(v) => setFont(v === "default" ? null : (v as MathFontKey))}
+              >
+                <SelectTrigger id="math-font-select" className="h-9 w-full rounded-lg text-xs font-bold">
+                  <SelectValue placeholder="فونت فرمول" />
+                </SelectTrigger>
+                <SelectContent dir="rtl">
+                  <SelectItem value="default" className="text-xs">
+                    پیش‌فرض (سریف ریاضی)
+                  </SelectItem>
+                  {MATH_FONT_OPTIONS.map((f) => (
+                    <SelectItem key={f.key} value={f.key} className="text-xs">
+                      {f.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {/* اندازه برحسب پیکسل */}
+            <div className="space-y-1">
+              <Label
+                htmlFor="math-size-input"
+                className="text-[0.68rem] font-bold text-muted-foreground"
+              >
+                اندازه (پیکسل)
+              </Label>
+              <div className="relative">
+                <Input
+                  id="math-size-input"
+                  type="number"
+                  dir="ltr"
+                  inputMode="numeric"
+                  min={MATH_SIZE_MIN}
+                  max={MATH_SIZE_MAX}
+                  step={1}
+                  value={sizeInput}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === "") {
+                      setSizeInput("");
+                      return;
+                    }
+                    const n = Math.round(Number(v));
+                    if (!Number.isFinite(n)) return;
+                    setSizeInput(String(Math.min(Math.max(n, MATH_SIZE_MIN), MATH_SIZE_MAX)));
+                  }}
+                  placeholder="پیش‌فرض"
+                  className="h-9 rounded-lg pe-9 text-left text-xs font-bold tabular-nums"
+                />
+                <span className="pointer-events-none absolute inset-y-0 end-2.5 flex items-center text-[0.65rem] font-bold text-muted-foreground">
+                  px
+                </span>
+              </div>
+              {/* اندازه‌های سریع */}
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                {MATH_SIZE_PRESETS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setSizeInput(String(p))}
+                    aria-pressed={size === p}
+                    title={`اندازه ${faDigits(p)} پیکسل`}
+                    className={
+                      "rounded-md border px-1.5 py-0.5 text-[0.62rem] font-bold tabular-nums transition-colors " +
+                      (size === p
+                        ? "border-teal-500/60 bg-teal-500/15 text-teal-700 dark:border-teal-400/50 dark:text-teal-300"
+                        : "border-foreground/10 text-muted-foreground hover:border-teal-500/40 hover:text-foreground dark:border-white/10")
+                    }
+                  >
+                    {faDigits(p)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <p className="text-[0.65rem] leading-5 text-muted-foreground">
+            این تنظیمات فقط به همین فرمول اعمال می‌شود — مستقل از متن اطراف و
+            سایر فرمول‌ها. حالت پیش‌فرض یعنی هم‌اندازه و هم‌فونت با بقیه‌ی
+            فرمول‌های متن.
+          </p>
+        </div>
+
         {/* پیش‌نمایش زنده */}
         <div className="space-y-1.5">
-          <Label className="text-[0.7rem] font-bold text-muted-foreground">
-            پیش‌نمایش (با ارقام فارسی — همان چیزی که کاربر می‌بیند)
-          </Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-[0.7rem] font-bold text-muted-foreground">
+              پیش‌نمایش (با ارقام فارسی — همان چیزی که کاربر می‌بیند)
+            </Label>
+            <span
+              className={
+                "rounded-md px-1.5 py-0.5 text-[0.62rem] font-bold tabular-nums " +
+                (isEmptyMathStyle(style)
+                  ? "bg-muted text-muted-foreground"
+                  : "bg-teal-500/10 text-teal-700 dark:text-teal-300")
+              }
+            >
+              {describeMathStyle(style)}
+            </span>
+          </div>
           <div
             dir="ltr"
             className="math-preview flex min-h-14 items-center justify-center overflow-x-auto rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] p-3 dark:border-white/[0.08] dark:bg-white/[0.02]"
           >
             {previewLatex ? (
               <div
-                className="math-preview"
+                dir="ltr"
+                className={"math-preview " + mathStyleClass(style)}
+                style={size ? { fontSize: `${size}px` } : undefined}
                 dangerouslySetInnerHTML={{
                   __html: latexToHtml(previewLatex, display),
                 }}

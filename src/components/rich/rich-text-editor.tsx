@@ -126,11 +126,19 @@ import {
 import { FontStylesheets } from "@/components/font-loader";
 import { latexToHtml } from "@/lib/math/render";
 import { processPaste } from "@/lib/math/paste";
+import {
+  normalizeMathFont,
+  normalizeMathSize,
+  type MathFontKey,
+  type MathStyle,
+} from "@/lib/math/style";
 import { faDigits } from "@/lib/fa";
 import {
   looksLikeRichHtml,
   plainTextToRichHtml,
   renderRichHtml,
+  richHtmlPlainText,
+  codePointLength,
 } from "@/lib/rich/rich-html";
 import { cleanPastedHtml } from "@/lib/rich/word-paste";
 import { uploadWithProgress } from "@/lib/upload-client";
@@ -141,7 +149,7 @@ import { cn } from "@/lib/utils";
 import { MathFormula } from "./extensions/math-node";
 import { RichBlockAttrs } from "./extensions/block-attrs";
 import { RICH_BASE_FONTS, type RichFontOption } from "./fonts";
-import { SPECIAL_CHAR_GROUPS } from "./special-chars";
+import { SPECIAL_CHAR_GROUPS, ZWNJ_CHAR } from "./special-chars";
 import { RichContent } from "./rich-content";
 
 import "./rich-text.css";
@@ -312,7 +320,9 @@ export function RichTextEditor({
     latex: string;
     display: boolean;
     pos: number | null;
-  }>({ open: false, latex: "", display: false, pos: null });
+    font: MathFontKey | null;
+    size: number | null;
+  }>({ open: false, latex: "", display: false, pos: null, font: null, size: null });
   const [pasteDlg, setPasteDlg] = React.useState<PasteDialogState | null>(null);
   const [plainDlg, setPlainDlg] = React.useState(false);
   const [plainText, setPlainText] = React.useState("");
@@ -360,8 +370,20 @@ export function RichTextEditor({
 
   /* — فراخوانی‌های پایدار برای تنظیمات ثابت ویرایشگر — */
   const openMathEditor = React.useCallback(
-    (latex: string, display: boolean, pos: number) => {
-      setMathDlg({ open: true, latex, display, pos });
+    (
+      latex: string,
+      display: boolean,
+      pos: number,
+      style: { font: MathFontKey | null; size: number | null },
+    ) => {
+      setMathDlg({
+        open: true,
+        latex,
+        display,
+        pos,
+        font: style?.font ?? null,
+        size: style?.size ?? null,
+      });
     },
     [],
   );
@@ -400,7 +422,11 @@ export function RichTextEditor({
       TableHeader,
       TableCell,
       ImageExt.configure({ inline: true, allowBase64: false }),
-      CharacterCount.configure({ limit: maxChars }),
+      CharacterCount.configure({
+        /* سقف سخت روی نویسه اعمال نمی‌شود — شمارش UTF-16 داخلی این افزونه
+         * نویسه‌های چندواحدی (ایموجی و…) را دوبار می‌شمارد؛ شمارش صحیح
+         * «کدپوینت یونیکد» با هشدار قرمز و اعتبارسنجی سرور انجام می‌شود. */
+      }),
       Placeholder.configure({
         placeholder: placeholder ?? "متن خود را بنویسید…",
         emptyEditorClass: "is-editor-empty",
@@ -536,7 +562,12 @@ export function RichTextEditor({
     characters: () => number;
   } | null;
   const wordCount = counts?.words() ?? 0;
-  const charCount = counts?.characters() ?? 0;
+  /* شمارش نویسه بر پایه‌ی کدپوینت یونیکد (نه واحد UTF-16) — پشتیبانی
+   * کامل UTF-8: ایموجی/نویسه‌های چندواحدی هرکدام دقیقاً یک نویسه شمرده
+   * می‌شوند؛ همان روش شمارش سمت سرور (richHtmlPlainText) به کار می‌رود. */
+  const charCount = codePointLength(
+    richHtmlPlainText(normalizeHtmlOut(editor.getHTML())),
+  );
   const overLimit = maxChars != null && charCount > maxChars;
 
   /* ————————————————————————— عملیات‌ها ————————————————————————— */
@@ -551,17 +582,26 @@ export function RichTextEditor({
         latex: String(sel.node.attrs.latex ?? ""),
         display: Boolean(sel.node.attrs.display),
         pos: sel.from,
+        font: normalizeMathFont(sel.node.attrs.font),
+        size: normalizeMathSize(sel.node.attrs.size),
       });
       return;
     }
-    setMathDlg({ open: true, latex: "", display, pos: null });
+    setMathDlg({
+      open: true,
+      latex: "",
+      display,
+      pos: null,
+      font: null,
+      size: null,
+    });
   };
 
-  const submitMath = (latex: string, display: boolean) => {
+  const submitMath = (latex: string, display: boolean, style: MathStyle) => {
     if (mathDlg.pos != null) {
-      chain().updateMathFormula(mathDlg.pos, latex, display).run();
+      chain().updateMathFormula(mathDlg.pos, latex, display, style).run();
     } else {
-      chain().insertMathFormula(latex, display).run();
+      chain().insertMathFormula(latex, display, style).run();
     }
     setMathDlg((s) => ({ ...s, open: false }));
   };
@@ -1106,10 +1146,10 @@ export function RichTextEditor({
                     <button
                       key={`${g.label}-${i}`}
                       type="button"
-                      title={`درج ${ch.trim() || "نیم‌فاصله"}`}
+                      title={ch === ZWNJ_CHAR ? "درج نیم‌فاصله" : `درج ${ch}`}
                       onClick={() => chain().insertContent(ch).run()}
                     >
-                      {ch === " ‌" ? "نیم‌فاصله" : ch}
+                      {ch === ZWNJ_CHAR ? "نیم‌فاصله" : ch}
                     </button>
                   ))}
                 </div>
@@ -1257,6 +1297,8 @@ export function RichTextEditor({
         mode={mathDlg.pos != null ? "edit" : "insert"}
         initialLatex={mathDlg.latex}
         initialDisplay={mathDlg.display}
+        initialFont={mathDlg.font}
+        initialSize={mathDlg.size}
         onSubmit={submitMath}
         onDelete={mathDlg.pos != null ? deleteMath : undefined}
       />

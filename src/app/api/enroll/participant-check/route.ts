@@ -14,7 +14,7 @@ import {
 import {
   clientIpOf,
   hitRate,
-  rateLimited,
+  rateLimitedResponse,
   rateStorageError,
   RATE_LIMITS,
 } from "@/lib/rate-limit";
@@ -55,7 +55,11 @@ export async function POST(req: NextRequest) {
       RATE_LIMITS.participantCheckIp
     );
     if (byIp.storageError) return rateStorageError();
-    if (byIp.exceeded) return rateLimited(byIp.retryAfterSec);
+    if (byIp.exceeded)
+      return rateLimitedResponse(
+        `تلاش‌های ناموفق زیاد بوده است؛ حدود ${byIp.retryAfterSec} ثانیه دیگر دوباره تلاش کنید.`,
+        { retryAfterSec: byIp.retryAfterSec }
+      );
 
     const body = await req.json().catch(() => null);
     const course =

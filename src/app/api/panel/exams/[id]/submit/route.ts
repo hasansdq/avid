@@ -14,8 +14,15 @@ import {
   optionPermutationForAttempt,
 } from "@/lib/exam-shuffle";
 
-import { isExamExpired, makeExamSnapshot, readExamSnapshot } from "@/lib/exam-snapshot";
+import {
+  attemptDeadlineMs,
+  EXAM_SUBMIT_GRACE_MS,
+  finalizeExpiredAttempt,
+  effectiveAttemptMeta,
+} from "@/lib/exam-attempt";
 import { answerFileSelect } from "@/lib/exam-attachments";
+
+import { readExamSnapshot } from "@/lib/exam-snapshot";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -53,7 +60,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     const exam = await db.exam
-      .findUnique({ where: { id }, select: { id: true, published: true, maxAttempts: true, shuffleOptions: true, shuffleQuestions: true, showReviewResult: true, durationMinutes: true, allowBack: true } })
+      .findUnique({ where: { id }, select: { id: true, published: true, maxAttempts: true, shuffleOptions: true, showReviewResult: true, durationMinutes: true } })
       .catch(() => null);
     if (!exam) {
       return NextResponse.json(
@@ -78,15 +85,43 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
 
-    const snapshot = readExamSnapshot(attempt.examSnapshot) ?? makeExamSnapshot(exam,
-      await db.examQuestion.findMany({ where: { examId: exam.id }, orderBy: [{ order: "asc" }, { id: "asc" }] }), true);
-    const questions = snapshot.questions;
-    const expired = isExamExpired(attempt.startedAt, snapshot.durationMinutes);
+    // ————— مرز زمانی قطعی سرور (کنترل پایان زمان در ثبت پاسخ) —————
+    // مدت از اسنپ‌شات لحظه‌ی شروع همین برگه محاسبه می‌شود؛ پس از پایان زمان
+    // + مهلت شبکه/بیدارشدن دستگاه، ثبت رد می‌شود و برگه با پاسخ‌های ذخیره‌شده
+    // (معمولاً خالی) خودکار بسته می‌شود — ثبتِ دیرهنگام دیگر ممکن نیست.
+    const deadlineMs = attemptDeadlineMs(attempt, exam.durationMinutes);
+    const nowMs = Date.now();
+    if (deadlineMs !== null && nowMs > deadlineMs + EXAM_SUBMIT_GRACE_MS) {
+      await finalizeExpiredAttempt(attempt.id, deadlineMs);
+      return NextResponse.json(
+        {
+          error:
+            "زمان این آزمون به پایان رسیده است؛ پاسخ‌های ارسالی پذیرفته نشد و پاسخ‌برگه بسته شد.",
+        },
+        { status: 403 }
+      );
+    }
 
+    // اسنپ‌شات تنظیمات لحظه‌ی شروع — ترتیب تصادفی و فهرست سوالات همین برگه؛
+    // تغییر سوییچ‌های تصادفی یا سوالات توسط مدیر حین آزمون، تصحیح این برگه
+    // را خراب نمی‌کند (برگه‌های قدیمی بدون اسنپ‌شات به تنظیم فعلی برمی‌گردند)
+    const attemptMeta = effectiveAttemptMeta(attempt);
+
+    const allQuestions = await db.examQuestion.findMany({
+      where: { examId: exam.id },
+      orderBy: { order: "asc" },
+    });
+    // فقط سوالات موجود در لحظه‌ی شروع همین برگه — حذف/افزودن مدیر بی‌اثر
+    const snapshotIds = Array.isArray(attemptMeta.questionIds)
+      ? new Set(attemptMeta.questionIds)
+      : null;
+    const questions = readExamSnapshot(attempt.examSnapshot)?.questions ?? (snapshotIds
+      ? allQuestions.filter((q) => snapshotIds.has(q.id))
+      : allQuestions);
 
     // فقط پاسخ‌های متناظر با سوالات واقعی همین آزمون نگه داشته می‌شود
     const validIds = new Set(questions.map((q) => q.id));
-    const rawAnswers = expired ? {} : body.answers as Record<string, unknown>;
+    const rawAnswers = body.answers as Record<string, unknown>;
     const answers: Record<string, unknown> = {};
     for (const [qid, value] of Object.entries(rawAnswers)) {
       if (!validIds.has(qid)) continue;
@@ -95,9 +130,10 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     // معکوس‌سازی ترتیب تصادفی گزینه‌ها — پاسخ چندگزینه‌ای کاربر به «اندیس اصلی»
     // برگردانده می‌شود تا تصحیح و ذخیره با گزینه‌های اصلی دیتابیس یکسان باشد.
-    if (snapshot.shuffleOptions === true) {
+    // سوییچِ مبنا از اسنپ‌شات لحظه‌ی شروع است — همان چیزی که کاربر دیده.
+    if (attemptMeta.shuffleOptions === true) {
       for (const q of questions) {
-        if (q.type !== "multiple_choice") continue;
+        if (q.type !== "multiple_choice" || !(q.id in answers)) continue;
         const opts = parseJsonField<QuestionOptions>(q.options, {}) as {
           options?: unknown;
         };
@@ -120,15 +156,22 @@ export async function POST(req: NextRequest, { params }: Params) {
       answer: parseJsonField<QuestionAnswer>(q.answer, {}),
     }));
 
-    const finishedAt = new Date();
+    // تاریخ پایان — اگر ثبت کمی پس از پایان زمان رسیده (داخل مهلت)،
+    // روی خودِ مرز زمانی ثبت می‌شود نه لحظه‌ی دیررس
+    const finishedAt =
+      deadlineMs !== null && nowMs > deadlineMs
+        ? new Date(deadlineMs)
+        : new Date();
     const finalized = await db.$transaction(async (tx) => {
       // Lock the exam before checking already completed attempts (including legacy abandoned sheets).
       await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
       const current = await tx.exam.findUnique({ where: { id: exam.id }, select: { maxAttempts: true } });
       if (!current || await tx.examAttempt.count({ where: { examId: exam.id, userId: session.id, finishedAt: { not: null } } }) >= current.maxAttempts) return null;
-      const locked = await tx.examAttempt.updateMany({ where: { id: attempt.id, userId: session.id, finishedAt: null }, data: { finishedAt, examSnapshot: JSON.stringify(snapshot) } });
+      const locked = await tx.examAttempt.updateMany({ where: { id: attempt.id, userId: session.id, finishedAt: null }, data: { finishedAt } });
       if (!locked.count) return null;
       const files = await tx.examAnswerFile.findMany({ where: { attemptId: attempt.id }, select: answerFileSelect });
+      const stored = await tx.examAttempt.findUniqueOrThrow({ where: { id: attempt.id }, select: { answers: true } });
+      Object.assign(answers, { ...parseJsonField<Record<string, unknown>>(stored.answers, {}), ...answers });
       const grade = gradeAttempt(gradingQuestions, answers, new Set(files.map((f) => f.questionId)));
       const initialGrades: Record<string, number> = {};
       for (const g of grade.perQuestion) initialGrades[g.questionId] = g.earned;
@@ -140,16 +183,19 @@ export async function POST(req: NextRequest, { params }: Params) {
       return { grade, updated, files, showCorrectAnswers: count >= current.maxAttempts };
     });
     if (!finalized) return NextResponse.json({ error: "پاسخ‌برگه قبلاً ثبت شده یا سقف دفعات شرکت تکمیل شده است." }, { status: 409 });
-    const { grade, updated, files } = finalized;
-    const showReviewResult = snapshot.showReviewResult && exam.showReviewResult;
-    const showCorrectAnswers = showReviewResult && finalized.showCorrectAnswers;
+    const { grade, updated, files, showCorrectAnswers } = finalized;
 
-    // برگه‌ی مرور — پاسخ کاربر + پاسخ صحیح هر سوال
+    // برگه‌ی مرور — پاسخ کاربر + پاسخ صحیح هر سوال.
+    // رفع افشای نتیجه: وقتی نمایش نتیجه خاموش است، نشان درست/نادرست،
+    // نمره‌ی هر سوال و پاسخ صحیح «از بک‌اند ارسال نمی‌شوند» (فقط پرچم
+    // pendingReview می‌ماند تا سوال تشریحی از عینیِ مخفی تفکیک شود).
+    const showReview = readExamSnapshot(attempt.examSnapshot)?.showReviewResult ?? exam.showReviewResult;
     const gradeByQuestion = new Map(
       grade.perQuestion.map((g) => [g.questionId, g])
     );
     const review = questions.map((q) => {
       const g = gradeByQuestion.get(q.id);
+      const pendingReview = (g?.correct ?? null) === null;
       return {
         id: q.id,
         type: q.type,
@@ -159,11 +205,14 @@ export async function POST(req: NextRequest, { params }: Params) {
         points: q.points,
         options: parseJsonField<QuestionOptions>(q.options, {}),
         userAnswer: answers[q.id] ?? null,
-        correct: showReviewResult ? g?.correct ?? null : null,
-        manualPending: g?.correct === null,
-        earned: showReviewResult ? g?.earned ?? 0 : 0,
+        correct: showReview ? (g?.correct ?? null) : null,
+        earned: showReview ? (g?.earned ?? 0) : 0,
+        pendingReview,
         answerFiles: files.filter((f) => f.questionId === q.id),
-        correctAnswer: showCorrectAnswers ? parseJsonField<QuestionAnswer>(q.answer, {}) : null,
+        correctAnswer:
+          showReview && showCorrectAnswers
+            ? parseJsonField<QuestionAnswer>(q.answer, {})
+            : null,
       };
     });
 
@@ -175,9 +224,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         totalPoints: grade.totalPoints,
         hasEssay: grade.hasEssay,
         finishedAt,
-        showCorrectAnswers,
-        showReviewResult,
-        expired,
+        showCorrectAnswers: showReview && showCorrectAnswers,
+        showReviewResult: showReview,
         review,
       },
       { headers: { "Cache-Control": "no-store" } }

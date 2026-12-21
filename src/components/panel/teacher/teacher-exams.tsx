@@ -9,6 +9,7 @@ import {
   Layers,
   Link as LinkIcon,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   Timer,
@@ -80,6 +81,12 @@ interface ExamForm {
   published: boolean;
   /** زمان شروع زمان‌دار (ISO) — خالی یعنی فعال بلافاصله */
   startsAt: string;
+  /** پایان بازه‌ی ورود (ISO) — خالی یعنی بدون محدودیت پایانی */
+  endsAt: string;
+  /** حداقل زمان اجباری ماندن روی هر سوال (ثانیه) — ۰ یعنی بدون محدودیت */
+  minSecondsPerQuestion: string;
+  /** امکان «مرور دوباره از سوال اول» (پیش‌فرض فعال) */
+  allowReviewRestart: boolean;
 }
 
 /* ————————————————— ثابت‌ها و ابزارهای محلی ————————————————— */
@@ -185,6 +192,9 @@ export function TeacherExamsSection() {
       showReviewResult: true,
       published: true,
       startsAt: "",
+      endsAt: "",
+      minSecondsPerQuestion: "5",
+      allowReviewRestart: true,
     });
     setDialogOpen(true);
   }
@@ -210,12 +220,21 @@ export function TeacherExamsSection() {
       startsAt: exam.startsAt
         ? new Date(exam.startsAt as unknown as string | Date).toISOString()
         : "",
+      endsAt: exam.endsAt
+        ? new Date(exam.endsAt as unknown as string | Date).toISOString()
+        : "",
+      minSecondsPerQuestion: String(exam.minSecondsPerQuestion ?? 5),
+      allowReviewRestart: exam.allowReviewRestart ?? true,
     });
     setDialogOpen(true);
   }
 
   const set = <K extends keyof ExamForm>(key: K, value: ExamForm[K]) =>
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
+
+  // قفل ویرایش حین برگزاری — کاربرانی همین حالا در حال پاسخ‌دهی‌اند؛
+  // فقط تغییر «وضعیت انتشار» مجاز است (سرور نیز همین را اعمال می‌کند)
+  const editLocked = !!editing && (editing._activeAttempts ?? 0) > 0;
 
   async function handleSave() {
     if (!form || saving) return;
@@ -255,6 +274,9 @@ export function TeacherExamsSection() {
         showReviewResult: form.showReviewResult,
         published: form.published,
         startsAt: form.startsAt,
+        endsAt: form.endsAt,
+        minSecondsPerQuestion: form.minSecondsPerQuestion,
+        allowReviewRestart: form.allowReviewRestart,
       });
       const res = editing
         ? await fetch(`/api/teacher/exams/${editing.id}`, {
@@ -302,11 +324,19 @@ export function TeacherExamsSection() {
           durationMinutes: exam.durationMinutes ?? 0,
           maxAttempts: exam.maxAttempts,
           allowBack: exam.allowBack ?? true,
+          shuffleQuestions: exam.shuffleQuestions ?? false,
+          shuffleOptions: exam.shuffleOptions ?? false,
+          showReviewResult: exam.showReviewResult ?? true,
           published: next,
-          // زمان‌بندی شروع باید در سوییچ انتشار حفظ شود (PATCH بازنویسی کامل است)
+          // زمان‌بندی‌ها و تنظیمات باید در سوییچ انتشار حفظ شوند (PATCH بازنویسی کامل است)
           startsAt: exam.startsAt
             ? new Date(exam.startsAt as unknown as string | Date).toISOString()
             : "",
+          endsAt: exam.endsAt
+            ? new Date(exam.endsAt as unknown as string | Date).toISOString()
+            : "",
+          minSecondsPerQuestion: exam.minSecondsPerQuestion ?? 5,
+          allowReviewRestart: exam.allowReviewRestart ?? true,
         }),
       });
       if (!res.ok) {
@@ -479,6 +509,24 @@ export function TeacherExamsSection() {
                       <ClipboardList className="size-3.5 text-violet-600 dark:text-violet-300" />
                       {faDigits(exam._count?.attempts ?? 0)} پاسخ‌برگه
                     </span>
+                    {/* شمار کاربران «در حال انجام آزمون» — پاسخ‌برگه‌های زنده؛
+                        وجود کاربر فعال یعنی ویرایش قفل است */}
+                    {(exam._activeAttempts ?? 0) > 0 ? (
+                      <span
+                        className="flex items-center gap-1.5 font-black text-teal-600 dark:text-teal-300"
+                        title="تا پایان برگزاری، ویرایش سوالات و تنظیمات قفل است (فقط تغییر انتشار مجاز است)"
+                      >
+                        <Lock
+                          className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400"
+                          aria-label="ویرایش قفل است"
+                        />
+                        <span
+                          className="size-1.5 animate-pulse rounded-full bg-teal-500 dark:bg-teal-400"
+                          aria-hidden
+                        />
+                        {faDigits(exam._activeAttempts ?? 0)} در حال آزمون
+                      </span>
+                    ) : null}
                     <span
                       className={cn(
                         "rounded-full border px-2 py-0.5 text-[0.6rem] font-black",
@@ -564,6 +612,32 @@ export function TeacherExamsSection() {
 
             {form ? (
               <div className="space-y-4">
+                {/* بنر قفل ویرایش حین برگزاری + سوییچ انتشارِ همیشه فعال */}
+                {editLocked ? (
+                  <div
+                    className="space-y-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 dark:border-amber-400/30 dark:bg-amber-400/10"
+                    role="alert"
+                  >
+                    <p className="flex items-start gap-2 text-xs font-black leading-5 text-amber-700 dark:text-amber-300">
+                      <Lock className="size-4 shrink-0" />
+                      هم‌اکنون {faDigits(editing?._activeAttempts ?? 0)} کاربر
+                      در حال پاسخ‌دهی به این آزمون است؛ تا پایان برگزاری، ویرایش
+                      تنظیمات و سوالات قفل است و فقط می‌توانید وضعیت انتشار را
+                      تغییر دهید (قطع/وصل ورود کاربران تازه).
+                    </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label className="text-xs">وضعیت انتشار</Label>
+                      <PublishSwitch
+                        published={form.published}
+                        onToggle={(next) => set("published", next)}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+                <fieldset
+                  disabled={editLocked}
+                  className="space-y-4 disabled:opacity-60"
+                >
                 <div className="space-y-2">
                   <Label htmlFor="texam-title">عنوان آزمون</Label>
                   <Input
@@ -721,7 +795,7 @@ export function TeacherExamsSection() {
                       صفر یعنی بدون محدودیت زمانی.
                     </p>
                   </div>
-                  <div className="space-y-2">
+                  <div className={cn("space-y-2", editLocked && "hidden")}>
                     <Label>وضعیت انتشار</Label>
                     <div className="flex h-10 items-center">
                       <PublishSwitch
@@ -732,18 +806,59 @@ export function TeacherExamsSection() {
                   </div>
                 </div>
 
-                {/* زمان شروع زمان‌دار (اختیاری) — تقویم شمسی + ساعت تهران */}
-                <JalaliDateTimeField
-                  id="texam-starts-at"
-                  label="زمان شروع آزمون (اختیاری — به وقت تهران)"
-                  value={form.startsAt}
-                  onChange={(v) => set("startsAt", v)}
-                />
-                <p className="-mt-1 text-[0.7rem] leading-5 text-muted-foreground">
-                  خالی یعنی آزمون بلافاصله فعال است؛ اگر تعیین کنید، آزمون در پنل
-                  کاربر با تایمر معکوس نمایش داده می‌شود و فقط در همان لحظه قابل
-                  شروع خواهد بود.
-                </p>
+                {/* ————— بازه‌ی زمانی ورود به آزمون (شروع + پایان) ————— */}
+                <div className="space-y-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] p-3 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="size-4 text-teal-600 dark:text-teal-300" />
+                    <p className="text-xs font-black text-foreground">
+                      بازه‌ی زمانی ورود به آزمون (اختیاری — به وقت تهران)
+                    </p>
+                  </div>
+                  {/* زمان شروع زمان‌دار — با دکمه‌ی حذف، زمان‌بندی لغو و آزمون آنی فعال می‌شود */}
+                  <JalaliDateTimeField
+                    id="texam-starts-at"
+                    label="زمان شروع (خالی = فعال بلافاصله)"
+                    value={form.startsAt}
+                    onChange={(v) => set("startsAt", v)}
+                    onClear={() => set("startsAt", "")}
+                    clearLabel="لغو زمان شروع"
+                  />
+                  {/* پایان بازه‌ی ورود — خارج از بازه، شروع «نوبت جدید» ممکن نیست */}
+                  <JalaliDateTimeField
+                    id="texam-ends-at"
+                    label="پایان بازه‌ی ورود (خالی = بدون محدودیت پایانی)"
+                    value={form.endsAt}
+                    onChange={(v) => set("endsAt", v)}
+                    onClear={() => set("endsAt", "")}
+                    clearLabel="لغو پایان بازه"
+                  />
+                  <p className="text-[0.7rem] leading-5 text-muted-foreground">
+                    خارج از این بازه، کاربر نمی‌تواند نوبت جدیدی شروع کند؛ اما
+                    کسی که در میانه‌ی آزمون است، آزمونش را تا انتها تمام می‌کند و
+                    تایمر مدت آزمون متوقف نمی‌شود.
+                  </p>
+                </div>
+
+                {/* حداقل زمان اجباری ماندن روی هر سوال */}
+                <div className="space-y-2">
+                  <Label htmlFor="texam-min-seconds">
+                    حداقل زمان ماندن روی هر سوال (ثانیه)
+                  </Label>
+                  <Input
+                    id="texam-min-seconds"
+                    type="number"
+                    min={0}
+                    max={3600}
+                    step={1}
+                    value={form.minSecondsPerQuestion}
+                    onChange={(e) => set("minSecondsPerQuestion", e.target.value)}
+                    placeholder="۵"
+                  />
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    پیش‌فرض ۵ ثانیه؛ آزمون‌دهنده تا پایان شمارش معکوس روی دکمه‌ی
+                    «سوال بعدی» باید روی همان سوال بماند. صفر یعنی بدون محدودیت.
+                  </p>
+                </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="texam-max-attempts">حداکثر دفعات مجاز شرکت هر کاربر</Label>
@@ -841,6 +956,36 @@ export function TeacherExamsSection() {
                     </span>
                   </div>
                 </div>
+                {/* سوییچ: امکان «مرور دوباره از سوال اول» در سوال آخر */}
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                  <div className="min-w-0 space-y-0.5">
+                    <Label htmlFor="texam-review-restart" className="text-xs">
+                      مرور دوباره از سوال اول
+                    </Label>
+                    <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                      روشن (پیش‌فرض): با رسیدن به سوال آخر، دکمه‌ی «مرور دوباره از
+                      سوال اول» نمایش داده می‌شود · خاموش: بدون امکان مرور مجدد.
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <Switch
+                      id="texam-review-restart"
+                      checked={form.allowReviewRestart}
+                      onCheckedChange={(next) => set("allowReviewRestart", next)}
+                      aria-label="مرور دوباره از سوال اول"
+                    />
+                    <span
+                      className={cn(
+                        "whitespace-nowrap text-[0.6rem] font-black",
+                        form.allowReviewRestart
+                          ? "text-teal-600 dark:text-teal-300"
+                          : "text-amber-600 dark:text-amber-300"
+                      )}
+                    >
+                      {form.allowReviewRestart ? "فعال" : "غیرفعال"}
+                    </span>
+                  </div>
+                </div>
                 {/* سوییچ: نمایش درست/نادرست در مرور پاسخ‌ها */}
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
                   <div className="min-w-0 space-y-0.5">
@@ -871,6 +1016,7 @@ export function TeacherExamsSection() {
                     </span>
                   </div>
                 </div>
+                </fieldset>
               </div>
             ) : null}
 

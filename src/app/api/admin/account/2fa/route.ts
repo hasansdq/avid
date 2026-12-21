@@ -3,20 +3,20 @@ import { db } from "@/lib/db";
 import { requireAdmin, verifyPassword } from "@/lib/auth";
 import { bad, str } from "@/lib/api-helpers";
 import {
-  findActiveOtp,
   issueOtp,
   deleteActiveOtp,
   verifyOtpOnly,
-  OTP_RESEND_MS,
 } from "@/lib/user-auth";
 import { sendOtpSms } from "@/lib/sms";
+import { clientIpOf } from "@/lib/rate-limit";
 import {
-  clientIpOf,
-  hitRate,
-  rateLimited,
-  rateStorageError,
-  RATE_LIMITS,
-} from "@/lib/rate-limit";
+  otpSendFlow,
+  otpSendCommit,
+  otpGateResponse,
+  otpRawGate,
+  otpVerifyGate,
+  smsOutcomeOf,
+} from "@/lib/otp-gate";
 
 /**
  * PUT /api/admin/account/2fa — تنظیم تایید دومرحله‌ای پیامکی ورود مدیر.
@@ -78,72 +78,68 @@ export async function PUT(req: NextRequest) {
 
       // — مرحله‌ی ۱: بدون کد → صدور کد به شماره‌ی جدید (ذخیره‌ای در کار نیست) —
       if (!code) {
-        // محدودیت پایدارِ ارسال کد: به‌ازای شماره و IP
-        const byPhone = await hitRate(
-          `otp-req:p:${newPhone}`,
-          RATE_LIMITS.otpRequestPhone
-        );
-        const byIp = await hitRate(
-          `otp-req:ip:${clientIpOf(req)}`,
-          RATE_LIMITS.otpRequestIp
-        );
-        if (byPhone.storageError || byIp.storageError) {
-          // محدودکننده نتوانست شمارش را ذخیره/بخواند — بی‌صدا رها نمی‌شود
-          return rateStorageError();
-        }
-        if (byPhone.exceeded || byIp.exceeded) {
-          const r = byPhone.exceeded ? byPhone : byIp;
-          return rateLimited(r.retryAfterSec);
-        }
-        // محدودیت ارسال مجدد ۶۰ ثانیه‌ای برای همین شماره/هدف
-        const active = await findActiveOtp(newPhone, "admin_phone");
-        if (active && Date.now() - active.createdAt.getTime() < OTP_RESEND_MS) {
-          const waitSec = Math.ceil(
-            (OTP_RESEND_MS - (Date.now() - active.createdAt.getTime())) / 1000
-          );
-          return bad(
-            `کد تایید قبلی برای این شماره ارسال شده است؛ حدود ${waitSec} ثانیه دیگر دوباره تلاش کنید.`,
-            429
-          );
-        }
+        // دروازه‌ی یکپارچه‌ی OTP — همان سیاست همه‌ی مسیرها: محدودکننده‌ی خام
+        // هر IP، سهمیه‌ی ارسال شماره/IP (مصرف فقط با تحویل واقعی) و قفل
+        // اتمیک فاصله‌ی ارسال مجدد؛ زمان انتظار از سرور برمی‌گردد.
+        const flow = await otpSendFlow(req, newPhone);
+        if (!flow.ok) return otpGateResponse(flow.rejection);
 
         const { code: newCode } = await issueOtp(newPhone, "admin_phone");
         const sms = await sendOtpSms(newPhone, newCode);
 
+        const outcome = smsOutcomeOf(sms);
+        if (outcome === "failed") {
+          // کد هرگز به دست مدیر نرسید — حذف و رفع قفل برای تلاش مجدد فوری
+          await deleteActiveOtp(newPhone);
+        }
+        await otpSendCommit(newPhone, flow.ip, outcome);
+
         // حالت نمایشی (محیط توسعه بدون سرویس پیامکی): کد در پاسخ برمی‌گردد
-        const devCodeVisible =
-          sms.provider === "none" &&
-          process.env.NODE_ENV !== "production" &&
-          process.env.OTP_DEV_CODE !== "0";
-        if (devCodeVisible) {
+        if (outcome === "demo") {
           return NextResponse.json({
             ok: true,
             otpSent: true,
             phone: newPhone,
             demo: true,
             devCode: newCode,
+            resendInSec: flow.resendInSec,
           });
         }
 
-        if (!sms.delivered) {
-          // کد هرگز به دست مدیر نرسید — حذف تا قفل ۶۰ ثانیه‌ای مانع تلاش مجدد نشود
-          if (sms.provider !== "none") await deleteActiveOtp(newPhone);
+        if (outcome === "failed") {
           const message =
             sms.provider === "none"
               ? "سرویس پیامکی تنظیم نشده است؛ ابتدا از ماژول «پنل پیامکی» سرویس را پیکربندی کنید."
               : sms.error ?? "ارسال کد پیامکی ناموفق بود؛ لطفاً دوباره تلاش کنید.";
-          return NextResponse.json({ error: message }, { status: 502 });
+          return NextResponse.json(
+            { error: message, errorKind: "sms-failed" },
+            { status: 502, headers: { "Cache-Control": "no-store" } }
+          );
         }
 
-        return NextResponse.json({ ok: true, otpSent: true, phone: newPhone });
+        return NextResponse.json({
+          ok: true,
+          otpSent: true,
+          phone: newPhone,
+          resendInSec: flow.resendInSec,
+        });
       }
 
       // — مرحله‌ی ۲: با کد → تایید کدِ شماره‌ی جدید و سپس ذخیره —
+      // دروازه‌ی یکپارچه‌ی تلاش تایید (همان سیاست همه‌ی مسیرهای OTP):
+      // محدودکننده‌ی خام هر IP + سهمیه‌ی تلاش شماره/IP (اتمیک)؛
+      // درخواست‌های بدون کد فعال سهمیه مصرف نمی‌کنند.
+      const vIp = clientIpOf(req);
+      const vRaw = await otpRawGate("verify", vIp);
+      if (vRaw) return otpGateResponse(vRaw);
+      const vGate = await otpVerifyGate(newPhone, "admin_phone", vIp);
+      if (vGate) return otpGateResponse(vGate);
+
       const verified = await verifyOtpOnly(newPhone, code, "admin_phone");
       if (!verified.ok) {
         return NextResponse.json(
-          { error: verified.error },
-          { status: verified.status }
+          { error: verified.error, errorKind: "otp" },
+          { status: verified.status, headers: { "Cache-Control": "no-store" } }
         );
       }
     }

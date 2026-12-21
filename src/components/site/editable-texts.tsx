@@ -35,7 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FontStylesheets } from "@/components/font-loader";
 import { RichContent } from "@/components/rich/rich-content";
 import { RichTextField } from "@/components/rich/rich-text-field";
-import { isRichSiteTextKey } from "@/lib/rich/rich-html";
+import { isRichSiteTextKey, codePointLength } from "@/lib/rich/rich-html";
 import {
   findSiteTextSlot,
   siteTextMaxLen,
@@ -599,8 +599,15 @@ function SiteTextEditorDialog({
             <div className="flex items-center justify-between">
               <Label htmlFor="st-text">متن</Label>
               {isRich ? null : (
-                <span className="text-[0.7rem] tabular-nums text-muted-foreground">
-                  {text.length.toLocaleString("fa-IR")}/
+                <span
+                  className={cn(
+                    "text-[0.7rem] tabular-nums",
+                    codePointLength(text) > maxLen
+                      ? "font-bold text-destructive"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {codePointLength(text).toLocaleString("fa-IR")}/
                   {maxLen.toLocaleString("fa-IR")}
                 </span>
               )}
@@ -618,7 +625,6 @@ function SiteTextEditorDialog({
                 id="st-text"
                 dir="rtl"
                 value={text}
-                maxLength={maxLen}
                 onChange={(e) => setText(e.target.value)}
                 className="min-h-24 leading-7"
               />

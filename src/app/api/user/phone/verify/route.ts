@@ -7,13 +7,12 @@ import {
   type SessionUser,
 } from "@/lib/user-auth";
 import { requestSecure } from "@/lib/http";
+import { clientIpOf } from "@/lib/rate-limit";
 import {
-  clientIpOf,
-  hitRate,
-  rateLimited,
-  rateStorageError,
-  RATE_LIMITS,
-} from "@/lib/rate-limit";
+  otpRawGate,
+  otpVerifyGate,
+  otpGateResponse,
+} from "@/lib/otp-gate";
 
 /**
  * POST /api/user/phone/verify — مرحله‌ی تایید شماره موبایل فرم یکپارچه‌ی
@@ -28,9 +27,10 @@ import {
  *    ثبت‌نام (نام، نام خانوادگی، کد ملی اختیاری) بدون کد دوباره تکمیل شود
  *    { ok, isNew: true, pendingToken }
  *
- * مشخصات (firstName/lastName/nationalId) اختیاری‌اند؛ اگر کامل ارسال شوند
- * حساب بلافاصله ساخته می‌شود ( سازگار با فراخوانی مستقیم).
- * کاربر مسدود پس از مصرف کد، ۴۰۳ می‌گیرد.
+ * محدودیت تلاش تایید (یکپارچه — otp-gate.ts): هر تلاش واقعی (کدِ فعال
+ * موجود) به‌صورت اتمیک در شمارنده‌ی شماره (۲۰ در ۱۵ دقیقه) و IP (۳۰۰ در
+ * ۱۵ دقیقه) ثبت می‌شود؛ درخواست‌های بدون کد فعال سهمیه مصرف نمی‌کنند و
+ * محدودکننده‌ی خام هر IP (۶۰۰/ساعت) همه‌ی درخواست‌ها را می‌شمارد.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -49,34 +49,26 @@ export async function POST(req: NextRequest) {
 
     if (!/^09\d{9}$/.test(phone)) {
       return NextResponse.json(
-        { error: "شماره موبایل معتبر نیست." },
-        { status: 400 }
+        { error: "شماره موبایل معتبر نیست.", errorKind: "validation" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
     if (code.length !== 6) {
       return NextResponse.json(
-        { error: "کد تایید ۶ رقمی را کامل وارد کنید." },
-        { status: 400 }
+        {
+          error: "کد تایید ۶ رقمی را کامل وارد کنید.",
+          errorKind: "validation",
+        },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    // — محدودیت پایدارِ تایید: به‌ازای شماره و IP (شمارنده مانَدگار) —
-    const byPhone = await hitRate(
-      `otp-verify:p:${phone}`,
-      RATE_LIMITS.otpVerifyPhone
-    );
-    const byIp = await hitRate(
-      `otp-verify:ip:${clientIpOf(req)}`,
-      RATE_LIMITS.otpVerifyIp
-    );
-    if (byPhone.storageError || byIp.storageError) {
-      // محدودکننده نتوانست شمارش را ذخیره/بخواند — بی‌صدا رها نمی‌شود
-      return rateStorageError();
-    }
-    if (byPhone.exceeded || byIp.exceeded) {
-      const r = byPhone.exceeded ? byPhone : byIp;
-      return rateLimited(r.retryAfterSec);
-    }
+    // — دروازه‌ی یکپارچه‌ی تایید: خام + سهمیه‌ی تلاش (شماره + IP) —
+    const ip = clientIpOf(req);
+    const raw = await otpRawGate("verify", ip);
+    if (raw) return otpGateResponse(raw);
+    const gate = await otpVerifyGate(phone, "user_auth", ip);
+    if (gate) return otpGateResponse(gate);
 
     const result = await verifyPhone(phone, code, {
       // مشخصات فقط وقتی ارسال شده‌اند به ساخت حساب مستقیم می‌انجامند
@@ -86,8 +78,8 @@ export async function POST(req: NextRequest) {
     });
     if (!result.ok) {
       return NextResponse.json(
-        { error: result.error },
-        { status: result.status }
+        { error: result.error, errorKind: "otp" },
+        { status: result.status, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -114,8 +106,9 @@ export async function POST(req: NextRequest) {
         {
           error:
             "حساب شما توسط مدیر مسدود شده است. برای پیگیری با پشتیبانی تماس بگیرید.",
+          errorKind: "blocked",
         },
-        { status: 403 }
+        { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -133,8 +126,11 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("phone verify error:", error);
     return NextResponse.json(
-      { error: "خطا در تایید کد. لطفاً دوباره تلاش کنید." },
-      { status: 500 }
+      {
+        error: "خطا در تایید کد. لطفاً دوباره تلاش کنید.",
+        errorKind: "server",
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

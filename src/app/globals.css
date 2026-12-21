@@ -355,6 +355,208 @@
   animation: spin-slow 22s linear infinite;
 }
 
+/* ============ بنر تخفیف — انیمیشن‌های بازطراحی‌شده ============
+ * همه‌ی انیمیشن‌ها فقط transform/opacity را انیمیت می‌کنند (کامپوزیت GPU)
+ * و در موبایل هم اجرا می‌شوند — با ذرات کمتر/ریزتر که از سمت کامپوننت
+ * تنظیم می‌شوند. prefers-reduced-motion در پایین فایل همه را خاموش می‌کند. */
+
+/* ———— نور براق عبوری (شین) — روی همه‌ی حالت‌ها ———— */
+@keyframes promo-sheen {
+  0% {
+    transform: translateX(470%) skewX(-14deg);
+  }
+  55%,
+  100% {
+    transform: translateX(0%) skewX(-14deg);
+  }
+}
+.promo-sheen {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  width: 34%;
+  left: -40%;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.09) 35%,
+    rgba(255, 255, 255, 0.26) 50%,
+    rgba(255, 255, 255, 0.09) 65%,
+    transparent 100%
+  );
+  animation: promo-sheen 5.6s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+  will-change: transform;
+}
+
+/* ———— ذرات کاغذ جشن — سقوط S-شکل در مسیر تمام‌قد بنر ———— */
+@keyframes promo-fall {
+  0% {
+    transform: translate3d(0, -100%, 0);
+    opacity: 0;
+  }
+  9% {
+    opacity: var(--promo-o, 0.9);
+  }
+  50% {
+    transform: translate3d(var(--promo-sway, 12px), 6%, 0);
+  }
+  88% {
+    opacity: var(--promo-o, 0.9);
+  }
+  100% {
+    transform: translate3d(calc(-1 * var(--promo-sway, 12px)), 112%, 0);
+    opacity: 0;
+  }
+}
+.promo-fall-track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  pointer-events: none;
+  animation: promo-fall 8s linear infinite;
+  will-change: transform, opacity;
+}
+/* خود ذره — چرخش مستقل درون مسیر */
+@keyframes promo-piece-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.promo-piece {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  animation: promo-piece-spin 2.6s linear infinite;
+  will-change: transform;
+}
+.promo-piece-rect {
+  border-radius: 1.5px;
+}
+.promo-piece-circle {
+  border-radius: 50%;
+}
+.promo-piece-strip {
+  border-radius: 2px;
+}
+
+/* ———— گوی‌های درخشش (حالت glow) ———— */
+@keyframes promo-orb {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(var(--promo-dx, 24px), var(--promo-dy, -10px), 0)
+      scale(1.22);
+    opacity: 0.66;
+  }
+}
+.promo-orb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: promo-orb 7s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* ———— حباب‌های درصد (حالت percent) — شناوری از پایین به بالا ———— */
+@keyframes promo-rise {
+  0% {
+    transform: translate3d(0, 105%, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--promo-o, 0.75);
+  }
+  84% {
+    opacity: var(--promo-o, 0.75);
+  }
+  100% {
+    transform: translate3d(var(--promo-sway, 10px), -105%, 0);
+    opacity: 0;
+  }
+}
+.promo-rise-track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  pointer-events: none;
+  animation: promo-rise 7s linear infinite;
+  will-change: transform, opacity;
+}
+.promo-bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* ———— ورود نرم محتوای بنر ———— */
+@keyframes promo-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.promo-enter {
+  animation: promo-enter 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation-delay: 0.06s;
+}
+
+/* ———— تیک ملایم ثانیه‌شمار ———— */
+@keyframes promo-tick {
+  0% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.promo-tick {
+  display: inline-block;
+  animation: promo-tick 0.9s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* ———— جهش کوچک آیکون «کپی شد» ———— */
+@keyframes promo-pop {
+  0% {
+    transform: scale(0.7);
+  }
+  55% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.promo-pop {
+  animation: promo-pop 0.34s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* موبایل — شین ملایم‌تر (نور کمتر در عرض کم) و حباب‌های درصد کمی درشت‌تر */
+@media (max-width: 767px) {
+  .promo-sheen {
+    opacity: 0.72;
+  }
+  .promo-bubble {
+    font-size: 1.15em;
+  }
+}
+
 /* شبکه تکنولوژیک — رنگ‌های متناسب با هر حالت */
 /* ———— پس‌زمینه‌ی «تکنولوژی ۱» — مدارهای الکترونیکی ———— */
 .tech-trace {
@@ -578,7 +780,15 @@
   .animate-hero-in,
   .animate-fade-in,
   .text-shine,
-  .chat-pop {
+  .chat-pop,
+  .promo-sheen,
+  .promo-fall-track,
+  .promo-piece,
+  .promo-orb,
+  .promo-rise-track,
+  .promo-enter,
+  .promo-tick,
+  .promo-pop {
     animation: none;
   }
   html {

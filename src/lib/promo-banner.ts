@@ -149,11 +149,25 @@ export function formatTehranJalali(utc: Date): string {
 
 /** بازه‌های مجاز ارتفاع بنر (پیکسل) — با پیش‌نمایش خوانا */
 export const PROMO_DESKTOP_HEIGHT_MIN = 40;
-export const PROMO_DESKTOP_HEIGHT_MAX = 72;
+export const PROMO_DESKTOP_HEIGHT_MAX = 88;
 export const PROMO_MOBILE_HEIGHT_MIN = 56;
-export const PROMO_MOBILE_HEIGHT_MAX = 96;
-export const PROMO_IMAGE_WIDTH_MIN = 100;
-export const PROMO_IMAGE_WIDTH_MAX = 260;
+export const PROMO_MOBILE_HEIGHT_MAX = 120;
+/** باکس تصویر دسکتاپ (پیکسل) */
+export const PROMO_IMAGE_WIDTH_MIN = 80;
+export const PROMO_IMAGE_WIDTH_MAX = 320;
+export const PROMO_IMAGE_HEIGHT_MIN = 24;
+export const PROMO_IMAGE_HEIGHT_MAX = 80;
+/** باکس تصویر موبایل (پیکسل) — ۰ یعنی بدون تصویر در موبایل */
+export const PROMO_MOBILE_IMAGE_WIDTH_MIN = 48;
+export const PROMO_MOBILE_IMAGE_WIDTH_MAX = 200;
+export const PROMO_MOBILE_IMAGE_HEIGHT_MIN = 24;
+export const PROMO_MOBILE_IMAGE_HEIGHT_MAX = 100;
+/** بزرگ‌نمایی خود تصویر داخل باکس (درصد) */
+export const PROMO_IMAGE_SCALE_MIN = 100;
+export const PROMO_IMAGE_SCALE_MAX = 250;
+/** نحوه‌ی جا شدن تصویر در باکس */
+export const PROMO_IMAGE_FITS = ["cover", "contain", "fill"] as const;
+export type PromoImageFit = (typeof PROMO_IMAGE_FITS)[number];
 
 /** اندازه‌ی مجاز متن‌ها (پیکسل) */
 export const PROMO_TEXT_SIZE_MIN = 10;

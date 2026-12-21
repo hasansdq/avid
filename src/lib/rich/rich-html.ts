@@ -22,6 +22,12 @@ import sanitizeHtml from "sanitize-html";
 import { Parser } from "htmlparser2";
 import { parseMathSegments } from "@/lib/math/segments";
 import { latexToHtml } from "@/lib/math/render";
+import {
+  applyMathStyleMarker,
+  normalizeMathFont,
+  normalizeMathSize,
+  type MathStyle,
+} from "@/lib/math/style";
 import { faDigits } from "@/lib/fa";
 
 /* ————————————————————————— ریجکس‌ها و ابزارهای متن ————————————————————————— */
@@ -50,10 +56,59 @@ export function decodeBasicEntities(s: string): string {
     .replace(/&amp;/g, "&");
 }
 
+/** طول رشته بر پایه‌ی «کدپوینت یونیکد» (نه واحد UTF-16) — پشتیبانی کامل
+ *  UTF-8: نویسه‌های چندواحدی (ایموجی، نمادهای خاص، فرم‌های فارسی) هرکدام
+ *  دقیقاً یک نویسه شمرده می‌شوند — همان شمارش کاربر در ویرایشگر. */
+export function codePointLength(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    // نیمه‌ی دوم جفت‌های جانشینی (ایموجی و…) شمرده نمی‌شود
+    const code = s.charCodeAt(i);
+    if (code >= 0xdc00 && code <= 0xdfff) continue;
+    n += 1;
+  }
+  return n;
+}
+
 /* ————————————————————————— برگه‌ی فرمول ریاضی ————————————————————————— */
 
-export function mathSpanHtml(latex: string, display: boolean): string {
-  return `<span data-math="1" data-display="${display ? "1" : "0"}">${escapeHtmlText(latex)}</span>`;
+/**
+ * برگه‌ی فرمول با تنظیمات نمایش اختصاصی:
+ *   <span data-math="1" data-display="0" data-font="sans" data-size="20">x^2</span>
+ * ویژگی‌های data-font/data-size فقط در صورت تنظیم صریح نوشته می‌شوند
+ * (داده‌های قبلی بدون آن‌ها کاملاً معتبرند).
+ */
+export function mathSpanHtml(
+  latex: string,
+  display: boolean,
+  style?: MathStyle | null,
+): string {
+  const font = normalizeMathFont(style?.font);
+  const size = normalizeMathSize(style?.size);
+  const attrs = [
+    `data-math="1"`,
+    `data-display="${display ? "1" : "0"}"`,
+    font ? `data-font="${font}"` : "",
+    size ? `data-size="${size}"` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `<span ${attrs}>${escapeHtmlText(latex)}</span>`;
+}
+
+/** پوشنده‌ی رندر فرمول — کلاس/استایل تنظیمات اختصاصی روی همان المان */
+function mathWrapOpen(display: boolean, style?: MathStyle | null): string {
+  const font = normalizeMathFont(style?.font);
+  const size = normalizeMathSize(style?.size);
+  const cls = [
+    display ? "math-display-wrap" : "math-inline",
+    font ? `math-font-${font}` : "",
+    size ? "math-sized" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const css = size ? ` style="font-size:${size}px"` : "";
+  return `<span dir="ltr" class="${cls}"${css}>`;
 }
 
 /* ————————————————————————— پاک‌سازی امن HTML غنی ————————————————————————— */
@@ -72,7 +127,7 @@ const RICH_ALLOWED_ATTRIBUTES: sanitizeHtml.IOptions["allowedAttributes"] = {
   a: ["href", "title", "target", "rel"],
   img: ["src", "alt", "title", "width", "height", "loading"],
   font: ["color", "size", "face"],
-  span: ["data-math", "data-display"],
+  span: ["data-math", "data-display", "data-font", "data-size"],
   td: ["colspan", "rowspan", "colwidth"],
   th: ["colspan", "rowspan", "colwidth"],
   col: ["span"],
@@ -150,14 +205,27 @@ export function sanitizeRichHtml(html: string): string {
  */
 function replaceMathSpans(cleanHtml: string): string {
   let out = "";
-  let formula: { depth: number; latex: string; display: boolean } | null = null;
+  let formula: {
+    depth: number;
+    latex: string;
+    display: boolean;
+    style: MathStyle;
+  } | null = null;
   let codeDepth = 0;
   const voidTags = new Set(["br", "hr", "img", "col"]);
   const parser = new Parser({
     onopentag(tag, attrs) {
       if (formula) { if (!voidTags.has(tag)) formula.depth++; return; }
       if (tag === "span" && attrs["data-math"] === "1") {
-        formula = { depth: 1, latex: "", display: attrs["data-display"] === "1" };
+        formula = {
+          depth: 1,
+          latex: "",
+          display: attrs["data-display"] === "1",
+          style: {
+            font: normalizeMathFont(attrs["data-font"]),
+            size: normalizeMathSize(attrs["data-size"]),
+          },
+        };
         return;
       }
       if (tag === "code") codeDepth++;
@@ -168,14 +236,25 @@ function replaceMathSpans(cleanHtml: string): string {
       if (codeDepth) { out += escapeHtmlText(value); return; }
       for (const part of parseMathSegments(value)) {
         if (part.type === "text") out += escapeHtmlText(part.value);
-        else out += `<span dir="ltr" class="${part.type === "display" ? "math-display-wrap" : "math-inline"}">${latexToHtml(part.latex, part.type === "display")}</span>`;
+        else {
+          out +=
+            mathWrapOpen(part.type === "display", {
+              font: part.font,
+              size: part.size,
+            }) +
+            latexToHtml(part.latex, part.type === "display") +
+            "</span>";
+        }
       }
     },
     onclosetag(tag) {
       if (voidTags.has(tag)) return;
       if (formula) {
         if (--formula.depth === 0) {
-          out += `<span dir="ltr" class="${formula.display ? "math-display-wrap" : "math-inline"}">${latexToHtml(formula.latex.trim(), formula.display)}</span>`;
+          out +=
+            mathWrapOpen(formula.display, formula.style) +
+            latexToHtml(formula.latex.trim(), formula.display) +
+            "</span>";
           formula = null;
         }
         return;
@@ -226,6 +305,7 @@ export function richHtmlToPlainText(
   let skipDepth = 0;
   let inMath = false;
   let mathDisplay = false;
+  let mathStyle: MathStyle = {};
   let mathText = "";
   const parser = new Parser(
     {
@@ -238,6 +318,10 @@ export function richHtmlToPlainText(
         if (tag === "span" && attrs["data-math"]) {
           inMath = true;
           mathDisplay = attrs["data-display"] === "1";
+          mathStyle = {
+            font: normalizeMathFont(attrs["data-font"]),
+            size: normalizeMathSize(attrs["data-size"]),
+          };
           mathText = "";
           return;
         }
@@ -261,8 +345,8 @@ export function richHtmlToPlainText(
           if (latex) {
             out += keepMath
               ? mathDisplay
-                ? `\n$$${latex}$$\n`
-                : `$${latex}$`
+                ? `\n$$${applyMathStyleMarker(latex, mathStyle)}$$\n`
+                : `$${applyMathStyleMarker(latex, mathStyle)}$`
               : latex;
           }
           inMath = false;
@@ -314,7 +398,10 @@ export function plainTextToRichHtml(text: string): string {
         .map((s) =>
           s.type === "text"
             ? escapeHtmlText(s.value).replace(/\n/g, "<br>")
-            : mathSpanHtml(s.latex, s.type === "display"),
+            : mathSpanHtml(s.latex, s.type === "display", {
+                font: s.font,
+                size: s.size,
+              }),
         )
         .join("");
       return `<p>${inner}</p>`;
@@ -382,13 +469,15 @@ export function parseRichText(
     if (opts.required || (opts.min ?? 0) > 0) return { ok: false, error: `${opts.field} الزامی است.` };
     return { ok: true, value: "" };
   }
-  if (opts.min != null && plain.length > 0 && plain.length < opts.min) {
+  // شمارش طول با کدپوینت یونیکد — هم‌ارز شمارش ویرایشگر (پشتیبانی کامل UTF-8)
+  const plainLen = codePointLength(plain);
+  if (opts.min != null && plainLen > 0 && plainLen < opts.min) {
     return {
       ok: false,
       error: `${opts.field} باید حداقل ${faDigits(opts.min)} نویسه باشد.`,
     };
   }
-  if (plain.length > opts.max) {
+  if (plainLen > opts.max) {
     return {
       ok: false,
       error: `${opts.field} حداکثر ${faDigits(opts.max)} نویسه می‌تواند داشته باشد (شمارش بدون کدهای قالب‌بندی).`,

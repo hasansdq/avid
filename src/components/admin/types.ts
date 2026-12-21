@@ -160,6 +160,8 @@ export type ExamWithStats = Exam & {
   /** پیوندهای چنددوره‌ای (accessType=course) — خالی/تعریف‌نشده = تک‌دوره‌ی قدیمی */
   courseLinks?: ExamCourseLinkInfo[];
   _count?: { questions: number; attempts: number };
+  /** شمار کاربران «در حال انجام» این آزمون (پاسخ‌برگه‌ی بدون پایان) */
+  _activeAttempts?: number;
 };
 
 /** ثبت‌نام + اقساط (پاسخ GET /api/admin/users/[id]) */

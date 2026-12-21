@@ -9,6 +9,7 @@
 
 import katex from "katex";
 import { latinToFaDigits } from "./persian";
+import { splitMathStyle } from "./style";
 
 /** حافظه‌ی محلی برای رندرهای تکراری (فهرست‌های طولانی) */
 const cache = new Map<string, string>();
@@ -32,7 +33,8 @@ function persianDigitsInOutput(html: string): string {
 
 /** رندر LaTeX به HTML با ارقام فارسی — سازگار با SSR و CSR */
 export function latexToHtml(latex: string, displayMode = false): string {
-  const src = (latex ?? "").trim();
+  // نشانه‌ی تنظیمات نمایش (%mf:…) هرگز نباید به KaTeX برسد — ایمنی مضاعف
+  const src = splitMathStyle((latex ?? "").trim()).latex;
   if (!src) return "";
   const key = (displayMode ? "D" : "I") + src;
   const hit = cache.get(key);

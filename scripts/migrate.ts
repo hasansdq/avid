@@ -27,6 +27,7 @@
  *     کامل کند؛ هیچ تغییری خارج از فایل‌های migration اعمال نمی‌شود.
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { Database } from "bun:sqlite";
 import {
   copyFileSync,
@@ -141,6 +142,28 @@ function tableCounts(db: Database): Record<string, number> {
     }
   }
   return out;
+}
+
+// Guard historical exam content, not just row counts. Use only columns
+// existing before migration so new additive columns do not cause false drift.
+type ExamContentProof = Record<string, { columns: string[]; digest: string }>;
+function examContentProof(path: string, previous?: ExamContentProof): ExamContentProof {
+  const db = new Database(path, { readonly: true });
+  const result: ExamContentProof = {};
+  const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+  try {
+    for (const table of ["Exam", "ExamQuestion", "ExamAttempt", "ExamAnswerFile", "ExamCourseLink"]) {
+      if (previous && !previous[table]) continue;
+      if (!previous && !appTables(db).includes(table)) continue;
+      const columns = previous?.[table]?.columns ?? sqliteRows<{ name: string }>(db, `PRAGMA table_info(${quote(table)})`).map(r => r.name);
+      const hash = createHash("sha256");
+      for (const row of db.query(`SELECT ${columns.map(quote).join(",")} FROM ${quote(table)} ORDER BY "id"`).iterate()) {
+        hash.update(JSON.stringify(row)); hash.update("\n");
+      }
+      result[table] = { columns, digest: hash.digest("hex") };
+    }
+    return result;
+  } finally { db.close(true); }
 }
 
 /**
@@ -453,6 +476,7 @@ async function reconcileFlow(): Promise<void> {
 
   // — تصویر لحظه‌ای متن‌های ویرایشگر مدادی — برای اثبات ماندگاری —
   const siteTextBefore = siteTextSnapshot(DB_PATH);
+  const examBefore = examContentProof(DB_PATH);
 
   // — گام ۲: شفا‌ی افزایشی ساختار (فقط افزودنِ جدول/ستون/ایندکس) —
   // این گام تضمین می‌کند ارجاع‌های ستونیِ مهاجرت‌های قدیمی (مثل
@@ -544,6 +568,16 @@ async function reconcileFlow(): Promise<void> {
     );
   }
   console.log("✔ ساختار دیتابیس دقیقاً با schema مطابق است.");
+
+  try {
+    const examAfter = examContentProof(DB_PATH, examBefore);
+    for (const [table, proof] of Object.entries(examBefore)) {
+      if (examAfter[table]?.digest !== proof.digest) throw new Error(table);
+    }
+    console.log("✔ پاسخ‌برگه‌ها، نمرات، سوالات و فایل‌های آزمون بدون تغییر حفظ شدند.");
+  } catch (error) {
+    abortWithRestore(backup, "محتوای اطلاعات آزمون در مهاجرت تغییر کرد؛ بکاپ بازگردانده شد.", String(error));
+  }
 
   // — گام ۴.۵: اثبات ماندگاری متن‌های سفارشی (SiteText) —
   // هیچ مهاجرت/بازیابی/شفایی نباید متن/رنگ/فونت/اندازه/مخفی‌بودنِ

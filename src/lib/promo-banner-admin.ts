@@ -8,10 +8,20 @@ import {
   PROMO_MOBILE_HEIGHT_MAX,
   PROMO_IMAGE_WIDTH_MIN,
   PROMO_IMAGE_WIDTH_MAX,
+  PROMO_IMAGE_HEIGHT_MIN,
+  PROMO_IMAGE_HEIGHT_MAX,
+  PROMO_MOBILE_IMAGE_WIDTH_MIN,
+  PROMO_MOBILE_IMAGE_WIDTH_MAX,
+  PROMO_MOBILE_IMAGE_HEIGHT_MIN,
+  PROMO_MOBILE_IMAGE_HEIGHT_MAX,
+  PROMO_IMAGE_SCALE_MIN,
+  PROMO_IMAGE_SCALE_MAX,
+  PROMO_IMAGE_FITS,
   PROMO_TEXT_SIZE_MIN,
   PROMO_TEXT_SIZE_MAX,
   PROMO_PAGES,
   isValidHexColor,
+  type PromoImageFit,
   type PromoPageKey,
 } from "@/lib/promo-banner";
 
@@ -27,6 +37,11 @@ export interface PromoBannerInput {
   desktopHeight: number;
   mobileHeight: number;
   desktopImageWidth: number;
+  desktopImageHeight: number;
+  mobileImageWidth: number;
+  mobileImageHeight: number;
+  imageFit: PromoImageFit;
+  imageScale: number;
   bgColor: string;
   textColor: string;
   accentColor: string;
@@ -100,7 +115,23 @@ export async function parseBanner(
 
   const desktopHeight = clamp(int(body.desktopHeight, 48), PROMO_DESKTOP_HEIGHT_MIN, PROMO_DESKTOP_HEIGHT_MAX);
   const mobileHeight = clamp(int(body.mobileHeight, 64), PROMO_MOBILE_HEIGHT_MIN, PROMO_MOBILE_HEIGHT_MAX);
+
+  // — باکس تصویر: عرض/ارتفاع مستقل دسکتاپ + باکس اختیاری موبایل —
   const desktopImageWidth = clamp(int(body.desktopImageWidth, 160), PROMO_IMAGE_WIDTH_MIN, PROMO_IMAGE_WIDTH_MAX);
+  // ارتفاع باکس دسکتاپ هرگز از ارتفاع خود بنر بیشتر نمی‌شود (با حاشیه‌ی امن)
+  const desktopImageHeight = clamp(
+    int(body.desktopImageHeight, Math.max(PROMO_IMAGE_HEIGHT_MIN, desktopHeight - 12)),
+    PROMO_IMAGE_HEIGHT_MIN,
+    Math.min(PROMO_IMAGE_HEIGHT_MAX, desktopHeight - 4),
+  );
+  // موبایل: ۰/۰ = بدون تصویر (رفتار پیش‌فرض)؛ هر دو بعد باید مثبت باشند تا نمایش داده شود
+  const mobileImageWidth = clamp(int(body.mobileImageWidth, 0), 0, PROMO_MOBILE_IMAGE_WIDTH_MAX);
+  const mobileImageHeight = clamp(int(body.mobileImageHeight, 0), 0, PROMO_MOBILE_IMAGE_HEIGHT_MAX);
+  const imageFitRaw = str(body.imageFit);
+  const imageFit: PromoImageFit = (PROMO_IMAGE_FITS as readonly string[]).includes(imageFitRaw)
+    ? (imageFitRaw as PromoImageFit)
+    : "cover";
+  const imageScale = clamp(int(body.imageScale, 100), PROMO_IMAGE_SCALE_MIN, PROMO_IMAGE_SCALE_MAX);
 
   const colorFields: [keyof PromoBannerInput, unknown][] = [
     ["bgColor", body.bgColor],
@@ -172,6 +203,11 @@ export async function parseBanner(
     desktopHeight,
     mobileHeight,
     desktopImageWidth,
+    desktopImageHeight,
+    mobileImageWidth: mobileImageWidth < PROMO_MOBILE_IMAGE_WIDTH_MIN ? 0 : mobileImageWidth,
+    mobileImageHeight: mobileImageHeight < PROMO_MOBILE_IMAGE_HEIGHT_MIN ? 0 : mobileImageHeight,
+    imageFit,
+    imageScale,
     bgColor: colors.bgColor!,
     textColor: colors.textColor!,
     accentColor: colors.accentColor!,

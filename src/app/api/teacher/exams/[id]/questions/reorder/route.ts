@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireTeacher } from "@/lib/teacher";
 import { bad } from "@/lib/api-helpers";
+import {
+  countLiveAttempts,
+  liveAttemptsLockedMessage,
+} from "@/lib/exam-attempt";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -21,6 +25,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       .catch(() => null);
     if (!exam || exam.creatorId !== teacher.id)
       return bad("آزمون موردنظر یافت نشد یا متعلق به شما نیست.", 404);
+
+    // قفل تغییر ترتیب سوالات حین برگزاری
+    const live = await countLiveAttempts(id);
+    if (live > 0) return bad(liveAttemptsLockedMessage(live), 423);
 
     const body = (await req.json().catch(() => null)) as {
       ids?: unknown;

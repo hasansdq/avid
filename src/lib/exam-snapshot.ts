@@ -8,6 +8,8 @@ export type ExamSnapshot = {
   shuffleOptions: boolean;
   showReviewResult: boolean;
   questions: ExamQuestion[];
+  minSecondsPerQuestion?: number;
+  allowReviewRestart?: boolean;
 };
 
 export function readExamSnapshot(value: string | null | undefined): ExamSnapshot | null {
@@ -31,6 +33,8 @@ export function makeExamSnapshot(
     shuffleOptions: !legacy && exam.shuffleOptions,
     showReviewResult: exam.showReviewResult,
     questions,
+    minSecondsPerQuestion: exam.minSecondsPerQuestion,
+    allowReviewRestart: exam.allowReviewRestart,
   };
 }
 

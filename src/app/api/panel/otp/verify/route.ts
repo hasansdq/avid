@@ -5,13 +5,12 @@ import {
   withUserCookie,
 } from "@/lib/user-auth";
 import { requestSecure } from "@/lib/http";
+import { clientIpOf } from "@/lib/rate-limit";
 import {
-  clientIpOf,
-  hitRate,
-  rateLimited,
-  rateStorageError,
-  RATE_LIMITS,
-} from "@/lib/rate-limit";
+  otpRawGate,
+  otpVerifyGate,
+  otpGateResponse,
+} from "@/lib/otp-gate";
 
 /**
  * POST /api/panel/otp/verify — تایید کد و ورود به پنل کاربر.
@@ -21,6 +20,10 @@ import {
  * حساب باید از قبل وجود داشته باشد (ایجاد حساب فقط از مسیر ثبت‌نام
  * دوره انجام می‌شود). کاربر مسدود پس از مصرف کد، ۴۰۳ می‌گیرد.
  * با موفقیت، نشست در کوکی avid_user ست می‌شود (مثل مسیر ثبت‌نام).
+ *
+ * محدودیت تلاش تایید (یکپارچه — otp-gate.ts): هر تلاش واقعی به‌صورت
+ * اتمیک در شمارنده‌ی شماره (۲۰ در ۱۵ دقیقه) و IP (۳۰۰ در ۱۵ دقیقه)
+ * ثبت می‌شود؛ درخواست‌های بدون کد فعال سهمیه مصرف نمی‌کنند.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -32,40 +35,32 @@ export async function POST(req: NextRequest) {
 
     if (!/^09\d{9}$/.test(phone)) {
       return NextResponse.json(
-        { error: "شماره موبایل معتبر نیست." },
-        { status: 400 }
+        { error: "شماره موبایل معتبر نیست.", errorKind: "validation" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
     if (code.length !== 6) {
       return NextResponse.json(
-        { error: "کد تایید ۶ رقمی را کامل وارد کنید." },
-        { status: 400 }
+        {
+          error: "کد تایید ۶ رقمی را کامل وارد کنید.",
+          errorKind: "validation",
+        },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    // — محدودیت پایدارِ تایید: به‌ازای شماره و IP —
-    const byPhone = await hitRate(
-      `otp-verify:p:${phone}`,
-      RATE_LIMITS.otpVerifyPhone
-    );
-    const byIp = await hitRate(
-      `otp-verify:ip:${clientIpOf(req)}`,
-      RATE_LIMITS.otpVerifyIp
-    );
-    if (byPhone.storageError || byIp.storageError) {
-      // محدودکننده نتوانست شمارش را ذخیره/بخواند — بی‌صدا رها نمی‌شود
-      return rateStorageError();
-    }
-    if (byPhone.exceeded || byIp.exceeded) {
-      const r = byPhone.exceeded ? byPhone : byIp;
-      return rateLimited(r.retryAfterSec);
-    }
+    // — دروازه‌ی یکپارچه‌ی تایید: خام + سهمیه‌ی تلاش (شماره + IP) —
+    const ip = clientIpOf(req);
+    const raw = await otpRawGate("verify", ip);
+    if (raw) return otpGateResponse(raw);
+    const gate = await otpVerifyGate(phone, "panel_login", ip);
+    if (gate) return otpGateResponse(gate);
 
     const result = await verifyOtpLogin(phone, code, "panel_login");
     if (!result.ok) {
       return NextResponse.json(
-        { error: result.error },
-        { status: result.status }
+        { error: result.error, errorKind: "otp" },
+        { status: result.status, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -75,22 +70,26 @@ export async function POST(req: NextRequest) {
         {
           error:
             "حساب شما توسط مدیر مسدود شده است. برای پیگیری با پشتیبانی تماس بگیرید.",
+          errorKind: "blocked",
         },
-        { status: 403 }
+        { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }
 
     const user = result.user;
     const session = await createUserSession(user.id);
     return withUserCookie(
-      NextResponse.json({
-        ok: true,
-        user: {
-          firstName: user.firstName,
-          lastName: user.lastName,
-          phone: user.phone,
+      NextResponse.json(
+        {
+          ok: true,
+          user: {
+            firstName: user.firstName,
+            lastName: user.lastName,
+            phone: user.phone,
+          },
         },
-      }),
+        { headers: { "Cache-Control": "no-store" } }
+      ),
       session.token,
       session.maxAge,
       requestSecure(req)
@@ -98,8 +97,11 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("panel otp verify error:", error);
     return NextResponse.json(
-      { error: "خطا در تایید کد. لطفاً دوباره تلاش کنید." },
-      { status: 500 }
+      {
+        error: "خطا در تایید کد. لطفاً دوباره تلاش کنید.",
+        errorKind: "server",
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

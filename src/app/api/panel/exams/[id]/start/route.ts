@@ -7,10 +7,18 @@ import {
   type QuestionOptions,
 } from "@/lib/exam";
 import {
+  mapOriginalAnswerToDisplayed,
   optionPermutationForAttempt,
   orderQuestionsForAttempt,
 } from "@/lib/exam-shuffle";
 
+import {
+  attemptDeadlineMs,
+  buildAttemptMeta,
+  EXAM_SUBMIT_GRACE_MS,
+  finalizeExpiredAttempt,
+  effectiveAttemptMeta,
+} from "@/lib/exam-attempt";
 import { makeExamSnapshot, readExamSnapshot } from "@/lib/exam-snapshot";
 import { answerFileSelect } from "@/lib/exam-attachments";
 import { getExamUploadLimits } from "@/lib/exam-attachments-server";
@@ -65,6 +73,11 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
 
+    // پایان بازه‌ی ورود — «نوبت جدید» بسته است؛ اما پاسخ‌برگه‌ی فعال
+    // (در جریان) همیشه قابل ادامه است تا کاربر بتواند آزمونش را تمام کند.
+    // چک قطعی داخل تراکنش انجام می‌شود (ضد شرایط مسابقه‌ای) و خطای آن
+    // در catch بیرونی به پاسخ ۴۰۳ تبدیل می‌شود.
+
     const body = (await req.json().catch(() => null)) as {
       password?: unknown;
     } | null;
@@ -106,11 +119,12 @@ export async function POST(req: NextRequest, { params }: Params) {
           },
           select: { id: true },
         });
-      } else if (exam.course) {
+      } else {
+        if (!exam.course) return NextResponse.json({ error: "دسترسی مجاز نیست." }, { status: 403 });
         membership = await db.enrollment.findFirst({
           where: {
             ...baseWhere,
-            course: exam.course?.title ?? "__none__",
+            course: exam.course.title,
           },
           select: { id: true },
         });
@@ -142,49 +156,83 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
     }
 
-    // Capture question content and settings atomically with the attempt, before any display.
-    const started = await db.$transaction(async (tx) => {
+    const questions = await db.examQuestion.findMany({ where: { examId: exam.id }, orderBy: { order: "asc" } });
+
+    // Serialize creation on SQLite before counting; parallel starts cannot exceed the cap.
+    const attempt = await db.$transaction(async (tx) => {
       await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
-      const latest = await tx.exam.findUnique({ where: { id: exam.id } });
-      if (!latest?.published || (latest.startsAt && latest.startsAt.getTime() > Date.now())) return null;
+      const latest = await tx.exam.findUnique({ where: { id: exam.id },  });
+      if (!latest?.published) return null;
       const where = { userId: session.id, examId: exam.id };
       const finishedCount = await tx.examAttempt.count({ where: { ...where, finishedAt: { not: null } } });
       if (finishedCount >= latest.maxAttempts) return null;
-      const active = await tx.examAttempt.findFirst({ where: { ...where, finishedAt: null }, orderBy: { startedAt: "desc" } });
-      if (active) {
-        const previous = readExamSnapshot(active.examSnapshot);
-        if (previous) return { attempt: active, snapshot: previous };
-      } else if (await tx.examAttempt.count({ where }) >= latest.maxAttempts) return null;
-      const questions = await tx.examQuestion.findMany({ where: { examId: exam.id }, orderBy: [{ order: "asc" }, { id: "asc" }] });
-      if (!questions.length) return { empty: true } as const;
-      const snapshot = makeExamSnapshot(latest, questions, !!active);
-      const attempt = active
-        ? await tx.examAttempt.update({ where: { id: active.id }, data: { examSnapshot: JSON.stringify(snapshot) } })
-        : await tx.examAttempt.create({ data: { ...where, examSnapshot: JSON.stringify(snapshot) } });
-      return { attempt, snapshot };
+      const active = await tx.examAttempt.findFirst({ where: { ...where, finishedAt: null }, orderBy: { startedAt: "desc" }, select: { id: true, startedAt: true, meta: true, answers: true, examSnapshot: true } });
+      if (active) return active; // resume; never reset the timer or create a new attempt
+      // بازه‌ی ورود بسته شده و نوبت جدیدی در جریان نیست — داخل تراکنش هم
+      // چک می‌شود تا شرایط مسابقه‌ای (race) دور نزند
+      if (latest.startsAt && latest.startsAt.getTime() > Date.now()) throw new Error("ENTRY_WINDOW_CLOSED");
+      if (latest.endsAt && latest.endsAt.getTime() <= Date.now())
+        throw new Error("ENTRY_WINDOW_CLOSED");
+      const count = await tx.examAttempt.count({ where });
+      if (count >= latest.maxAttempts) return null;
+      // اسنپ‌شات تنظیمات لحظه‌ی شروع — ترتیب تصادفی، مدت و فهرست سوالات
+      // ثابت می‌ماند تا تغییر تنظیمات توسط مدیر حین آزمون اثری نداشته باشد
+      const currentQuestions = await tx.examQuestion.findMany({ where: { examId: exam.id }, orderBy: [{ order: "asc" }, { id: "asc" }] });
+      if (!currentQuestions.length) throw new Error("NO_QUESTIONS");
+      return tx.examAttempt.create({
+        data: {
+          ...where,
+          meta: buildAttemptMeta(latest, currentQuestions.map(q => q.id)),
+          examSnapshot: JSON.stringify(makeExamSnapshot(latest, currentQuestions)),
+        },
+        select: { id: true, startedAt: true, meta: true, answers: true, examSnapshot: true },
+      });
     });
-    if (!started) return NextResponse.json({ error: "آزمون در دسترس نیست یا تعداد دفعات مجاز شرکت به پایان رسیده است." }, { status: 409 });
-    if ("empty" in started) return NextResponse.json({ error: "این آزمون هنوز سؤال ندارد." }, { status: 409 });
-    const { attempt, snapshot } = started;
-    const questions = snapshot.questions;
+    if (attempt === null)
+      return NextResponse.json({ error: "تعداد دفعات مجاز شرکت در این آزمون به پایان رسیده است." }, { status: 409 });
+
+    // ————— مرز زمانی قطعی سرور —————
+    // برگه‌ی فعالِ منقضی (پایان زمان + مهلت گذشته) دیگر قابل ادامه نیست؛
+    // خودکار بسته می‌شود تا کاربر برای نوبت بعد آزاد شود. تایمر مدت آزمون
+    // از بازه‌ی ورود (startsAt/endsAt) جدا است و پایان بازه راه برگه را نمی‌بندد.
+    const attemptMeta = effectiveAttemptMeta(attempt);
+    const snapshot = readExamSnapshot(attempt.examSnapshot);
+    const deadlineMs = attemptDeadlineMs(attempt, exam.durationMinutes);
+    if (deadlineMs !== null && Date.now() > deadlineMs + EXAM_SUBMIT_GRACE_MS) {
+      await finalizeExpiredAttempt(attempt.id, deadlineMs);
+      return NextResponse.json(
+        {
+          error:
+            "زمان این آزمون به پایان رسیده است؛ پاسخ‌برگه‌ی شما بسته شد و پاسخ جدیدی پذیرفته نمی‌شود.",
+        },
+        { status: 403 }
+      );
+    }
     const [answerFiles, uploadLimits] = await Promise.all([
       db.examAnswerFile.findMany({ where: { attemptId: attempt.id }, select: answerFileSelect, orderBy: { createdAt: "asc" } }),
       getExamUploadLimits(),
     ]);
 
-    // ترتیب نمایش سوالات — تصادفی قطعی به ازای هر پاسخ‌برگه (در ادامه/تازه‌سازی ثابت)
+    // ترتیب نمایش سوالات — تصادفی قطعی به ازای هر پاسخ‌برگه (در ادامه/تازه‌سازی ثابت).
+    // مبنای «فعال بودن» همیشه اسنپ‌شات لحظه‌ی شروع همان برگه است (برگه‌های
+    // قدیمی بدون اسنپ‌شات به تنظیم فعلی آزمون برمی‌گردند) تا تغییر سوییچ
+    // مدیر حین آزمون، ترتیبِ دیده‌شده‌ی کاربر را عوض نکند.
+    const snapshotQuestions = Array.isArray(attemptMeta.questionIds)
+      ? questions.filter((q) => attemptMeta.questionIds!.includes(q.id))
+      : questions;
+    const sheetQuestions = snapshot?.questions ?? (snapshotQuestions.length > 0 ? snapshotQuestions : questions);
     const displayQuestions = orderQuestionsForAttempt(
-      questions,
+      sheetQuestions,
       attempt.id,
-      snapshot.shuffleQuestions === true
+      attemptMeta.shuffleQuestions === true
     );
 
     const panelQuestions: PanelQuestion[] = displayQuestions.map((q) => {
       const parsedOptions = parseJsonField<QuestionOptions>(q.options, {});
       // ترتیب تصادفی گزینه‌های چهارگزینه‌ای — نگاشت قطعی با بذر پاسخ‌برگه+سوال؛
       // پاسخ صحیح (اندیس اصلی) در دیتابیس دست‌نخورده می‌ماند و هنگام ثبت
-      // با همان نگاشت معکوس می‌شود.
-      if (q.type === "multiple_choice" && snapshot.shuffleOptions === true) {
+      // با همان نگاشت معکوس می‌شود. سوییچِ مبنا از اسنپ‌شات برگه خوانده می‌شود.
+      if (q.type === "multiple_choice" && attemptMeta.shuffleOptions === true) {
         const original = (parsedOptions as { options?: unknown }).options;
         if (Array.isArray(original) && original.length > 1) {
           const perm = optionPermutationForAttempt(
@@ -193,6 +241,12 @@ export async function POST(req: NextRequest, { params }: Params) {
             q.id,
             true
           );
+          // تصویر گزینه‌ها با همان جایگشت گزینه‌ها جابه‌جا می‌شود
+          const originalImages = (parsedOptions as { images?: unknown })
+            .images;
+          const hasImages =
+            Array.isArray(originalImages) &&
+            originalImages.some((s) => typeof s === "string" && s.trim());
           return {
             id: q.id,
             type: q.type as PanelQuestion["type"],
@@ -204,6 +258,18 @@ export async function POST(req: NextRequest, { params }: Params) {
             options: {
               ...(parsedOptions as Record<string, unknown>),
               options: perm.map((originalIndex) => original[originalIndex]),
+              ...(hasImages
+                ? {
+                    images: perm.map(
+                      (originalIndex) =>
+                        (Array.isArray(originalImages)
+                          ? typeof originalImages[originalIndex] === "string"
+                            ? originalImages[originalIndex]
+                            : ""
+                          : "")
+                    ),
+                  }
+                : {}),
             } as QuestionOptions,
           };
         }
@@ -220,27 +286,92 @@ export async function POST(req: NextRequest, { params }: Params) {
       };
     });
 
+    // ————— پاسخ‌های ذخیره‌شده (ذخیره‌ی خودکار حین آزمون) —————
+    // برای «ادامه‌ی آزمون» پس از خروج/قطعی اینترنت؛ پاسخ چندگزینه‌ای ذخیره‌شده
+    // در «فضای اصلی» است و این‌جا به «فضای نمایش» (گزینه‌های به‌هم‌ریخته‌ی
+    // همین کاربر) برگردانده می‌شود تا مستقیماً در ورودی‌ها نشان داده شود.
+    const storedAnswers = parseJsonField<Record<string, unknown>>(
+      attempt.answers,
+      {}
+    );
+    const questionById = new Map(sheetQuestions.map((q) => [q.id, q]));
+    const savedAnswers: Record<string, unknown> = {};
+    for (const [qid, value] of Object.entries(storedAnswers)) {
+      if (value === null || value === undefined) continue;
+      const q = questionById.get(qid);
+      if (!q) continue;
+      if (attemptMeta.shuffleOptions === true && q.type === "multiple_choice") {
+        const original = (parseJsonField<QuestionOptions>(q.options, {}) as {
+          options?: unknown;
+        }).options;
+        if (Array.isArray(original) && original.length > 1) {
+          const perm = optionPermutationForAttempt(
+            original.length,
+            attempt.id,
+            q.id,
+            true
+          );
+          savedAnswers[qid] = mapOriginalAnswerToDisplayed(value, perm);
+          continue;
+        }
+      }
+      savedAnswers[qid] = value;
+    }
+
+    // سوال جاریِ لحظه‌ی خروج — ادامه‌ی آزمون از همان سوال (نه لزوماً اول)
+    const resumeQuestionId =
+      typeof attemptMeta.lastQuestionId === "string" &&
+      displayQuestions.some((q) => q.id === attemptMeta.lastQuestionId)
+        ? attemptMeta.lastQuestionId
+        : null;
+
     return NextResponse.json(
       {
         attemptId: attempt.id,
         startedAt: attempt.startedAt,
-        serverNowMs: Date.now(),
         answerFiles,
         uploadLimits,
+        // پاسخ‌های ذخیره‌شده‌ی خودکار — برای بازیابی هنگام ادامه
+        savedAnswers,
+        saveRevision: attemptMeta.saveRevision ?? 0,
+        // سوال جاریِ لحظه‌ی آخرین ذخیره — null یعنی از سوال اول
+        resumeQuestionId,
+        // زمان قطعی سرور — مبنای ساعت مقاوم پلیر (مصون از ساعت کج دستگاه)
+        serverNowMs: Date.now(),
         exam: {
           id: exam.id,
           title: exam.title,
           description: exam.description,
-          durationMinutes: snapshot.durationMinutes,
-          allowBack: snapshot.allowBack,
+          // مدت از اسنپ‌شات لحظه‌ی شروع — تغییر مدت توسط مدیر حین آزمون
+          // تایمرِ همین برگه را جابه‌جا نمی‌کند
+          durationMinutes:
+            typeof attemptMeta.durationMinutes === "number"
+              ? attemptMeta.durationMinutes
+              : exam.durationMinutes,
+          allowBack: snapshot?.allowBack ?? exam.allowBack,
           courseTitle: exam.course?.title ?? null,
           classTitle: exam.class?.title ?? null,
+          // حداقل زمان اجباری ماندن روی هر سوال (ثانیه) — ۰ = بدون محدودیت
+          minSecondsPerQuestion: snapshot?.minSecondsPerQuestion ?? exam.minSecondsPerQuestion ?? 0,
+          // امکان «مرور دوباره از سوال اول» (پیش‌فرض فعال)
+          allowReviewRestart: snapshot?.allowReviewRestart ?? exam.allowReviewRestart,
         },
         questions: panelQuestions,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
+    // بازه‌ی ورود بسته شده — نوبت جدید ممکن نیست؛ پاسخ‌برگه‌ی فعال قابل ادامه است
+    if ((error as Error)?.message === "ENTRY_WINDOW_CLOSED") {
+      return NextResponse.json(
+        {
+          error:
+            "بازه‌ی ورود به این آزمون به پایان رسیده است؛ دیگر نمی‌توانید نوبت جدیدی شروع کنید.",
+        },
+        { status: 403 }
+      );
+    }
+    if ((error as Error)?.message === "NO_QUESTIONS") return NextResponse.json({ error: "این آزمون هنوز سؤال ندارد." }, { status: 409 });
     console.error("panel exam start error:", error);
     return NextResponse.json(
       { error: "خطا در شروع آزمون. لطفاً دوباره تلاش کنید." },

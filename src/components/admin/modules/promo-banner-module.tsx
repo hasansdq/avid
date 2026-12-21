@@ -48,6 +48,15 @@ import {
   PROMO_MOBILE_HEIGHT_MAX,
   PROMO_IMAGE_WIDTH_MIN,
   PROMO_IMAGE_WIDTH_MAX,
+  PROMO_IMAGE_HEIGHT_MIN,
+  PROMO_IMAGE_HEIGHT_MAX,
+  PROMO_MOBILE_IMAGE_WIDTH_MIN,
+  PROMO_MOBILE_IMAGE_WIDTH_MAX,
+  PROMO_MOBILE_IMAGE_HEIGHT_MIN,
+  PROMO_MOBILE_IMAGE_HEIGHT_MAX,
+  PROMO_IMAGE_SCALE_MIN,
+  PROMO_IMAGE_SCALE_MAX,
+  PROMO_IMAGE_FITS,
   PROMO_TEXT_SIZE_MIN,
   PROMO_TEXT_SIZE_MAX,
   formatTehranJalali,
@@ -91,6 +100,11 @@ interface PromoBannerRow {
   desktopHeight: number;
   mobileHeight: number;
   desktopImageWidth: number;
+  desktopImageHeight: number;
+  mobileImageWidth: number;
+  mobileImageHeight: number;
+  imageFit: string;
+  imageScale: number;
   bgColor: string;
   textColor: string;
   accentColor: string;
@@ -128,6 +142,12 @@ interface BannerForm {
   desktopHeight: string;
   mobileHeight: string;
   desktopImageWidth: string;
+  desktopImageHeight: string;
+  mobileImageWidth: string;
+  mobileImageHeight: string;
+  mobileImageEnabled: boolean;
+  imageFit: string;
+  imageScale: number;
   bgColor: string;
   textColor: string;
   accentColor: string;
@@ -184,6 +204,12 @@ function rowToForm(row: PromoBannerRow): BannerForm {
     desktopHeight: String(row.desktopHeight),
     mobileHeight: String(row.mobileHeight),
     desktopImageWidth: String(row.desktopImageWidth),
+    desktopImageHeight: String(row.desktopImageHeight),
+    mobileImageWidth: row.mobileImageWidth > 0 ? String(row.mobileImageWidth) : "96",
+    mobileImageHeight: row.mobileImageHeight > 0 ? String(row.mobileImageHeight) : "48",
+    mobileImageEnabled: row.mobileImageWidth > 0 && row.mobileImageHeight > 0,
+    imageFit: row.imageFit,
+    imageScale: row.imageScale,
     bgColor: row.bgColor,
     textColor: row.textColor,
     accentColor: row.accentColor,
@@ -220,6 +246,12 @@ function emptyForm(): BannerForm {
     desktopHeight: "48",
     mobileHeight: "64",
     desktopImageWidth: "160",
+    desktopImageHeight: "36",
+    mobileImageWidth: "96",
+    mobileImageHeight: "48",
+    mobileImageEnabled: false,
+    imageFit: "cover",
+    imageScale: 100,
     bgColor: "#0b5138",
     textColor: "#ffffff",
     accentColor: "#ffd166",
@@ -256,6 +288,25 @@ function formToPayload(form: BannerForm) {
     desktopHeight: clampInt(form.desktopHeight, PROMO_DESKTOP_HEIGHT_MIN, PROMO_DESKTOP_HEIGHT_MAX, 48),
     mobileHeight: clampInt(form.mobileHeight, PROMO_MOBILE_HEIGHT_MIN, PROMO_MOBILE_HEIGHT_MAX, 64),
     desktopImageWidth: clampInt(form.desktopImageWidth, PROMO_IMAGE_WIDTH_MIN, PROMO_IMAGE_WIDTH_MAX, 160),
+    desktopImageHeight: clampInt(
+      form.desktopImageHeight,
+      PROMO_IMAGE_HEIGHT_MIN,
+      Math.min(PROMO_IMAGE_HEIGHT_MAX, clampInt(form.desktopHeight, PROMO_DESKTOP_HEIGHT_MIN, PROMO_DESKTOP_HEIGHT_MAX, 48) - 4),
+      36,
+    ),
+    mobileImageWidth: form.mobileImageEnabled
+      ? clampInt(form.mobileImageWidth, PROMO_MOBILE_IMAGE_WIDTH_MIN, PROMO_MOBILE_IMAGE_WIDTH_MAX, 96)
+      : 0,
+    mobileImageHeight: form.mobileImageEnabled
+      ? clampInt(
+          form.mobileImageHeight,
+          PROMO_MOBILE_IMAGE_HEIGHT_MIN,
+          Math.min(PROMO_MOBILE_IMAGE_HEIGHT_MAX, clampInt(form.mobileHeight, PROMO_MOBILE_HEIGHT_MIN, PROMO_MOBILE_HEIGHT_MAX, 64) - 8),
+          48,
+        )
+      : 0,
+    imageFit: (PROMO_IMAGE_FITS as readonly string[]).includes(form.imageFit) ? form.imageFit : "cover",
+    imageScale: Math.min(PROMO_IMAGE_SCALE_MAX, Math.max(PROMO_IMAGE_SCALE_MIN, Math.round(form.imageScale) || 100)),
     bgColor: form.bgColor,
     textColor: form.textColor,
     accentColor: form.accentColor,
@@ -296,6 +347,23 @@ function BannerPreview({ form, variant }: { form: BannerForm; variant: "desktop"
       ? clampInt(form.desktopHeight, PROMO_DESKTOP_HEIGHT_MIN, PROMO_DESKTOP_HEIGHT_MAX, 48)
       : clampInt(form.mobileHeight, PROMO_MOBILE_HEIGHT_MIN, PROMO_MOBILE_HEIGHT_MAX, 64);
 
+  /** باکس تصویر با ابعاد شخصی‌سازی‌شده — در پیش‌نمایش ~نصف مقیاس */
+  const imgBox = (scale: number) => {
+    if (!form.imageUrl) return null;
+    if (variant === "desktop") {
+      const w = clampInt(form.desktopImageWidth, PROMO_IMAGE_WIDTH_MIN, PROMO_IMAGE_WIDTH_MAX, 160);
+      const h = clampInt(form.desktopImageHeight, PROMO_IMAGE_HEIGHT_MIN, PROMO_IMAGE_HEIGHT_MAX, 36);
+      return { w: Math.max(20, Math.round(w * scale)), h: Math.max(12, Math.round(Math.min(h, height - 4) * scale)), scale };
+    }
+    if (!form.mobileImageEnabled) return null;
+    const w = clampInt(form.mobileImageWidth, PROMO_MOBILE_IMAGE_WIDTH_MIN, PROMO_MOBILE_IMAGE_WIDTH_MAX, 96);
+    const h = clampInt(form.mobileImageHeight, PROMO_MOBILE_IMAGE_HEIGHT_MIN, PROMO_MOBILE_IMAGE_HEIGHT_MAX, 48);
+    return { w: Math.round(w * scale), h: Math.round(Math.min(h, height - 8) * scale), scale };
+  };
+  const box = imgBox(variant === "desktop" ? 0.5 : 0.7);
+  const fitClass =
+    form.imageFit === "contain" ? "object-contain" : form.imageFit === "fill" ? "object-fill" : "object-cover";
+
   const timerBoxes = (
     <div className="flex items-center gap-1">
       {["۰۵", "۰۸", "۲۴", "۱۰"].map((v, i) => (
@@ -325,15 +393,21 @@ function BannerPreview({ form, variant }: { form: BannerForm; variant: "desktop"
     >
       {variant === "desktop" ? (
         <div className="flex items-center gap-2 px-2" style={{ height }}>
-          {form.imageUrl ? (
+          {box ? (
             <span
-              className="relative shrink-0 overflow-hidden rounded-md"
-              style={{
-                width: clampInt(form.desktopImageWidth, PROMO_IMAGE_WIDTH_MIN, PROMO_IMAGE_WIDTH_MAX, 160) / 2,
-                height: Math.max(20, height / 2 - 4),
-              }}
+              className={`relative shrink-0 overflow-hidden rounded-md ring-1 ring-inset ring-white/15 ${fitClass}`}
+              style={{ width: box.w, height: box.h }}
             >
-              <Image src={form.imageUrl} alt="" fill sizes="160px" className="object-cover" />
+              <Image
+                src={form.imageUrl}
+                alt=""
+                fill
+                sizes="200px"
+                style={{
+                  objectPosition: form.imagePosition,
+                  transform: form.imageScale > 100 ? `scale(${form.imageScale / 100})` : undefined,
+                }}
+              />
             </span>
           ) : (
             <Megaphone className="size-4 shrink-0" style={{ color: form.accentColor }} />
@@ -368,6 +442,23 @@ function BannerPreview({ form, variant }: { form: BannerForm; variant: "desktop"
       ) : (
         <div className="flex w-full flex-col justify-center gap-1 px-2" style={{ minHeight: height }}>
           <div className="flex items-center gap-1">
+            {box ? (
+              <span
+                className={`relative shrink-0 overflow-hidden rounded ring-1 ring-inset ring-white/15 ${fitClass}`}
+                style={{ width: box.w, height: box.h }}
+              >
+                <Image
+                  src={form.imageUrl}
+                  alt=""
+                  fill
+                  sizes="120px"
+                  style={{
+                    objectPosition: form.imagePosition,
+                    transform: form.imageScale > 100 ? `scale(${form.imageScale / 100})` : undefined,
+                  }}
+                />
+              </span>
+            ) : null}
             <span
               className="min-w-0 flex-1 truncate font-black"
               style={{ fontSize: `${clampInt(form.mobileTitleSize, PROMO_TEXT_SIZE_MIN, PROMO_TEXT_SIZE_MAX, 13) - 2}px` }}
@@ -846,20 +937,20 @@ export function PromoBannersModule() {
                 {/* ————— تصویر ————— */}
                 <ImageUrlField
                   id="pb-image"
-                  label="تصویر جشنواره (دسکتاپ)"
+                  label="تصویر جشنواره"
                   value={form.imageUrl}
                   onChange={(v) => set("imageUrl", v)}
                   section="settings"
                   previewClassName="h-[48px] w-40"
                   previewAlt="پیش‌نمایش تصویر جشنواره"
-                  hint="تصویر اختصاصی جشنواره — فقط دسکتاپ، با عرض ثابت."
+                  hint="تصویر اختصاصی جشنواره — دسکتاپ همیشه (در صورت وجود)؛ موبایل با کلید «نمایش تصویر در موبایل»."
                 />
               </div>
 
               {/* ————— ظاهر ————— */}
               <div className="space-y-4 md:col-span-2">
                 <h4 className="text-sm font-black text-foreground">ظاهر و چیدمان</h4>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Field
                     label="ارتفاع دسکتاپ (px)"
                     htmlFor="pb-h-desktop"
@@ -889,19 +980,138 @@ export function PromoBannersModule() {
                     />
                   </Field>
                   <Field
-                    label="عرض تصویر دسکتاپ (px)"
-                    htmlFor="pb-img-w"
-                    hint={`بازه‌ی معتبر: ${faDigits(PROMO_IMAGE_WIDTH_MIN)} تا ${faDigits(PROMO_IMAGE_WIDTH_MAX)}`}
+                    label="نحوه‌ی جا شدن تصویر"
+                    hint="چطور خودِ تصویر داخل باکس قرار می‌گیرد."
+                  >
+                    <Select value={form.imageFit} onValueChange={(v) => set("imageFit", v)}>
+                      <SelectTrigger aria-label="نحوه‌ی جا شدن تصویر">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="cover">پرکردن باکس (برش هوشمند)</SelectItem>
+                        <SelectItem value="contain">نمایش کامل (بدون برش)</SelectItem>
+                        <SelectItem value="fill">کشیده‌شدن به اندازه‌ی باکس</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field
+                    label={`بزرگ‌نمایی تصویر — ${faDigits(form.imageScale)}٪`}
+                    hint={`از ${faDigits(PROMO_IMAGE_SCALE_MIN)} تا ${faDigits(PROMO_IMAGE_SCALE_MAX)}٪ — روی مرکز برش اعمال می‌شود.`}
                   >
                     <Input
-                      id="pb-img-w"
-                      type="number"
-                      min={PROMO_IMAGE_WIDTH_MIN}
-                      max={PROMO_IMAGE_WIDTH_MAX}
-                      value={form.desktopImageWidth}
-                      onChange={(e) => set("desktopImageWidth", e.target.value)}
+                      type="range"
+                      min={PROMO_IMAGE_SCALE_MIN}
+                      max={PROMO_IMAGE_SCALE_MAX}
+                      step={5}
+                      value={form.imageScale}
+                      onChange={(e) => set("imageScale", Number(e.target.value))}
+                      aria-label="بزرگ‌نمایی تصویر"
                     />
                   </Field>
+                </div>
+
+                {/* ————— باکس تصویر: ابعاد مستقل دسکتاپ/موبایل ————— */}
+                <div className="space-y-3 rounded-xl border border-border bg-foreground/[0.02] p-3 dark:bg-white/[0.03]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <Label className="text-sm font-bold">باکس تصویر جشنواره</Label>
+                      <p className="text-[0.65rem] leading-5 text-muted-foreground">
+                        عرض و ارتفاع باکس به‌صورت مستقل قابل تنظیم است؛ ارتفاع
+                        هرگز از ارتفاع خود بنر بزرگ‌تر نمی‌شود.
+                      </p>
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-foreground/[0.03] px-2.5 py-1.5 dark:bg-white/[0.04]">
+                      <Switch
+                        checked={form.mobileImageEnabled}
+                        onCheckedChange={(v) => set("mobileImageEnabled", v)}
+                        aria-label="نمایش تصویر در موبایل"
+                      />
+                      <span className="text-xs font-bold">نمایش تصویر در موبایل</span>
+                    </label>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Field
+                      label="عرض باکس دسکتاپ (px)"
+                      htmlFor="pb-img-w"
+                      hint={`${faDigits(PROMO_IMAGE_WIDTH_MIN)} تا ${faDigits(PROMO_IMAGE_WIDTH_MAX)}`}
+                    >
+                      <Input
+                        id="pb-img-w"
+                        type="number"
+                        min={PROMO_IMAGE_WIDTH_MIN}
+                        max={PROMO_IMAGE_WIDTH_MAX}
+                        value={form.desktopImageWidth}
+                        onChange={(e) => set("desktopImageWidth", e.target.value)}
+                      />
+                    </Field>
+                    <Field
+                      label="ارتفاع باکس دسکتاپ (px)"
+                      htmlFor="pb-img-h"
+                      hint={`${faDigits(PROMO_IMAGE_HEIGHT_MIN)} تا ${faDigits(
+                        Math.min(
+                          PROMO_IMAGE_HEIGHT_MAX,
+                          clampInt(form.desktopHeight, PROMO_DESKTOP_HEIGHT_MIN, PROMO_DESKTOP_HEIGHT_MAX, 48) - 4,
+                        ),
+                      )}`}
+                    >
+                      <Input
+                        id="pb-img-h"
+                        type="number"
+                        min={PROMO_IMAGE_HEIGHT_MIN}
+                        max={Math.min(
+                          PROMO_IMAGE_HEIGHT_MAX,
+                          clampInt(form.desktopHeight, PROMO_DESKTOP_HEIGHT_MIN, PROMO_DESKTOP_HEIGHT_MAX, 48) - 4,
+                        )}
+                        value={form.desktopImageHeight}
+                        onChange={(e) => set("desktopImageHeight", e.target.value)}
+                      />
+                    </Field>
+                    {form.mobileImageEnabled ? (
+                      <>
+                        <Field
+                          label="عرض باکس موبایل (px)"
+                          htmlFor="pb-img-mw"
+                          hint={`${faDigits(PROMO_MOBILE_IMAGE_WIDTH_MIN)} تا ${faDigits(PROMO_MOBILE_IMAGE_WIDTH_MAX)}`}
+                        >
+                          <Input
+                            id="pb-img-mw"
+                            type="number"
+                            min={PROMO_MOBILE_IMAGE_WIDTH_MIN}
+                            max={PROMO_MOBILE_IMAGE_WIDTH_MAX}
+                            value={form.mobileImageWidth}
+                            onChange={(e) => set("mobileImageWidth", e.target.value)}
+                          />
+                        </Field>
+                        <Field
+                          label="ارتفاع باکس موبایل (px)"
+                          htmlFor="pb-img-mh"
+                          hint={`${faDigits(PROMO_MOBILE_IMAGE_HEIGHT_MIN)} تا ${faDigits(
+                            Math.min(
+                              PROMO_MOBILE_IMAGE_HEIGHT_MAX,
+                              clampInt(form.mobileHeight, PROMO_MOBILE_HEIGHT_MIN, PROMO_MOBILE_HEIGHT_MAX, 64) - 8,
+                            ),
+                          )}`}
+                        >
+                          <Input
+                            id="pb-img-mh"
+                            type="number"
+                            min={PROMO_MOBILE_IMAGE_HEIGHT_MIN}
+                            max={Math.min(
+                              PROMO_MOBILE_IMAGE_HEIGHT_MAX,
+                              clampInt(form.mobileHeight, PROMO_MOBILE_HEIGHT_MIN, PROMO_MOBILE_HEIGHT_MAX, 64) - 8,
+                            )}
+                            value={form.mobileImageHeight}
+                            onChange={(e) => set("mobileImageHeight", e.target.value)}
+                          />
+                        </Field>
+                      </>
+                    ) : (
+                      <p className="self-center text-[0.65rem] leading-5 text-muted-foreground sm:col-span-2">
+                        در موبایل تصویری نمایش داده نمی‌شود — با روشن‌کردن «نمایش
+                        تصویر در موبایل»، ابعاد باکس موبایل هم قابل تنظیم می‌شود.
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-4">

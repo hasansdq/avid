@@ -139,6 +139,15 @@ export async function GET(req: NextRequest) {
           // آزمون زمان‌دار — تا رسیدن لحظه‌ی شروع قابل شروع نیست (تایمر معکوس نمایش داده می‌شود)
           const notYetOpen =
             e.startsAt !== null && new Date(e.startsAt).getTime() > serverNowMs;
+          // بازه‌ی ورود — پایان بازه رسیده و ورود «نوبت جدید» بسته است
+          // (پاسخ‌برگه‌ی فعال همیشه قابل ادامه است)
+          const entryClosed =
+            e.endsAt !== null && new Date(e.endsAt).getTime() <= serverNowMs;
+          const examAttempts = attempts.filter((a) => a.examId === e.id);
+          const finishedCount = examAttempts.filter(
+            (a) => a.finishedAt !== null
+          ).length;
+          const hasActive = examAttempts.some((a) => a.finishedAt === null);
           return {
             id: e.id,
             title: e.title,
@@ -152,11 +161,19 @@ export async function GET(req: NextRequest) {
             questionCount: e._count.questions,
             maxAttempts: e.maxAttempts,
             startsAt: e.startsAt ? new Date(e.startsAt).toISOString() : null,
+            endsAt: e.endsAt ? new Date(e.endsAt).toISOString() : null,
             notYetOpen,
-            attemptCount: attempts.filter((a) => a.examId === e.id).length,
-            activeAttempt: attempts.filter((a) => a.examId === e.id && a.finishedAt !== null).length < e.maxAttempts && attempts.some((a) => a.examId === e.id && a.finishedAt === null),
-            canStart: !notYetOpen && attempts.filter((a) => a.examId === e.id && a.finishedAt !== null).length < e.maxAttempts && (attempts.some((a) => a.examId === e.id && a.finishedAt === null) || attempts.filter((a) => a.examId === e.id).length < e.maxAttempts),
-            myAttempts: attempts.filter((a) => a.examId === e.id && a.finishedAt !== null && a.totalPoints > 0),
+            entryClosed,
+            attemptCount: examAttempts.length,
+            activeAttempt: hasActive,
+            // بازه‌ی بسته: فقط ادامه‌ی پاسخ‌برگه‌ی فعال ممکن است — نه نوبت جدید
+            canStart:
+              !notYetOpen &&
+              finishedCount < e.maxAttempts &&
+              (hasActive || (!entryClosed && examAttempts.length < e.maxAttempts)),
+            myAttempts: examAttempts.filter(
+              (a) => a.finishedAt !== null
+            ),
           };
         }),
       },

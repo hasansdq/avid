@@ -26,11 +26,19 @@ import {
 import { latexToHtml } from "@/lib/math/render";
 import { processPaste, buildConfirmedText } from "@/lib/math/paste";
 import type { MathCandidate } from "@/lib/math/unicode-to-latex";
+import {
+  mathStyleClass,
+  type MathFontKey,
+  type MathStyle,
+} from "@/lib/math/style";
 import { faDigits } from "@/lib/fa";
 import { MathEditorDialog } from "./math-editor-dialog";
 import { MathPasteDialog, type PasteDialogState } from "./math-paste-dialog";
 import { Pencil } from "lucide-react";
 import { toast } from "sonner";
+
+import "katex/dist/katex.min.css";
+import "./math.css";
 
 type FieldElement = HTMLInputElement | HTMLTextAreaElement;
 
@@ -39,7 +47,7 @@ interface MathControl {
   openInsert: () => void;
   openEdit: (spanIndex: number) => void;
   closeEditor: () => void;
-  submitFormula: (latex: string, display: boolean) => void;
+  submitFormula: (latex: string, display: boolean, style: MathStyle) => void;
   removeFormula: () => void;
   editorState: EditorState;
   pasteState: PasteDialogState | null;
@@ -52,6 +60,10 @@ interface EditorState {
   spanIndex: number;
   latex: string;
   display: boolean;
+  /** فونت اختصاصی فرمول در حال ویرایش (حفظ هنگام بازنویسی) */
+  font: MathFontKey | null;
+  /** اندازه‌ی اختصاصی فرمول در حال ویرایش (پیکسل) */
+  size: number | null;
 }
 
 function useMathControl(
@@ -67,6 +79,8 @@ function useMathControl(
     spanIndex: -1,
     latex: "",
     display: false,
+    font: null,
+    size: null,
   });
   const [pasteState, setPasteState] = React.useState<PasteDialogState | null>(null);
 
@@ -130,6 +144,8 @@ function useMathControl(
         spanIndex: span.index,
         latex: span.latex,
         display: span.display,
+        font: span.font,
+        size: span.size,
       });
     } else {
       setEditorState({
@@ -138,6 +154,8 @@ function useMathControl(
         spanIndex: -1,
         latex: "",
         display: false,
+        font: null,
+        size: null,
       });
     }
   }, [value]);
@@ -152,6 +170,8 @@ function useMathControl(
         spanIndex,
         latex: span.latex,
         display: span.display,
+        font: span.font,
+        size: span.size,
       });
     },
     [value],
@@ -163,12 +183,14 @@ function useMathControl(
   );
 
   const submitFormula = React.useCallback(
-    (latex: string, display: boolean) => {
+    (latex: string, display: boolean, style: MathStyle) => {
       if (editorState.mode === "edit" && editorState.spanIndex >= 0) {
-        onChange(replaceMathSpan(value, editorState.spanIndex, latex, display));
+        onChange(
+          replaceMathSpan(value, editorState.spanIndex, latex, display, style),
+        );
       } else {
         const caret = caretOf();
-        const res = insertMathAt(value, caret, latex, display);
+        const res = insertMathAt(value, caret, latex, display, style);
         onChange(res.value);
         window.requestAnimationFrame(() => {
           const el = ref.current;
@@ -220,13 +242,18 @@ function FormulaChips({
           key={s.index}
           type="button"
           onClick={() => onEdit(s.index)}
-          title="ویرایش این فرمول"
+          title={
+            s.font || s.size
+              ? `ویرایش این فرمول — ${s.font ? "فونت اختصاصی" : ""}${s.font && s.size ? " · " : ""}${s.size ? `اندازه ${faDigits(s.size)} پیکسل` : ""}`
+              : "ویرایش این فرمول"
+          }
           aria-label={`ویرایش فرمول ${faDigits(s.index + 1)}`}
           className="math-chip inline-flex max-w-full items-center gap-1 rounded-lg border border-teal-500/30 bg-teal-500/[0.06] px-2 py-0.5 transition-colors hover:border-teal-500/60 dark:border-teal-400/30 dark:bg-teal-400/[0.06]"
         >
           <span
             dir="ltr"
-            className="max-w-64 overflow-x-auto"
+            className={"max-w-64 overflow-x-auto " + mathStyleClass({ font: s.font, size: s.size })}
+            style={s.size ? { fontSize: s.size } : undefined}
             dangerouslySetInnerHTML={{ __html: latexToHtml(s.latex, s.display) }}
           />
           <Pencil className="size-3 shrink-0 text-muted-foreground" />
@@ -254,6 +281,8 @@ function MathDialogs({
         mode={ctl.editorState.mode}
         initialLatex={ctl.editorState.latex}
         initialDisplay={ctl.editorState.display}
+        initialFont={ctl.editorState.font}
+        initialSize={ctl.editorState.size}
         onSubmit={ctl.submitFormula}
         onDelete={ctl.editorState.mode === "edit" ? ctl.removeFormula : undefined}
       />

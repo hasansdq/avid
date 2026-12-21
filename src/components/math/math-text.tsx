@@ -10,6 +10,12 @@
 
 import { parseMathSegments } from "@/lib/math/segments";
 import { latexToHtml } from "@/lib/math/render";
+import {
+  mathStyleClass,
+  normalizeMathFont,
+  normalizeMathSize,
+  type MathFontKey,
+} from "@/lib/math/style";
 import { cn } from "@/lib/utils";
 
 import "katex/dist/katex.min.css";
@@ -43,7 +49,11 @@ export function MathText({
           <span
             key={i}
             dir="ltr"
-            className={s.type === "display" ? "math-display-wrap" : "math-inline"}
+            className={cn(
+              s.type === "display" ? "math-display-wrap" : "math-inline",
+              mathStyleClass({ font: s.font, size: s.size }),
+            )}
+            style={s.size ? { fontSize: s.size } : undefined}
             dangerouslySetInnerHTML={{
               __html: latexToHtml(s.latex, s.type === "display"),
             }}
@@ -58,17 +68,29 @@ export function MathText({
 export function MathLatex({
   latex,
   display = false,
+  font,
+  size,
   className,
 }: {
   latex: string;
   display?: boolean;
+  /** فونت اختصاصی (null = پیش‌فرض) */
+  font?: MathFontKey | null;
+  /** اندازه‌ی اختصاصی برحسب پیکسل (null = توارث) */
+  size?: number | null;
   className?: string;
 }) {
   if (!latex) return null;
+  const normSize = normalizeMathSize(size);
   return (
     <span
       dir="ltr"
-      className={cn(display ? "math-display-wrap" : "math-inline", className)}
+      className={cn(
+        display ? "math-display-wrap" : "math-inline",
+        mathStyleClass({ font: normalizeMathFont(font), size: normSize }),
+        className,
+      )}
+      style={normSize ? { fontSize: normSize } : undefined}
       dangerouslySetInnerHTML={{ __html: latexToHtml(latex, display) }}
     />
   );

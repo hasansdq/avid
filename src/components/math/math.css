@@ -29,11 +29,51 @@
   white-space: nowrap;
 }
 
-/* هم‌اندازه شدن فرمول با متن اطراف */
-.math-text .katex,
+/* هم‌اندازه شدن فرمول با متن اطراف —
+ * فونت فرمول (KaTeX/Times‌مانند) دارای x-height کوچک‌تر و قلم‌های نازک‌تر
+ * از فونت فارسی سایت (وزیرمتن) است؛ برای هم‌قد و هم‌وزن دیده شدن،
+ * پیش‌فرضِ بزرگ‌تر لازم است. */
+.math-text .katex {
+  font-size: 1.35em;
+}
+
+/* تراشه‌ها و پیش‌نمایش‌های مستقل فرمول (دیالوگ ƒx و Paste) —
+ * کمی ملایم‌تر چون تنها محتوای المان‌اند، نه درون جمله‌ی فارسی */
 .math-chip .katex,
 .math-preview .katex {
-  font-size: 1.16em;
+  font-size: 1.28em;
+}
+
+/* ————— فونت و اندازه‌ی اختصاصی هر فرمول —————
+ * فونت‌های سازگار با نمایش ریاضی = خانواده‌های محلی KaTeX.
+ * کلاس‌ها روی «پوشنده‌ی» فرمول اعمال می‌شوند (math-inline / math-display-wrap /
+ * rt-math / math-chip / پیش‌نمایش دیالوگ) و فقط همان یک فرمول را تغییر می‌دهند. */
+
+/* بدون‌سرِیف — ظاهر تمیز و مدرن */
+.math-font-sans .katex,
+.math-font-sans .katex * {
+  font-family: KaTeX_SansSerif !important;
+  font-style: normal !important;
+}
+
+/* ماشین‌نویس (مونو) — ظاهر یکنواخت کدنویسی */
+.math-font-mono .katex,
+.math-font-mono .katex * {
+  font-family: KaTeX_Typewriter !important;
+  font-style: normal !important;
+}
+
+/* ضخیم — پررنگ و پرتوجه (ایتالیک ریاضی حفظ می‌شود) */
+.math-font-bold .katex,
+.math-font-bold .katex * {
+  font-family: KaTeX_Main !important;
+  font-weight: 700 !important;
+}
+
+/* اندازه‌ی صریح برحسب پیکسل — پوشنده font-size:absolute می‌گیرد و
+ * KaTeX از آن تبعیت می‌کند (جایگزین مقیاس‌های نسبی پیش‌فرض). */
+.math-sized .katex {
+  font-size: inherit !important;
 }
 
 /* نمایش خطای لاتک — بدون شکستن چیدمان */

@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireTeacher } from "@/lib/teacher";
 import { bad } from "@/lib/api-helpers";
+import {
+  countLiveAttempts,
+  liveAttemptsLockedMessage,
+} from "@/lib/exam-attempt";
 
 type Params = { params: Promise<{ id: string; qid: string }> };
 
@@ -27,6 +31,10 @@ export async function DELETE(req: NextRequest, { params }: Params) {
       .catch(() => null);
     if (!question || question.examId !== id)
       return bad("سوالی با این شناسه در این آزمون یافت نشد.", 404);
+
+    // قفل حذف سوال حین برگزاری
+    const live = await countLiveAttempts(id);
+    if (live > 0) return bad(liveAttemptsLockedMessage(live), 423);
 
     await db.examQuestion.delete({ where: { id: qid } });
     return NextResponse.json({ ok: true });

@@ -17,6 +17,11 @@
 import { elementMathToLatex } from "@/lib/math/paste";
 import { analyzePlainText, applyCandidates } from "@/lib/math/unicode-to-latex";
 import { scanMath } from "@/lib/math/segments";
+import {
+  normalizeMathFont,
+  normalizeMathSize,
+  type MathFontKey,
+} from "@/lib/math/style";
 import { sanitizeRichHtml } from "./rich-html";
 
 /** سقف حجم HTML ورودی Paste (جلوگیری از قفل شدن مرورگر) */
@@ -44,10 +49,15 @@ function makeMathSpan(
   doc: Document,
   latex: string,
   display: boolean,
+  style?: { font?: MathFontKey | null; size?: number | null },
 ): HTMLElement {
   const span = doc.createElement("span");
   span.setAttribute("data-math", "1");
   span.setAttribute("data-display", display ? "1" : "0");
+  const font = normalizeMathFont(style?.font);
+  const size = normalizeMathSize(style?.size);
+  if (font) span.setAttribute("data-font", font);
+  if (size) span.setAttribute("data-size", String(size));
   span.textContent = latex;
   return span;
 }
@@ -76,7 +86,7 @@ function convertDollarMath(doc: Document, root: Element): void {
       if (s.start > pos) {
         frag.appendChild(doc.createTextNode(value.slice(pos, s.start)));
       }
-      frag.appendChild(makeMathSpan(doc, s.latex, s.display));
+      frag.appendChild(makeMathSpan(doc, s.latex, s.display, { font: s.font, size: s.size }));
       pos = s.end;
     }
     if (pos < value.length) {
