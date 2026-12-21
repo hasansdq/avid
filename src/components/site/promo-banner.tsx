@@ -19,22 +19,14 @@ import {
  *    موبایل) کنار عنوان، ردیف دوم «کد + کپی» راست و تایمر فشرده چپ.
  *    در عرض ۳۲۰px هم بدون اسکرول افقی.
  *
- * انیمیشن (بازطراحی‌شده):
- *  • «شین» — نور مورب نرم که هر چند ثانیه از راست به چپ می‌گذرد.
- *  • «کاغذ جشن» — ذرات رنگی با سقوط S-شکل، چرخش دوبعدی و اندازه‌ی
- *    واکنش‌گرا (موبایل ریزتر/کم‌تر)، تکرار بی‌پایان با توزیع فاز.
- *  • «درخشش» — گوی‌های نرم محو‌شده که آرام جابه‌جا و نبض می‌زنند.
- *  • «نشان درصد» — حباب‌های «٪۴۰» که از پایین به بالا شناور می‌شوند.
- *  • شدت (۰ تا ۱۰۰) روی تعداد/شفافیت/سرعت ذرات اعمال می‌شود؛ همه‌ی
- *    انیمیشن‌ها فقط transform/opacity هستند (کامپوزیت GPU) و در
- *    prefers-reduced-motion کاملاً خاموش می‌شوند.
- *  • جمع‌شدن با اسکرول با گذار نرم max-height + opacity انجام می‌شود.
+ * انیمیشن: سه جلوه‌ی مستقل با رنگ تأکیدی کمپین، شدت قابل تنظیم،
+ * تعداد عناصر محدود و رعایت تنظیم سیستم برای کاهش حرکت.
  *
  * رفتار:
  *  • تایمر از «زمان مرجع سرور + پایان قطعی UTC» محاسبه می‌شود — رفرش
  *    صفحه، تغییر ساعت دستگاه یا تب جدید مهلت را جابه‌جا نمی‌کند.
  *  • رسیدن به مهلت: بنر همان لحظه مخفی و از layout خارج می‌شود.
- *  • ضربدر: بستن برای همان نشست (localStorage).
+ *  • ضربدر: فقط تا پایان عمر همین صفحه؛ رفرش دوباره بنر را نمایش می‌دهد.
  */
 
 
@@ -95,7 +87,7 @@ function useServerClock(serverNowMs: number): number {
 /** آستانه‌ی دسکتاپ (≥ ۱۰۲۴px) — برای ارتفاع بنر، ذرات و ابعاد باکس تصویر */
 function useIsDesktop(): boolean {
   const [isDesktop, setDesktop] = React.useState(true);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)");
     const apply = () => setDesktop(mq.matches);
     apply();
@@ -212,8 +204,8 @@ function tint(hex: string, t: number): string {
   return `rgb(${m(r)}, ${m(g)}, ${m(b)})`;
 }
 
-/** آب‌وهوای جشن — لایه‌ی تزئینی بنر؛ فقط transform/opacity انیمیت می‌شود */
-function PromoFestivity({
+/** Shared by the public banner and the admin preview. Decorative only. */
+export function PromoFestivity({
   accent,
   mode,
   intensity,
@@ -226,157 +218,66 @@ function PromoFestivity({
   isDesktop: boolean;
   percentLabel: string | null;
 }) {
-  const k = Math.min(100, Math.max(0, intensity)) / 100; // 0..1
-  const speed = 1.3 - 0.55 * k; // شدت بیشتر → کمی سریع‌تر
-  const layerOpacity = 0.45 + 0.55 * k;
-
-  /* ——— ذرات کاغذ جشن: سقوط S-شکل + چرخش ——— */
-  const confetti = React.useMemo(() => {
-    if (mode === "glow") return [];
-    const base = isDesktop ? 18 : 11;
-    const count = Math.max(3, Math.round(base * (0.3 + 0.7 * k)));
-    const rand = confettiRandSeq(mode === "percent" ? 23 : 7, count * 8);
+  const k = Math.min(100, Math.max(0, intensity)) / 100;
+  const speed = 1.25 - 0.45 * k;
+  const count = Math.round((isDesktop ? 22 : 12) * k);
+  const pieces = React.useMemo(() => {
+    const rand = confettiRandSeq(71, count * 7);
     return Array.from({ length: count }, (_, i) => {
-      const [left, durR, delayR, swayR, spinR, sizeR, shapeR, colorR] = rand.slice(i * 8, i * 8 + 8);
-      const size = isDesktop
-        ? 6 + Math.round(sizeR * 4) // ۶ تا ۱۰ پیکسل دسکتاپ
-        : 5 + Math.round(sizeR * 3); // ۵ تا ۸ پیکسل موبایل — درشت‌تر تا دیده شود
-      const shape = shapeR < 0.45 ? "rect" : shapeR < 0.75 ? "circle" : "strip";
-      const palette = [accent, tint(accent, 0.45), tint(accent, 0.75), "#ffffff", tint(accent, 0.2)];
-      return {
-        id: i,
-        left: 2 + left * 96,
-        dur: (6.5 + durR * 4.5) * speed,
-        delay: -(delayR * 10),
-        sway: Math.round(8 + swayR * (isDesktop ? 16 : 10)),
-        spin: (1.8 + spinR * 2.4) * speed,
-        size,
-        shape,
-        color: palette[Math.floor(colorR * palette.length) % palette.length],
-        opacity: 0.55 + 0.4 * k,
-      };
+      const [x, y, duration, phase, size, sway, angle] = rand.slice(i * 7, i * 7 + 7);
+      // Keep the busiest decoration near the edges; the discount stays readable.
+      const left = i % 2 === 0 ? 2 + x * 28 : 70 + x * 28;
+      return { i, left, y, duration, phase, size, sway, angle };
     });
-  }, [mode, k, speed, isDesktop, accent]);
+  }, [count]);
 
-  /* ——— گوی‌های درخشش (حالت glow) ——— */
-  const orbs = React.useMemo(() => {
-    if (mode !== "glow") return [];
-    const base = isDesktop ? 5 : 3;
-    const count = Math.max(2, Math.round(base * (0.4 + 0.6 * k)));
-    const rand = confettiRandSeq(31, count * 7);
-    return Array.from({ length: count }, (_, i) => {
-      const [left, top, sizeR, durR, dxR, dyR, delayR] = rand.slice(i * 7, i * 7 + 7);
-      const size = (isDesktop ? 46 : 34) + Math.round(sizeR * (isDesktop ? 60 : 40));
-      return {
-        id: i,
-        left: Math.round(left * 88),
-        top: Math.round(top * 60) - 30,
-        size,
-        dur: (5.5 + durR * 4) * speed,
-        delay: -(delayR * 8),
-        dx: Math.round(10 + dxR * 34),
-        dy: Math.round(-6 - dyR * 14),
-      };
-    });
-  }, [mode, k, speed, isDesktop]);
-
-  /* ——— حباب‌های درصد (حالت percent) ——— */
-  const bubbles = React.useMemo(() => {
-    if (mode !== "percent") return [];
-    const base = isDesktop ? 9 : 6;
-    const count = Math.max(3, Math.round(base * (0.35 + 0.65 * k)));
-    const rand = confettiRandSeq(53, count * 6);
-    return Array.from({ length: count }, (_, i) => {
-      const [left, durR, delayR, swayR, sizeR] = rand.slice(i * 6, i * 6 + 6);
-      return {
-        id: i,
-        left: 4 + left * 92,
-        dur: (5 + durR * 4.5) * speed,
-        delay: -(delayR * 9),
-        sway: Math.round(6 + swayR * 14),
-        fontSize: (isDesktop ? 11 : 9) + Math.round(sizeR * 4),
-        opacity: 0.5 + 0.35 * k,
-      };
-    });
-  }, [mode, k, speed, isDesktop]);
+  if (k === 0) return null;
+  const palette = [accent, tint(accent, 0.55), "#fff4d2", "#ffffff"];
 
   return (
     <span
-      aria-hidden
-      className="pointer-events-none absolute inset-0 overflow-hidden motion-reduce:hidden"
-      style={{ opacity: layerOpacity }}
+      aria-hidden="true"
+      className="promo-festivity pointer-events-none absolute inset-0 overflow-hidden motion-reduce:hidden"
+      style={{
+        "--promo-accent": accent,
+        "--promo-light": tint(accent, 0.55),
+        "--promo-strength": String(0.35 + k * 0.65),
+      } as React.CSSProperties}
     >
-      {/* موج نور (شین) — در همه‌ی حالت‌ها */}
-      <span className="promo-sheen" />
-
-      {mode !== "glow" && confetti.map((c) => (
-        <span
-          key={`c-${c.id}`}
-          className="promo-fall-track"
-          style={{
-            left: `${c.left}%`,
-            animationDuration: `${c.dur.toFixed(2)}s`,
-            animationDelay: `${c.delay.toFixed(2)}s`,
-            "--promo-sway": `${c.sway}px`,
-            "--promo-o": String(c.opacity),
-          } as React.CSSProperties}
-        >
+      <span className="promo-aurora promo-aurora-start" />
+      <span className="promo-aurora promo-aurora-end" />
+      {mode === "glow" ? (
+        <>
+          <span className="promo-light-ribbon" />
+          <span className="promo-light-ribbon promo-light-ribbon-alt" />
+        </>
+      ) : (
+        <span className="promo-sheen" />
+      )}
+      {pieces.map((p) => {
+        const spark = mode === "glow" || p.i % 4 === 0;
+        const badge = mode === "percent" && p.i % 3 === 0;
+        const size = Math.round(3 + p.size * (isDesktop ? 6 : 4));
+        const duration = (5 + p.duration * 5) * speed;
+        return (
           <span
-            className={
-              c.shape === "circle"
-                ? "promo-piece promo-piece-circle"
-                : c.shape === "strip"
-                  ? "promo-piece promo-piece-strip"
-                  : "promo-piece promo-piece-rect"
-            }
+            key={p.i}
+            className={badge ? "promo-discount-coin" : spark ? "promo-star" : "promo-confetti"}
             style={{
-              width: c.shape === "strip" ? Math.max(3, Math.round(c.size * 0.45)) : c.size,
-              height: c.shape === "strip" ? c.size * 2 : c.shape === "circle" ? c.size : Math.round(c.size * 0.68),
-              background: c.color,
-              animationDuration: `${c.spin.toFixed(2)}s`,
-            }}
-          />
-        </span>
-      ))}
-
-      {orbs.map((o) => (
-        <span
-          key={`o-${o.id}`}
-          className="promo-orb"
-          style={{
-            left: `${o.left}%`,
-            top: `${o.top}%`,
-            width: o.size,
-            height: o.size,
-            background: `radial-gradient(circle at 50% 50%, ${tint(accent, 0.5)} 0%, transparent 70%)`,
-            animationDuration: `${o.dur.toFixed(2)}s`,
-            animationDelay: `${o.delay.toFixed(2)}s`,
-            "--promo-dx": `${o.dx}px`,
-            "--promo-dy": `${o.dy}px`,
-          } as React.CSSProperties}
-        />
-      ))}
-
-      {mode === "percent" && bubbles.map((b) => (
-        <span
-          key={`b-${b.id}`}
-          className="promo-rise-track"
-          style={{
-            left: `${b.left}%`,
-            animationDuration: `${b.dur.toFixed(2)}s`,
-            animationDelay: `${b.delay.toFixed(2)}s`,
-            "--promo-sway": `${b.sway}px`,
-            "--promo-o": String(b.opacity),
-          } as React.CSSProperties}
-        >
-          <span
-            className="promo-bubble font-black tabular-nums"
-            style={{ color: tint(accent, 0.35), fontSize: b.fontSize }}
+              left: `${p.left}%`,
+              top: `${12 + p.y * 76}%`,
+              "--promo-piece-color": palette[p.i % palette.length],
+              "--promo-piece-size": `${size}px`,
+              "--promo-sway": `${(p.sway - 0.5) * 30}px`,
+              "--promo-angle": `${p.angle * 360}deg`,
+              animationDuration: `${duration}s`,
+              animationDelay: `-${p.phase * duration}s`,
+            } as React.CSSProperties}
           >
-            {percentLabel ?? "٪"}
+            {badge ? percentLabel ?? "٪" : null}
           </span>
-        </span>
-      ))}
+        );
+      })}
     </span>
   );
 }
@@ -427,8 +328,9 @@ export function PromoBanner({ data }: { data: PromoBannerData }) {
   const [dismissed, setDismissed] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
-  const [expired, setExpired] = React.useState(false);
+
   const now = useServerClock(data.serverNowMs);
+  const expired = now >= data.endMs;
   const isDesktop = useIsDesktop();
 
   /** ارتفاع مؤثر بنر برای گذار نرم max-height و متغیر --promo-h */
@@ -449,16 +351,6 @@ export function PromoBanner({ data }: { data: PromoBannerData }) {
         }
       : null;
 
-  // بسته‌شدن نشستی — کلید بر اساس شناسه‌ی کمپین
-  const storageKey = `avid:promo-closed:${data.id}`;
-  React.useEffect(() => {
-    try {
-      setDismissed(localStorage.getItem(storageKey) === "1");
-    } catch {
-      /* localStorage در دسترس نیست */
-    }
-  }, [storageKey]);
-
   // اسکرول ~۸۰px → جمع‌شدن نرم بنر؛ بازگشت به بالا → باز شدن
   React.useEffect(() => {
     const onScroll = () => {
@@ -469,13 +361,8 @@ export function PromoBanner({ data }: { data: PromoBannerData }) {
     return () => window.removeEventListener("scroll", onScroll);
   }, [data.collapseOnScroll, data.scrollThreshold]);
 
-  // انقضا در لحظه — همان‌جا مخفی می‌شود
-  React.useEffect(() => {
-    setExpired(now >= data.endMs);
-  }, [now, data.endMs]);
-
   // متغیر ارتفاع برای هدر — با جمع‌شدن بنر صفر می‌شود (هدر به بالا برمی‌گردد)
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if ((dismissed && data.dismissible) || expired) {
       document.documentElement.style.setProperty("--promo-h", "0px");
       return;
@@ -519,14 +406,7 @@ export function PromoBanner({ data }: { data: PromoBannerData }) {
     }
   };
 
-  const close = () => {
-    setDismissed(true);
-    try {
-      localStorage.setItem(storageKey, "1");
-    } catch {
-      /* ignore */
-    }
-  };
+  const close = () => setDismissed(true);
 
   const discountLabel = data.codePercent
     ? `٪${faNum(data.codePercent)} تخفیف`
@@ -544,9 +424,11 @@ export function PromoBanner({ data }: { data: PromoBannerData }) {
       role="region"
       aria-label="بنر تخفیف زمان‌دار"
       inert={collapsed}
-      className="fixed inset-x-0 top-0 z-[60] overflow-hidden"
+      className="promo-banner fixed inset-x-0 top-0 z-[60] isolate overflow-hidden [overflow-anchor:none] motion-reduce:transition-none"
       style={{
-        maxHeight: collapsed ? 0 : bannerH,
+        maxHeight: collapsed ? 0 : "var(--promo-banner-height)",
+        "--promo-desktop-height": `${data.desktopHeight}px`,
+        "--promo-mobile-height": `${data.mobileHeight}px`,
         opacity: collapsed ? 0 : 1,
         pointerEvents: collapsed ? "none" : undefined,
         transition:
@@ -555,7 +437,7 @@ export function PromoBanner({ data }: { data: PromoBannerData }) {
         color: data.textColor,
         fontFamily: data.fontFamily || undefined,
         boxShadow: "inset 0 1px rgba(255,255,255,0.07), inset 0 -1px rgba(0,0,0,0.18)",
-      }}
+      } as React.CSSProperties}
     >
       {/* پس‌زمینه‌ی جشن (اختیاری) */}
       {data.animation ? (

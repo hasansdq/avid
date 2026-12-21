@@ -355,150 +355,107 @@
   animation: spin-slow 22s linear infinite;
 }
 
-/* ============ بنر تخفیف — انیمیشن‌های بازطراحی‌شده ============
- * همه‌ی انیمیشن‌ها فقط transform/opacity را انیمیت می‌کنند (کامپوزیت GPU)
- * و در موبایل هم اجرا می‌شوند — با ذرات کمتر/ریزتر که از سمت کامپوننت
- * تنظیم می‌شوند. prefers-reduced-motion در پایین فایل همه را خاموش می‌کند. */
-
-/* ———— نور براق عبوری (شین) — روی همه‌ی حالت‌ها ———— */
-@keyframes promo-sheen {
-  0% {
-    transform: translateX(470%) skewX(-14deg);
-  }
-  55%,
-  100% {
-    transform: translateX(0%) skewX(-14deg);
-  }
+/* Promo: responsive fixed shell and restrained celebratory decoration. */
+.promo-banner {
+  --promo-banner-height: var(--promo-mobile-height);
+}
+@media (min-width: 1024px) {
+  .promo-banner { --promo-banner-height: var(--promo-desktop-height); }
+}
+.promo-festivity {
+  opacity: var(--promo-strength, .65);
+  contain: strict;
+}
+.promo-aurora {
+  position: absolute;
+  width: 50%;
+  height: 240%;
+  top: -70%;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--promo-accent) 35%, transparent), transparent 68%);
+  animation: promo-aurora 9s ease-in-out infinite alternate;
+}
+.promo-aurora-start { left: -13%; }
+.promo-aurora-end { right: -13%; animation-delay: -4s; }
+@keyframes promo-aurora {
+  from { transform: translateX(-5%) scale(.88); opacity: .45; }
+  to { transform: translateX(14%) scale(1.12); opacity: .95; }
 }
 .promo-sheen {
   position: absolute;
-  top: -20%;
-  bottom: -20%;
-  width: 34%;
-  left: -40%;
-  pointer-events: none;
-  background: linear-gradient(
-    100deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.09) 35%,
-    rgba(255, 255, 255, 0.26) 50%,
-    rgba(255, 255, 255, 0.09) 65%,
-    transparent 100%
-  );
-  animation: promo-sheen 5.6s cubic-bezier(0.45, 0, 0.3, 1) infinite;
-  will-change: transform;
+  inset: -30% auto -30% -25%;
+  width: 18%;
+  background: linear-gradient(105deg, transparent 12%, #ffffff0b 42%, #ffffff25 50%, #ffffff0b 58%, transparent 88%);
+  animation: promo-sheen 9s ease-in-out infinite;
 }
-
-/* ———— ذرات کاغذ جشن — سقوط S-شکل در مسیر تمام‌قد بنر ———— */
-@keyframes promo-fall {
-  0% {
-    transform: translate3d(0, -100%, 0);
-    opacity: 0;
-  }
-  9% {
-    opacity: var(--promo-o, 0.9);
-  }
-  50% {
-    transform: translate3d(var(--promo-sway, 12px), 6%, 0);
-  }
-  88% {
-    opacity: var(--promo-o, 0.9);
-  }
-  100% {
-    transform: translate3d(calc(-1 * var(--promo-sway, 12px)), 112%, 0);
-    opacity: 0;
-  }
+@keyframes promo-sheen {
+  0%, 12% { transform: translateX(0) skewX(-20deg); opacity: 0; }
+  22% { opacity: 1; }
+  59% { opacity: .7; }
+  65%, 100% { transform: translateX(800%) skewX(-20deg); opacity: 0; }
 }
-.promo-fall-track {
+.promo-light-ribbon {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 0;
-  pointer-events: none;
-  animation: promo-fall 8s linear infinite;
-  will-change: transform, opacity;
-}
-/* خود ذره — چرخش مستقل درون مسیر */
-@keyframes promo-piece-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-.promo-piece {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  animation: promo-piece-spin 2.6s linear infinite;
-  will-change: transform;
-}
-.promo-piece-rect {
-  border-radius: 1.5px;
-}
-.promo-piece-circle {
+  width: 62%;
+  height: 180%;
+  top: -124%;
+  left: -9%;
+  border: 1px solid color-mix(in srgb, var(--promo-light) 35%, transparent);
   border-radius: 50%;
+  box-shadow: 0 0 18px -8px var(--promo-light);
+  animation: promo-ribbon 8s ease-in-out infinite alternate;
 }
-.promo-piece-strip {
+.promo-light-ribbon-alt {
+  left: auto;
+  right: -10%;
+  top: 44%;
+  animation-delay: -3s;
+}
+@keyframes promo-ribbon {
+  from { transform: rotate(-6deg) translateY(-8%); opacity: .3; }
+  to { transform: rotate(7deg) translateY(15%); opacity: .75; }
+}
+.promo-confetti, .promo-star, .promo-discount-coin {
+  position: absolute;
+  width: var(--promo-piece-size);
+  height: var(--promo-piece-size);
+  background: var(--promo-piece-color);
   border-radius: 2px;
+  animation: promo-confetti 7s ease-in-out infinite;
 }
-
-/* ———— گوی‌های درخشش (حالت glow) ———— */
-@keyframes promo-orb {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-    opacity: 0.3;
-  }
-  50% {
-    transform: translate3d(var(--promo-dx, 24px), var(--promo-dy, -10px), 0)
-      scale(1.22);
-    opacity: 0.66;
-  }
+.promo-confetti:nth-child(3n) { height: calc(var(--promo-piece-size) * 1.8); width: calc(var(--promo-piece-size) * .55); }
+.promo-confetti:nth-child(5n) { border-radius: 50%; }
+@keyframes promo-confetti {
+  0% { transform: translate3d(0,-18px,0) rotate(var(--promo-angle)); opacity: 0; }
+  24% { opacity: .7; }
+  65% { opacity: .55; }
+  100% { transform: translate3d(var(--promo-sway),24px,0) rotate(calc(var(--promo-angle) + 170deg)); opacity: 0; }
 }
-.promo-orb {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-  animation: promo-orb 7s ease-in-out infinite;
-  will-change: transform, opacity;
+.promo-star {
+  clip-path: polygon(50% 0, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0 50%, 39% 38%);
+  animation-name: promo-star;
 }
-
-/* ———— حباب‌های درصد (حالت percent) — شناوری از پایین به بالا ———— */
-@keyframes promo-rise {
-  0% {
-    transform: translate3d(0, 105%, 0);
-    opacity: 0;
-  }
-  12% {
-    opacity: var(--promo-o, 0.75);
-  }
-  84% {
-    opacity: var(--promo-o, 0.75);
-  }
-  100% {
-    transform: translate3d(var(--promo-sway, 10px), -105%, 0);
-    opacity: 0;
-  }
+@keyframes promo-star {
+  0%, 100% { transform: translate3d(0,0,0) scale(.4); opacity: .15; }
+  45% { transform: translate3d(var(--promo-sway),-6px,0) scale(1.4); opacity: .9; }
 }
-.promo-rise-track {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 0;
-  pointer-events: none;
-  animation: promo-rise 7s linear infinite;
-  will-change: transform, opacity;
-}
-.promo-bubble {
-  position: absolute;
-  top: 0;
-  left: 0;
+.promo-discount-coin {
+  width: auto;
+  height: auto;
+  min-width: 16px;
+  padding: 2px 4px;
+  color: var(--promo-light);
+  border: 1px solid color-mix(in srgb, var(--promo-light) 42%, transparent);
+  background: color-mix(in srgb, var(--promo-accent) 10%, transparent);
+  border-radius: 6px;
   line-height: 1;
-  pointer-events: none;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  font-size: 10px;
+  font-weight: 800;
+  animation-name: promo-coin;
+}
+@keyframes promo-coin {
+  0%, 100% { transform: translate3d(0,12px,0) rotate(-9deg) scale(.85); opacity: 0; }
+  35%, 65% { opacity: .65; }
+  90% { transform: translate3d(var(--promo-sway),-18px,0) rotate(8deg) scale(1); opacity: .1; }
 }
 
 /* ———— ورود نرم محتوای بنر ———— */
@@ -545,16 +502,6 @@
 }
 .promo-pop {
   animation: promo-pop 0.34s cubic-bezier(0.2, 0.8, 0.3, 1) both;
-}
-
-/* موبایل — شین ملایم‌تر (نور کمتر در عرض کم) و حباب‌های درصد کمی درشت‌تر */
-@media (max-width: 767px) {
-  .promo-sheen {
-    opacity: 0.72;
-  }
-  .promo-bubble {
-    font-size: 1.15em;
-  }
 }
 
 /* شبکه تکنولوژیک — رنگ‌های متناسب با هر حالت */
@@ -782,10 +729,11 @@
   .text-shine,
   .chat-pop,
   .promo-sheen,
-  .promo-fall-track,
-  .promo-piece,
-  .promo-orb,
-  .promo-rise-track,
+  .promo-aurora,
+  .promo-light-ribbon,
+  .promo-confetti,
+  .promo-star,
+  .promo-discount-coin,
   .promo-enter,
   .promo-tick,
   .promo-pop {

@@ -38,6 +38,7 @@ import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { ImageUrlField } from "@/components/admin/shared/image-url-field";
 import { FontPicker } from "@/components/admin/shared/font-picker";
 import { JalaliDateTimeField } from "@/components/admin/shared/jalali-datetime-field";
+import { PromoFestivity } from "@/components/site/promo-banner";
 import { btnGradient } from "@/components/admin/shared/styles";
 import {
   PROMO_PAGES,
@@ -386,13 +387,14 @@ function BannerPreview({ form, variant }: { form: BannerForm; variant: "desktop"
   return (
     <div
       dir="rtl"
-      className="relative w-full overflow-hidden rounded-xl"
+      className="relative isolate w-full overflow-hidden rounded-xl"
       style={{ background: form.bgColor, color: form.textColor }}
       role="img"
       aria-label={`پیش‌نمایش بنر — ${variant === "desktop" ? "دسکتاپ" : "موبایل"}`}
     >
+      {form.animation && <PromoFestivity accent={form.accentColor} mode={form.animationStyle} intensity={form.animationIntensity} isDesktop={variant === "desktop"} percentLabel={null} />}
       {variant === "desktop" ? (
-        <div className="flex items-center gap-2 px-2" style={{ height }}>
+        <div className="relative flex items-center gap-2 px-2" style={{ height }}>
           {box ? (
             <span
               className={`relative shrink-0 overflow-hidden rounded-md ring-1 ring-inset ring-white/15 ${fitClass}`}
@@ -440,7 +442,7 @@ function BannerPreview({ form, variant }: { form: BannerForm; variant: "desktop"
           {timerBoxes}
         </div>
       ) : (
-        <div className="flex w-full flex-col justify-center gap-1 px-2" style={{ minHeight: height }}>
+        <div className="relative flex w-full flex-col justify-center gap-1 px-2" style={{ minHeight: height }}>
           <div className="flex items-center gap-1">
             {box ? (
               <span
@@ -1161,11 +1163,11 @@ export function PromoBannersModule() {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Label className="flex items-center justify-between">امکان بستن بنر <Switch checked={form.dismissible} onCheckedChange={v => set("dismissible", v)} /></Label>
+                  <Label className="flex items-center justify-between">امکان بستن بنر تا رفرش بعدی <Switch checked={form.dismissible} onCheckedChange={v => set("dismissible", v)} /></Label>
                   <Label className="flex items-center justify-between">مخفی شدن با اسکرول <Switch checked={form.collapseOnScroll} onCheckedChange={v => set("collapseOnScroll", v)} /></Label>
                   <Field label="آستانه اسکرول (پیکسل)"><Input type="number" min={20} max={600} value={form.scrollThreshold} onChange={e => set("scrollThreshold", Number(e.target.value))} /></Field>
                   <Field label="نمایش ثانیه"><Select value={form.secondsMode} onValueChange={v => set("secondsMode", v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="always">همیشه</SelectItem><SelectItem value="lastHour">ساعت آخر</SelectItem><SelectItem value="never">هرگز</SelectItem></SelectContent></Select></Field>
-                  <Field label="نوع انیمیشن"><Select value={form.animationStyle} onValueChange={v => set("animationStyle", v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="confetti">کاغذ جشن</SelectItem><SelectItem value="glow">درخشش</SelectItem><SelectItem value="percent">نشان درصد</SelectItem></SelectContent></Select></Field>
+                  <Field label="نوع انیمیشن"><Select value={form.animationStyle} onValueChange={v => set("animationStyle", v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="confetti">بارش کاغذ جشن و ستاره</SelectItem><SelectItem value="glow">موج نور و درخشش</SelectItem><SelectItem value="percent">نشان‌های درخشان تخفیف</SelectItem></SelectContent></Select></Field>
                   <Field label="شدت انیمیشن"><Input type="range" min={0} max={100} value={form.animationIntensity} onChange={e => set("animationIntensity", Number(e.target.value))} /></Field>
                   <Field label="مرکز برش تصویر"><Select value={form.imagePosition} onValueChange={v => set("imagePosition", v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{[ ["center", "وسط"], ["top", "بالا"], ["bottom", "پایین"], ["left", "چپ"], ["right", "راست"] ].map(([v,l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select></Field>
                 </div>

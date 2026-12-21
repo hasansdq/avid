@@ -26,5 +26,25 @@ export async function PromoBannerMount({ page }: { page: PromoPageKey }) {
     fontFamily = fontStackByKey(fonts, data.fontKey);
   }
 
-  return <PromoBanner data={{ ...data, fontFamily }} />;
+  return (
+    <>
+      {/* Run before hydration: a hard reload of a campaign page starts at the
+          top, not at the old scroll position that would immediately hide the
+          banner. Leave normal navigation, history traversal and fragments alone. */}
+      <script dangerouslySetInnerHTML={{ __html: `
+        (function () {
+          if (document.readyState === 'complete' || location.hash ||
+              performance.getEntriesByType('navigation')[0]?.type !== 'reload') return;
+          var previous = history.scrollRestoration;
+          history.scrollRestoration = 'manual';
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+          window.addEventListener('pageshow', function () {
+            window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            requestAnimationFrame(function () { history.scrollRestoration = previous; });
+          }, { once: true });
+        })();
+      ` }} />
+      <PromoBanner key={data.id} data={{ ...data, fontFamily }} />
+    </>
+  );
 }
