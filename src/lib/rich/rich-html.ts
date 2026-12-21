@@ -26,6 +26,7 @@ import {
   applyMathStyleMarker,
   normalizeMathFont,
   normalizeMathSize,
+  splitMathStyle,
   type MathStyle,
 } from "@/lib/math/style";
 import { faDigits } from "@/lib/fa";
@@ -242,7 +243,7 @@ function replaceMathSpans(cleanHtml: string): string {
               font: part.font,
               size: part.size,
             }) +
-            latexToHtml(part.latex, part.type === "display") +
+            latexToHtml(part.latex, part.type === "display", part.font) +
             "</span>";
         }
       }
@@ -251,9 +252,11 @@ function replaceMathSpans(cleanHtml: string): string {
       if (voidTags.has(tag)) return;
       if (formula) {
         if (--formula.depth === 0) {
+          const parsed = splitMathStyle(formula.latex.trim());
+          const style = { font: formula.style.font ?? parsed.style.font, size: formula.style.size ?? parsed.style.size };
           out +=
-            mathWrapOpen(formula.display, formula.style) +
-            latexToHtml(formula.latex.trim(), formula.display) +
+            mathWrapOpen(formula.display, style) +
+            latexToHtml(parsed.latex, formula.display, style.font) +
             "</span>";
           formula = null;
         }
@@ -341,7 +344,9 @@ export function richHtmlToPlainText(
           return;
         }
         if (inMath && tag === "span") {
-          const latex = mathText.trim();
+          const parsed = splitMathStyle(mathText.trim());
+          const latex = parsed.latex;
+          mathStyle = { font: mathStyle.font ?? parsed.style.font, size: mathStyle.size ?? parsed.style.size };
           if (latex) {
             out += keepMath
               ? mathDisplay

@@ -22,6 +22,7 @@ import {
   mathStyleClass,
   normalizeMathFont,
   normalizeMathSize,
+  splitMathStyle,
   type MathFontKey,
   type MathStyle,
 } from "@/lib/math/style";
@@ -57,10 +58,11 @@ function validInlineLatex(latex: string): boolean {
 /* ————————————————————————— نمایش نود ————————————————————————— */
 
 function MathNodeView({ node, selected, extension, getPos }: NodeViewProps) {
-  const latex = String(node.attrs.latex ?? "");
+  const parsed = splitMathStyle(String(node.attrs.latex ?? ""));
+  const latex = parsed.latex;
   const display = Boolean(node.attrs.display);
-  const font = normalizeMathFont(node.attrs.font);
-  const size = normalizeMathSize(node.attrs.size);
+  const font = normalizeMathFont(node.attrs.font ?? parsed.style.font);
+  const size = normalizeMathSize(node.attrs.size ?? parsed.style.size);
   const options = extension.options as MathFormulaOptions;
   return (
     <NodeViewWrapper
@@ -80,7 +82,7 @@ function MathNodeView({ node, selected, extension, getPos }: NodeViewProps) {
         if (typeof pos === "number")
           options.onEdit(latex, display, pos, { font, size });
       }}
-      dangerouslySetInnerHTML={{ __html: latexToHtml(latex, display) }}
+      dangerouslySetInnerHTML={{ __html: latexToHtml(latex, display, font) }}
     />
   );
 }
@@ -132,11 +134,12 @@ export const MathFormula = Node.create<MathFormulaOptions>({
         tag: "span[data-math]",
         getAttrs: (el) => {
           const node = el as HTMLElement;
+          const { latex, style } = splitMathStyle(node.textContent ?? "");
           return {
-            latex: node.textContent ?? "",
+            latex,
             display: node.getAttribute("data-display") === "1",
-            font: normalizeMathFont(node.getAttribute("data-font")),
-            size: normalizeMathSize(node.getAttribute("data-size")),
+            font: normalizeMathFont(node.getAttribute("data-font") ?? style.font),
+            size: normalizeMathSize(node.getAttribute("data-size") ?? style.size),
           };
         },
       },
@@ -174,7 +177,7 @@ export const MathFormula = Node.create<MathFormulaOptions>({
             .deleteRange(range)
             .insertContent({
               type: this.name,
-              attrs: { latex, display: true },
+              attrs: { ...splitMathStyle(latex).style, latex: splitMathStyle(latex).latex, display: true },
             })
             .run();
         },
@@ -192,7 +195,7 @@ export const MathFormula = Node.create<MathFormulaOptions>({
               .deleteRange(range)
               .insertContent({
                 type: this.name,
-                attrs: { latex: latex.trim(), display: false },
+                attrs: { ...splitMathStyle(latex).style, latex: splitMathStyle(latex).latex.trim(), display: false },
               })
               .run();
           },

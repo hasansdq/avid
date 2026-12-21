@@ -14,6 +14,7 @@ import {
   mathStyleClass,
   normalizeMathFont,
   normalizeMathSize,
+  splitMathStyle,
   type MathFontKey,
 } from "@/lib/math/style";
 import { cn } from "@/lib/utils";
@@ -55,7 +56,7 @@ export function MathText({
             )}
             style={s.size ? { fontSize: s.size } : undefined}
             dangerouslySetInnerHTML={{
-              __html: latexToHtml(s.latex, s.type === "display"),
+              __html: latexToHtml(s.latex, s.type === "display", s.font),
             }}
           />
         ),
@@ -81,17 +82,19 @@ export function MathLatex({
   className?: string;
 }) {
   if (!latex) return null;
-  const normSize = normalizeMathSize(size);
+  const parsed = splitMathStyle(latex);
+  const normSize = normalizeMathSize(size === undefined ? parsed.style.size : size);
+  const normFont = normalizeMathFont(font === undefined ? parsed.style.font : font);
   return (
     <span
       dir="ltr"
       className={cn(
         display ? "math-display-wrap" : "math-inline",
-        mathStyleClass({ font: normalizeMathFont(font), size: normSize }),
+        mathStyleClass({ font: normFont, size: normSize }),
         className,
       )}
       style={normSize ? { fontSize: normSize } : undefined}
-      dangerouslySetInnerHTML={{ __html: latexToHtml(latex, display) }}
+      dangerouslySetInnerHTML={{ __html: latexToHtml(parsed.latex, display, normFont) }}
     />
   );
 }

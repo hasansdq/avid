@@ -254,7 +254,7 @@ function FormulaChips({
             dir="ltr"
             className={"max-w-64 overflow-x-auto " + mathStyleClass({ font: s.font, size: s.size })}
             style={s.size ? { fontSize: s.size } : undefined}
-            dangerouslySetInnerHTML={{ __html: latexToHtml(s.latex, s.display) }}
+            dangerouslySetInnerHTML={{ __html: latexToHtml(s.latex, s.display, s.font) }}
           />
           <Pencil className="size-3 shrink-0 text-muted-foreground" />
         </button>

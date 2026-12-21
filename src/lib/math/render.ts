@@ -9,7 +9,7 @@
 
 import katex from "katex";
 import { latinToFaDigits } from "./persian";
-import { splitMathStyle } from "./style";
+import { splitMathStyle, normalizeMathFont, type MathFontKey } from "./style";
 
 /** حافظه‌ی محلی برای رندرهای تکراری (فهرست‌های طولانی) */
 const cache = new Map<string, string>();
@@ -32,22 +32,30 @@ function persianDigitsInOutput(html: string): string {
 }
 
 /** رندر LaTeX به HTML با ارقام فارسی — سازگار با SSR و CSR */
-export function latexToHtml(latex: string, displayMode = false): string {
+export function latexToHtml(latex: string, displayMode = false, font?: MathFontKey | null): string {
   // نشانه‌ی تنظیمات نمایش (%mf:…) هرگز نباید به KaTeX برسد — ایمنی مضاعف
-  const src = splitMathStyle((latex ?? "").trim()).latex;
+  const parsed = splitMathStyle((latex ?? "").trim());
+  const src = parsed.latex;
   if (!src) return "";
-  const key = (displayMode ? "D" : "I") + src;
+  const selected = normalizeMathFont(font === undefined ? parsed.style.font : font);
+  const key = JSON.stringify([displayMode, selected, src]);
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   let html: string;
   try {
-    html = katex.renderToString(src, {
-      displayMode,
-      throwOnError: false,
-      strict: "ignore",
-      trust: false,
-      errorColor: "#cc0000",
-    });
+    const options = { displayMode, throwOnError: false, strict: "ignore" as const, trust: false, errorColor: "#cc0000" };
+    // Let KaTeX select the glyph font and metrics. Overriding every descendant's
+    // font-family corrupts extensible delimiters, radicals and math symbols.
+    const commands = { sans: "\\mathsf", mono: "\\mathtt", bold: "\\mathbf" } as const;
+    if (selected) {
+      try {
+        html = katex.renderToString(commands[selected] + "{" + src + "}", { ...options, throwOnError: true });
+      } catch {
+        // Some display-level constructs (e.g. \tag) cannot be nested.
+        // Prefer a valid unstyled formula over a broken styled formula.
+        html = katex.renderToString(src, options);
+      }
+    } else html = katex.renderToString(src, options);
   } catch {
     html = `<span class="math-error" dir="ltr">${escapeHtml(src)}</span>`;
   }

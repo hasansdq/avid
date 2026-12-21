@@ -173,6 +173,7 @@ export function MathEditorDialog({
 
   /** اندازه‌ی نرمال‌شده — null یعنی تنظیم نشده */
   const size = normalizeMathSize(sizeInput);
+  const invalidSize = sizeInput.trim() !== "" && size === null;
   const style: MathStyle = { font, size };
 
   React.useEffect(() => {
@@ -379,7 +380,7 @@ export function MathEditorDialog({
 
   const submit = () => {
     const clean = normalizeLatexInput(latex);
-    if (!clean) return;
+    if (!clean || invalidSize) return;
     onSubmit(clean, display, { font, size });
     onOpenChange(false);
   };
@@ -520,16 +521,8 @@ export function MathEditorDialog({
                   max={MATH_SIZE_MAX}
                   step={1}
                   value={sizeInput}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v === "") {
-                      setSizeInput("");
-                      return;
-                    }
-                    const n = Math.round(Number(v));
-                    if (!Number.isFinite(n)) return;
-                    setSizeInput(String(Math.min(Math.max(n, MATH_SIZE_MIN), MATH_SIZE_MAX)));
-                  }}
+                  onChange={(e) => setSizeInput(e.target.value)}
+                  aria-invalid={invalidSize}
                   placeholder="پیش‌فرض"
                   className="h-9 rounded-lg pe-9 text-left text-xs font-bold tabular-nums"
                 />
@@ -537,6 +530,7 @@ export function MathEditorDialog({
                   px
                 </span>
               </div>
+              {invalidSize && <p className="text-[0.65rem] text-destructive">اندازه باید بین ۸ تا ۹۶ پیکسل باشد.</p>}
               {/* اندازه‌های سریع */}
               <div className="flex flex-wrap items-center gap-1 pt-0.5">
                 {MATH_SIZE_PRESETS.map((p) => (
@@ -593,7 +587,7 @@ export function MathEditorDialog({
                 className={"math-preview " + mathStyleClass(style)}
                 style={size ? { fontSize: `${size}px` } : undefined}
                 dangerouslySetInnerHTML={{
-                  __html: latexToHtml(previewLatex, display),
+                  __html: latexToHtml(previewLatex, display, font),
                 }}
               />
             ) : (
@@ -646,7 +640,7 @@ export function MathEditorDialog({
           <Button
             type="button"
             onClick={submit}
-            disabled={!previewLatex}
+            disabled={!previewLatex || invalidSize}
             className="rounded-lg bg-gradient-to-br from-teal-500 to-emerald-600 text-white hover:opacity-90"
           >
             <Plus className="size-4" />

@@ -49,26 +49,8 @@
  * کلاس‌ها روی «پوشنده‌ی» فرمول اعمال می‌شوند (math-inline / math-display-wrap /
  * rt-math / math-chip / پیش‌نمایش دیالوگ) و فقط همان یک فرمول را تغییر می‌دهند. */
 
-/* بدون‌سرِیف — ظاهر تمیز و مدرن */
-.math-font-sans .katex,
-.math-font-sans .katex * {
-  font-family: KaTeX_SansSerif !important;
-  font-style: normal !important;
-}
-
-/* ماشین‌نویس (مونو) — ظاهر یکنواخت کدنویسی */
-.math-font-mono .katex,
-.math-font-mono .katex * {
-  font-family: KaTeX_Typewriter !important;
-  font-style: normal !important;
-}
-
-/* ضخیم — پررنگ و پرتوجه (ایتالیک ریاضی حفظ می‌شود) */
-.math-font-bold .katex,
-.math-font-bold .katex * {
-  font-family: KaTeX_Main !important;
-  font-weight: 700 !important;
-}
+/* Font selection is applied by KaTeX commands in latexToHtml; keep
+ * its native symbol, delimiter and extensible glyph families intact. */
 
 /* اندازه‌ی صریح برحسب پیکسل — پوشنده font-size:absolute می‌گیرد و
  * KaTeX از آن تبعیت می‌کند (جایگزین مقیاس‌های نسبی پیش‌فرض). */

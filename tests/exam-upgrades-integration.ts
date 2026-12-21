@@ -12,6 +12,8 @@ const sqlite = new Database(dbPath);
 sqlite.exec(readFileSync(new URL("../prisma/baseline.sql", import.meta.url), "utf8"));
 sqlite.close();
 process.env.DATABASE_URL = "file:" + dbPath;
+// Preload before any route loads the CJS sanitizer on Bun.
+await import("htmlparser2");
 const { db } = await import("../src/lib/db");
 const { POST: start } = await import("../src/app/api/panel/exams/[id]/start/route");
 const { POST: save } = await import("../src/app/api/panel/exams/[id]/save/route");
@@ -21,8 +23,6 @@ const { GET: download } = await import("../src/app/api/exam-answer-files/[fileId
 const { GET: list } = await import("../src/app/api/panel/exams/route");
 const { GET: settings, PATCH: changeSettings } = await import("../src/app/api/admin/exams/settings/route");
 const { GET: adminAttempts, PATCH: grade } = await import("../src/app/api/admin/exams/[id]/attempts/route");
-// Preload the ESM HTML parser before importing the CJS sanitizer on Bun.
-await import("htmlparser2");
 const { parseExamInput } = await import("../src/lib/exam-io");
 const { PUT: editQuestions } = await import("../src/app/api/admin/exams/[id]/questions/route");
 const { POST: createExam } = await import("../src/app/api/admin/exams/route");

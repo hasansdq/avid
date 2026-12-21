@@ -31,6 +31,8 @@
 /* ————————————————— انواع و برچسب‌ها ————————————————— */
 
 /** کلیدهای انواع سوال (مقدار ذخیره‌شده در دیتابیس) */
+import { parseMathSegments } from "./math/segments";
+
 export const QUESTION_TYPES = [
   "multiple_choice",
   "true_false",
@@ -158,7 +160,8 @@ export function parseJsonField<T>(raw: string, fallback: T): T {
 /** نرمال‌سازی متن پاسخ برای مقایسه‌ی منصفانه:
  *  ارقام فارسی/عربی → لاتین · ي/ك عربی → ی/ک فارسی · نیم‌فاصله → فاصله · فشرده‌سازی فاصله‌ها · حروف کوچک لاتین */
 export function normalizeAnswerText(input: string): string {
-  return input
+  // Formula typography is presentation only: do not change correctness.
+  return parseMathSegments(input).map(s => s.type === "text" ? s.value : s.latex).join("")
     .trim()
     // حذف جداکننده‌های فرمول ($...$ و $$...$$) — نشانه‌گذاری است نه محتوا؛
     // ساختار LaTeX درون آن دست‌نخورده می‌ماند (بدون فرض معادل‌سازی ریاضی)
