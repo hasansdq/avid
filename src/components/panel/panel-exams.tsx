@@ -18,6 +18,7 @@ import {
   Globe,
   GraduationCap,
   GripVertical,
+  History,
   ImagePlus,
   Inbox,
   KeyRound,
@@ -437,10 +438,24 @@ export function ExamsSection() {
     }
   }
 
-  const courseExams = exams?.filter((e) => e.accessType === "course") ?? [];
-  const openExams = exams?.filter((e) => e.accessType === "open") ?? [];
-  const pwdExams = exams?.filter((e) => e.accessType === "password") ?? [];
-  const classExams = exams?.filter((e) => e.accessType === "class") ?? [];
+  const allExams = exams ?? [];
+
+  /* ————— دسته‌بندی «پیش رو» و «گذشته» —————
+   * پیش رو / در جریان: آزمون‌هایی که هنوز امکان اقدام وجود دارد — شروع
+   *   نوبت جدید، شمارش معکوس تا لحظه‌ی شروع یا ادامه‌ی پاسخ‌برگه‌ی فعال.
+   * گذشته و سوابق: آزمون‌هایی که کاربر دیگر نمی‌تواند در آنها نوبت جدیدی
+   *   شروع کند — سقف دفعات تکمیل، پایان بازه‌ی ورود، قطع انتشار یا
+   *   برداشته‌شدن عضویت دوره/کلاس. سوابق، نمره و وضعیت تصحیح محفوظ می‌ماند. */
+  const isUpcoming = (e: PanelExam) =>
+    e.canStart || e.activeAttempt || (e.notYetOpen && !e.historyOnly);
+  const upcoming = allExams.filter(isUpcoming);
+  const past = allExams.filter((e) => !isUpcoming(e));
+
+  // گروه‌بندی آزمون‌های پیش رو بر اساس نوع دسترسی
+  const courseExams = upcoming.filter((e) => e.accessType === "course");
+  const openExams = upcoming.filter((e) => e.accessType === "open");
+  const pwdExams = upcoming.filter((e) => e.accessType === "password");
+  const classExams = upcoming.filter((e) => e.accessType === "class");
 
   return (
     <section aria-label="آزمون‌ها">
@@ -481,49 +496,87 @@ export function ExamsSection() {
         </div>
       ) : (
         <div className="flex flex-col gap-5">
-          {courseExams.length > 0 ? (
-            <ExamGroup
-              icon={GraduationCap}
-              title="آزمون‌های دوره‌های من"
-              exams={courseExams}
-              serverNowMs={serverNow}
-              starting={starting}
-              onStart={startExam}
-              onLocked={setPwdExam}
-            />
+          {/* ————— آزمون‌های پیش رو و در جریان ————— */}
+          {upcoming.length > 0 ? (
+            <>
+              <h3 className="flex items-center gap-2 border-b border-foreground/10 pb-2 text-sm font-black text-foreground/90 dark:border-white/10">
+                <CalendarClock className="size-4 text-teal-600 dark:text-teal-300" />
+                آزمون‌های پیش رو و در جریان
+                <span className="rounded-full border border-foreground/10 bg-foreground/[0.04] px-2 py-0.5 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+                  {faDigits(upcoming.length)}
+                </span>
+              </h3>
+              {courseExams.length > 0 ? (
+                <ExamGroup
+                  icon={GraduationCap}
+                  title="آزمون‌های دوره‌های من"
+                  exams={courseExams}
+                  serverNowMs={serverNow}
+                  starting={starting}
+                  onStart={startExam}
+                  onLocked={setPwdExam}
+                />
+              ) : null}
+              {classExams.length > 0 ? (
+                <ExamGroup
+                  icon={UsersRound}
+                  title="آزمون‌های کلاس‌های من"
+                  exams={classExams}
+                  serverNowMs={serverNow}
+                  starting={starting}
+                  onStart={startExam}
+                  onLocked={setPwdExam}
+                />
+              ) : null}
+              {openExams.length > 0 ? (
+                <ExamGroup
+                  icon={Globe}
+                  title="آزمون‌های آزاد"
+                  exams={openExams}
+                  serverNowMs={serverNow}
+                  starting={starting}
+                  onStart={startExam}
+                  onLocked={setPwdExam}
+                />
+              ) : null}
+              {pwdExams.length > 0 ? (
+                <ExamGroup
+                  icon={KeyRound}
+                  title="آزمون‌های رمزدار"
+                  exams={pwdExams}
+                  serverNowMs={serverNow}
+                  starting={starting}
+                  onStart={startExam}
+                  onLocked={setPwdExam}
+                />
+              ) : null}
+            </>
           ) : null}
-          {classExams.length > 0 ? (
-            <ExamGroup
-              icon={UsersRound}
-              title="آزمون‌های کلاس‌های من"
-              exams={classExams}
-              serverNowMs={serverNow}
-              starting={starting}
-              onStart={startExam}
-              onLocked={setPwdExam}
-            />
-          ) : null}
-          {openExams.length > 0 ? (
-            <ExamGroup
-              icon={Globe}
-              title="آزمون‌های آزاد"
-              exams={openExams}
-              serverNowMs={serverNow}
-              starting={starting}
-              onStart={startExam}
-              onLocked={setPwdExam}
-            />
-          ) : null}
-          {pwdExams.length > 0 ? (
-            <ExamGroup
-              icon={KeyRound}
-              title="آزمون‌های رمزدار"
-              exams={pwdExams}
-              serverNowMs={serverNow}
-              starting={starting}
-              onStart={startExam}
-              onLocked={setPwdExam}
-            />
+
+          {/* ————— آزمون‌های گذشته و سوابق ————— */}
+          {past.length > 0 ? (
+            <div className="space-y-2.5">
+              <h3 className="flex items-center gap-2 border-b border-foreground/10 pb-2 text-sm font-black text-foreground/90 dark:border-white/10">
+                <History className="size-4 text-muted-foreground" />
+                آزمون‌های گذشته و سوابق
+                <span className="rounded-full border border-foreground/10 bg-foreground/[0.04] px-2 py-0.5 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+                  {faDigits(past.length)}
+                </span>
+              </h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {past.map((exam) => (
+                  <ExamCard
+                    key={exam.id}
+                    exam={exam}
+                    serverNowMs={serverNow}
+                    starting={starting}
+                    onStart={startExam}
+                    onLocked={setPwdExam}
+                    past
+                  />
+                ))}
+              </div>
+            </div>
           ) : null}
         </div>
       )}
@@ -656,6 +709,7 @@ function ExamCard({
   starting,
   onStart,
   onLocked,
+  past = false,
 }: {
   exam: PanelExam;
   /** زمان قطعی سرور هنگام دریافت فهرست — مبنای ساعت مقاوم و تایمر معکوس کارت */
@@ -663,6 +717,8 @@ function ExamCard({
   starting: boolean;
   onStart: (exam: PanelExam) => void;
   onLocked: (exam: PanelExam) => void;
+  /** کارت «گذشته» — بدون دکمه‌ی شروع؛ صرفاً سوابق، نمره و وضعیت */
+  past?: boolean;
 }) {
   const last = exam.myAttempts[0] ?? null;
 
@@ -699,11 +755,13 @@ function ExamCard({
   // سقف دفعات: سرور تا پیش از زمان شروع، canStart را فقط به‌خاطر تایمر false
   // کرده است؛ شرط دفعات از روی داده‌های موجود بازسازی می‌شود تا پس از باز شدن
   // تایمر، دکمه‌ی درست (شروع/شرکت مجدد یا «سقف دفعات») نمایش داده شود.
+  // پاسخ‌برگه‌ی فعال همیشه قابل ادامه است — سقف دفعات فقط «نوبت جدید» را می‌بندد.
   const finishedAttempts =
     exam.attemptCount - (exam.activeAttempt ? 1 : 0);
   const attemptsExhausted = !(
-    finishedAttempts < exam.maxAttempts &&
-    (exam.activeAttempt || exam.attemptCount < exam.maxAttempts)
+    exam.activeAttempt ||
+    (finishedAttempts < exam.maxAttempts &&
+      exam.attemptCount < exam.maxAttempts)
   );
   const exhausted = gated ? attemptsExhausted : !exam.canStart;
   // بازه‌ی ورود بسته شده و پاسخ‌برگه‌ی فعالی هم نیست — دکمه‌ی ورود قفل است
@@ -803,8 +861,8 @@ function ExamCard({
         />
       ) : null}
 
-      {/* بازه‌ی ورود بسته شده — نوبت جدید ممکن نیست */}
-      {exam.entryClosed ? (
+      {/* بازه‌ی ورود بسته شده — نوبت جدید ممکن نیست (در کارت گذشته، راهنمای پایین جایگزین است) */}
+      {exam.entryClosed && !past ? (
         <div
           className="flex items-center gap-2 rounded-xl border border-foreground/15 bg-foreground/[0.03] px-3 py-2 text-[0.65rem] font-black leading-5 text-muted-foreground dark:border-white/15 dark:bg-white/[0.03]"
           role="note"
@@ -819,8 +877,27 @@ function ExamCard({
 
       <p className="text-xs font-bold text-muted-foreground">
         {faDigits(exam.attemptCount)} از {faDigits(exam.maxAttempts)} نوبت شرکت
-        {exhausted && !entryLocked ? " — تعداد دفعات مجاز به پایان رسیده است." : exam.activeAttempt ? " — پاسخ‌برگه‌ی فعال دارید؛ پاسخ‌های ذخیره‌شده با «ادامه آزمون» بازیابی می‌شود." : ""}
+        {!past && (exhausted && !entryLocked ? " — تعداد دفعات مجاز به پایان رسیده است." : exam.activeAttempt ? " — پاسخ‌برگه‌ی فعال دارید؛ پاسخ‌های ذخیره‌شده با «ادامه آزمون» بازیابی می‌شود." : "")}
       </p>
+
+      {/* ————— کارت گذشته: راهنمای وضعیت به‌جای دکمه‌ی اقدام ————— */}
+      {past ? (
+        <div
+          className="mt-auto flex items-center gap-2 rounded-xl border border-foreground/15 bg-foreground/[0.03] px-3 py-2.5 text-[0.65rem] font-black leading-5 text-muted-foreground dark:border-white/15 dark:bg-white/[0.03]"
+          role="note"
+        >
+          <History className="size-3.5 shrink-0" />
+          {exam.historyOnly
+            ? exam.published === false
+              ? "انتشار این آزمون توسط مدیر قطع شده است؛ سوابق شرکت شما محفوظ است."
+              : "دسترسی شما به این آزمون پایان یافته است؛ سوابق شرکت شما محفوظ است."
+            : exam.activeAttempt
+              ? "بازه‌ی ورود به پایان رسیده اما پاسخ‌برگه‌ی فعال شما باز است و می‌توانید آن را کامل کنید."
+              : exam.entryClosed
+                ? "بازه‌ی ورود به این آزمون به پایان رسیده است."
+                : "تعداد دفعات مجاز شرکت شما در این آزمون به پایان رسیده است."}
+        </div>
+      ) : (
       <div className="mt-auto flex items-center gap-2">
         {waiting ? (
           <Button
@@ -842,7 +919,7 @@ function ExamCard({
             <Ban className="size-4" />
             بازه‌ی ورود به پایان رسیده
           </Button>
-        ) : exam.accessType === "password" ? (
+        ) : exam.accessType === "password" && !exam.activeAttempt ? (
           <Button
             type="button"
             disabled={starting || exhausted || exam.questionCount === 0}
@@ -850,7 +927,7 @@ function ExamCard({
             className="h-10 flex-1 rounded-xl bg-gradient-to-l from-amber-400 to-amber-600 text-xs font-black text-amber-950 shadow-lg shadow-amber-500/20 hover:shadow-amber-400/30"
           >
             <KeyRound className="size-4" />
-            {exhausted ? "سقف دفعات تکمیل شده" : exam.activeAttempt ? "ادامه آزمون با رمز" : "ورود با رمز"}
+            {exhausted ? "سقف دفعات تکمیل شده" : "ورود با رمز"}
           </Button>
         ) : (
           <Button
@@ -864,6 +941,7 @@ function ExamCard({
           </Button>
         )}
       </div>
+      )}
     </div>
   );
 }

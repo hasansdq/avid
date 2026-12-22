@@ -55,37 +55,56 @@ export async function POST(req: NextRequest, { params }: Params) {
         include: { course: true, class: { select: { id: true, title: true } } },
       })
       .catch(() => null);
-    if (!exam || !exam.published) {
+    if (!exam) {
       return NextResponse.json(
         { error: "آزمون یافت نشد یا منتشر نشده است." },
         { status: 404 }
       );
     }
 
-    // آزمون زمان‌دار — تا رسیدن لحظه‌ی شروع، ساخت پاسخ‌برگه ممکن نیست
-    if (exam.startsAt && exam.startsAt.getTime() > Date.now()) {
-      return NextResponse.json(
-        {
-          error: "آزمون هنوز شروع نشده است؛ لطفاً تا پایان شمارش معکوس صبر کنید.",
-          startsAt: new Date(exam.startsAt).toISOString(),
-        },
-        { status: 403 }
-      );
+    // ————— ادامه‌ی پاسخ‌برگه‌ی فعال —————
+    // برگه‌ی فعال همیشه قابل ادامه است؛ حتی اگر انتشار آزمون قطع شده،
+    // بازه‌ی ورود بسته یا عضویت دوره/کلاس برداشته شده باشد — کاربر برگه را
+    // به‌طور قانونی باز کرده و باید فرصت تمام کردنش را داشته باشد.
+    // سوالات و تنظیمات از اسنپ‌شات خودِ برگه خوانده می‌شود (برگه‌های قدیمی
+    // بدون اسنپ‌شات به تنظیم فعلی آزمون برمی‌گردند).
+    const activeSheet = await db.examAttempt.findFirst({
+      where: { userId: session.id, examId: exam.id, finishedAt: null },
+      orderBy: { startedAt: "desc" },
+      select: { id: true, startedAt: true, meta: true, answers: true, examSnapshot: true },
+    });
+
+    // برای نوبت جدید: آزمون باید منتشر باشد و لحظه‌ی شروع رسیده باشد
+    if (!activeSheet) {
+      if (!exam.published) {
+        return NextResponse.json(
+          { error: "آزمون یافت نشد یا منتشر نشده است." },
+          { status: 404 }
+        );
+      }
+
+      // آزمون زمان‌دار — تا رسیدن لحظه‌ی شروع، ساخت پاسخ‌برگه ممکن نیست
+      if (exam.startsAt && exam.startsAt.getTime() > Date.now()) {
+        return NextResponse.json(
+          {
+            error: "آزمون هنوز شروع نشده است؛ لطفاً تا پایان شمارش معکوس صبر کنید.",
+            startsAt: new Date(exam.startsAt).toISOString(),
+          },
+          { status: 403 }
+        );
+      }
     }
 
-    // پایان بازه‌ی ورود — «نوبت جدید» بسته است؛ اما پاسخ‌برگه‌ی فعال
-    // (در جریان) همیشه قابل ادامه است تا کاربر بتواند آزمونش را تمام کند.
-    // چک قطعی داخل تراکنش انجام می‌شود (ضد شرایط مسابقه‌ای) و خطای آن
-    // در catch بیرونی به پاسخ ۴۰۳ تبدیل می‌شود.
-
-    const body = (await req.json().catch(() => null)) as {
-      password?: unknown;
-    } | null;
+    const body = activeSheet
+      ? null
+      : ((await req.json().catch(() => null)) as {
+          password?: unknown;
+        } | null);
     const password =
       typeof body?.password === "string" ? body.password.trim() : "";
 
-    // — کنترل دسترسی —
-    if (exam.accessType === "course") {
+    // — کنترل دسترسی — فقط برای «نوبت جدید»؛ برگه‌ی فعال از این پس رد نمی‌شود —
+    if (!activeSheet && exam.accessType === "course") {
       // عضویت = «فراگیر» دوره (عضو لیست فراگیران) — پیش‌ثبت‌نامِ
       // پرداخت‌نشده به آزمون‌های دوره‌ای دسترسی ندارد
       // پیوند چنددوره‌ای: فراگیرِ هر دوره/گروه زمانیِ پیوندشده اجازه‌ی ورود دارد
@@ -135,7 +154,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           { status: 403 }
         );
       }
-    } else if (exam.accessType === "class") {
+    } else if (!activeSheet && exam.accessType === "class") {
       // آزمون کلاس — فقط اعضای همان کلاس می‌توانند آزمون را باز کنند
       const membership = await db.classMembership.findFirst({
         where: { userId: session.id, classId: exam.classId ?? "__none__" },
@@ -147,7 +166,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           { status: 403 }
         );
       }
-    } else if (exam.accessType === "password") {
+    } else if (!activeSheet && exam.accessType === "password") {
       if (!password || password !== exam.password) {
         return NextResponse.json(
           { error: "رمز آزمون اشتباه است." },
@@ -158,36 +177,42 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const questions = await db.examQuestion.findMany({ where: { examId: exam.id }, orderBy: { order: "asc" } });
 
-    // Serialize creation on SQLite before counting; parallel starts cannot exceed the cap.
-    const attempt = await db.$transaction(async (tx) => {
-      await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
-      const latest = await tx.exam.findUnique({ where: { id: exam.id },  });
-      if (!latest?.published) return null;
-      const where = { userId: session.id, examId: exam.id };
-      const finishedCount = await tx.examAttempt.count({ where: { ...where, finishedAt: { not: null } } });
-      if (finishedCount >= latest.maxAttempts) return null;
-      const active = await tx.examAttempt.findFirst({ where: { ...where, finishedAt: null }, orderBy: { startedAt: "desc" }, select: { id: true, startedAt: true, meta: true, answers: true, examSnapshot: true } });
-      if (active) return active; // resume; never reset the timer or create a new attempt
-      // بازه‌ی ورود بسته شده و نوبت جدیدی در جریان نیست — داخل تراکنش هم
-      // چک می‌شود تا شرایط مسابقه‌ای (race) دور نزند
-      if (latest.startsAt && latest.startsAt.getTime() > Date.now()) throw new Error("ENTRY_WINDOW_CLOSED");
-      if (latest.endsAt && latest.endsAt.getTime() <= Date.now())
-        throw new Error("ENTRY_WINDOW_CLOSED");
-      const count = await tx.examAttempt.count({ where });
-      if (count >= latest.maxAttempts) return null;
-      // اسنپ‌شات تنظیمات لحظه‌ی شروع — ترتیب تصادفی، مدت و فهرست سوالات
-      // ثابت می‌ماند تا تغییر تنظیمات توسط مدیر حین آزمون اثری نداشته باشد
-      const currentQuestions = await tx.examQuestion.findMany({ where: { examId: exam.id }, orderBy: [{ order: "asc" }, { id: "asc" }] });
-      if (!currentQuestions.length) throw new Error("NO_QUESTIONS");
-      return tx.examAttempt.create({
-        data: {
-          ...where,
-          meta: buildAttemptMeta(latest, currentQuestions.map(q => q.id)),
-          examSnapshot: JSON.stringify(makeExamSnapshot(latest, currentQuestions)),
-        },
-        select: { id: true, startedAt: true, meta: true, answers: true, examSnapshot: true },
+    let attempt: typeof activeSheet | null = activeSheet;
+    if (!attempt) {
+      // Serialize creation on SQLite before counting; parallel starts cannot exceed the cap.
+      attempt = await db.$transaction(async (tx) => {
+        await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
+        const latest = await tx.exam.findUnique({ where: { id: exam.id },  });
+        if (!latest) return null;
+        const where = { userId: session.id, examId: exam.id };
+        // رقابت هم‌زمان: نوبتی همین لحظه ساخته شد → همان ادامه داده می‌شود
+        const active = await tx.examAttempt.findFirst({ where: { ...where, finishedAt: null }, orderBy: { startedAt: "desc" }, select: { id: true, startedAt: true, meta: true, answers: true, examSnapshot: true } });
+        if (active) return active; // resume; never reset the timer or create a new attempt
+        // نوبت جدید فقط با آزمونِ هنوز منتشرشده ساخته می‌شود
+        if (!latest.published) return null;
+        const finishedCount = await tx.examAttempt.count({ where: { ...where, finishedAt: { not: null } } });
+        if (finishedCount >= latest.maxAttempts) return null;
+        // بازه‌ی ورود بسته شده و نوبت جدیدی در جریان نیست — داخل تراکنش هم
+        // چک می‌شود تا شرایط مسابقه‌ای (race) دور نزند
+        if (latest.startsAt && latest.startsAt.getTime() > Date.now()) throw new Error("ENTRY_WINDOW_CLOSED");
+        if (latest.endsAt && latest.endsAt.getTime() <= Date.now())
+          throw new Error("ENTRY_WINDOW_CLOSED");
+        const count = await tx.examAttempt.count({ where });
+        if (count >= latest.maxAttempts) return null;
+        // اسنپ‌شات تنظیمات لحظه‌ی شروع — ترتیب تصادفی، مدت و فهرست سوالات
+        // ثابت می‌ماند تا تغییر تنظیمات توسط مدیر حین آزمون اثری نداشته باشد
+        const currentQuestions = await tx.examQuestion.findMany({ where: { examId: exam.id }, orderBy: [{ order: "asc" }, { id: "asc" }] });
+        if (!currentQuestions.length) throw new Error("NO_QUESTIONS");
+        return tx.examAttempt.create({
+          data: {
+            ...where,
+            meta: buildAttemptMeta(latest, currentQuestions.map(q => q.id)),
+            examSnapshot: JSON.stringify(makeExamSnapshot(latest, currentQuestions)),
+          },
+          select: { id: true, startedAt: true, meta: true, answers: true, examSnapshot: true },
+        });
       });
-    });
+    }
     if (attempt === null)
       return NextResponse.json({ error: "تعداد دفعات مجاز شرکت در این آزمون به پایان رسیده است." }, { status: 409 });
 

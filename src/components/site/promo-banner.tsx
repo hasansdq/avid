@@ -124,6 +124,7 @@ function Countdown({
   const visibleUnits = secondsMode === "never" || (secondsMode === "lastHour" && endMs - now > 3600000) ? units.slice(0, 3) : units;
   if (compact) {
     // موبایل — یک خط فشرده: «۵روز ۰۸ساعت ۲۴دقیقه»
+    // ترتیب چپ‌به‌راست روز→ساعت→دقیقه→ثانیه؛ مستقل از راست‌چین بودن سایت (dir=ltr)
     const parts = days > 0 ? visibleUnits : visibleUnits.slice(1);
     return (
       <div
@@ -132,7 +133,7 @@ function Countdown({
         style={{ color, fontSize: `${size}px` }}
       >
         {parts.map(([v, label]) => (
-          <span key={label} dir="rtl" className="flex items-center gap-0.5">
+          <span key={label} className="flex items-center gap-0.5">
             <span>{faNum(v)}</span>
             <span style={{ fontSize: `${Math.max(9, size - 3)}px`, opacity: 0.85 }}>
               {label}
@@ -144,6 +145,7 @@ function Countdown({
   }
 
   // دسکتاپ — جعبه‌های جدا: «۰۵ روز» — ثانیه با نبض ملایم تیک می‌زند
+  // ترتیب چپ‌به‌راست روز→ساعت→دقیقه→ثانیه؛ مستقل از راست‌چین بودن سایت (dir=ltr)
   return (
     <div dir="ltr" className="flex items-center gap-1.5" aria-label="زمان باقی‌مانده کمپین">
       {visibleUnits.map(([v, label]) => {

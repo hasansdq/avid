@@ -141,6 +141,22 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* ————— بنر تخفیف و جابه‌جایی کل صفحه —————
+   * وقتی بنر فعال است (متغیر --promo-h روی <html> مقدار ارتفاع بنر دارد)،
+   * نه‌فقط هدرِ fixed بلکه «همه‌ی محتوای صفحه» به اندازه‌ی ارتفاع بنر
+   * پایین می‌روند تا بنر روی متن هیرو یا محتوای هیچ صفحه‌ای نیفتد.
+   * با بسته‌شدن/جمع‌شدن بنر مقدار به 0 برمی‌گردد و فضای خالی نمی‌ماند؛
+   * گذار نرم با همان منحنیِ جمع‌شدن خود بنر هم‌گام است. */
+  body {
+    padding-top: var(--promo-h, 0px);
+    transition: padding-top 480ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    body {
+      transition-duration: 0ms;
+    }
+  }
   ::selection {
     background: rgba(13, 148, 136, 0.25);
     color: #06302a;

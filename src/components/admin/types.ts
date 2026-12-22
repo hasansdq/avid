@@ -218,6 +218,7 @@ export type ModuleKey =
   | "payment"
   | "payments"
   | "users"
+  | "usersExcel"
   | "classes"
   | "streams"
   | "sms"

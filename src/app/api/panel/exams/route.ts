@@ -9,6 +9,13 @@ import { getSessionUser } from "@/lib/user-auth";
  *   • آزمون‌های رمزدار (همه می‌بینند؛ برای شرکت باید رمز را وارد کنند)
  *   • آزمون‌های کلاس (فقط اعضای همان کلاس — بقیه اصلاً نمی‌بینند)
  * هر آزمون همراه تعداد سوال و سوابق شرکت خود کاربر است.
+ *
+ * ————— سوابق آزمون‌های گذشته —————
+ * آزمون‌هایی که کاربر قبلاً در آنها شرکت کرده اما اکنون در فهرست دسترسی‌اش
+ * نیستند (انتشار قطع شده، مهلت پایان یافته یا عضویت دوره/کلاس برداشته
+ * شده) با پرچم historyOnly به فهرست اضافه می‌شوند تا سوابق، نمره و وضعیت
+ * تصحیح کاربر هرگز گم نشود — فقط «شروع نوبت جدید» ممکن نیست. محتوای
+ * آزمون (سوال/رمز) برای این موارد ارسال نمی‌شود؛ صرفاً عنوان و سوابق خود کاربر.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -90,9 +97,40 @@ export async function GET(req: NextRequest) {
         b.createdAt.getTime() - a.createdAt.getTime()
     );
 
+    // ————— سوابق: آزمون‌های شرکت‌شده که در فهرست دسترسی نیستند —————
+    // (انتشار قطع‌شده، مهلت پایان‌یافته یا عضویت دوره/کلاس برداشته‌شده)
+    // این آزمون‌ها با historyOnly = true و بدون امکان شروع نوبت جدید
+    // برمی‌گردند تا سوابق و نمرات کاربر هرگز از پنل حذف نشود.
+    const attemptedRows = await db.examAttempt.findMany({
+      where: { userId: session.id },
+      select: { examId: true },
+      distinct: ["examId"],
+    });
+    const knownIds = new Set(exams.map((e) => e.id));
+    const missingHistoryIds = attemptedRows
+      .map((a) => a.examId)
+      .filter((id) => !knownIds.has(id));
+    const historyExams = missingHistoryIds.length
+      ? await db.exam
+          .findMany({
+            where: { id: { in: missingHistoryIds } },
+            include: {
+              course: { select: { title: true } },
+              courseLinks: {
+                include: {
+                  course: { select: { title: true } },
+                  group: { select: { title: true, schedule: true } },
+                },
+              },
+              class: { select: { title: true } },
+              _count: { select: { questions: true } },
+            },
+          })
+      : [];
+
     // سوابق شرکت این کاربر در همین آزمون‌ها (برای نمایش نمره)
     // همه‌ی نوبت‌ها برای محدودیت شرکت؛ فقط پاسخ‌برگه‌های ثبت‌شده در بخش نمره نمایش داده می‌شوند.
-    const examIds = exams.map((e) => e.id);
+    const examIds = [...exams.map((e) => e.id), ...historyExams.map((e) => e.id)];
     const attempts =
       examIds.length > 0
         ? await db.examAttempt.findMany({
@@ -115,68 +153,87 @@ export async function GET(req: NextRequest) {
 
     // زمان قطعی سرور — برای تایمر معکوس مقاوم در برابر اختلاف ساعت دستگاه
     const serverNowMs = Date.now();
+
+    const serializeExam = (
+      e: (typeof exams)[number] & { courseLinks?: unknown[] },
+      historyOnly: boolean
+    ) => {
+      // برچسب دوره — برای آزمون چنددوره‌ای، همه‌ی دوره/گروه‌های پیوندشده
+      const courseLinks = (e as { courseLinks?: unknown[] }).courseLinks;
+      let courseTitle: string | null =
+        (e as { course?: { title: string } | null }).course?.title ?? null;
+      if (Array.isArray(courseLinks) && courseLinks.length > 0) {
+        courseTitle = courseLinks
+          .map((l) => {
+            const link = l as {
+              course: { title: string };
+              group?: { title: string } | null;
+            };
+            return link.group
+              ? `${link.course.title} — ${link.group.title}`
+              : link.course.title;
+          })
+          .join("، ");
+      }
+      // آزمون زمان‌دار — تا رسیدن لحظه‌ی شروع قابل شروع نیست (تایمر معکوس نمایش داده می‌شود)
+      const notYetOpen =
+        e.startsAt !== null && new Date(e.startsAt).getTime() > serverNowMs;
+      // بازه‌ی ورود — پایان بازه رسیده و ورود «نوبت جدید» بسته است
+      // (پاسخ‌برگه‌ی فعال همیشه قابل ادامه است)
+      const entryClosed =
+        e.endsAt !== null && new Date(e.endsAt).getTime() <= serverNowMs;
+      const examAttempts = attempts.filter((a) => a.examId === e.id);
+      const finishedCount = examAttempts.filter(
+        (a) => a.finishedAt !== null
+      ).length;
+      const hasActive = examAttempts.some((a) => a.finishedAt === null);
+      return {
+        id: e.id,
+        title: e.title,
+        description: historyOnly ? "" : e.description,
+        accessType: e.accessType,
+        durationMinutes: e.durationMinutes,
+        allowBack: e.allowBack,
+        courseTitle,
+        classTitle:
+          (e as { class?: { title: string } | null }).class?.title ?? null,
+        questionCount: e._count.questions,
+        maxAttempts: e.maxAttempts,
+        startsAt: e.startsAt ? new Date(e.startsAt).toISOString() : null,
+        endsAt: e.endsAt ? new Date(e.endsAt).toISOString() : null,
+        notYetOpen: !hasActive && notYetOpen,
+        entryClosed,
+        attemptCount: examAttempts.length,
+        activeAttempt: hasActive,
+        // آزمون «فقط سوابق»: شروع نوبت جدید ممکن نیست — صرفاً سوابق کاربر نمایش داده می‌شود
+        historyOnly,
+        published: e.published,
+        // پاسخ‌برگه‌ی فعال همیشه قابل ادامه است (حتی با سقف دفعات تکمیل‌شده،
+        // پایان بازه‌ی ورود یا قطع انتشار) — سرور هم در /start همین را اعمال
+        // می‌کند؛ سقف و بازه فقط «نوبت جدید» را می‌بندند.
+        canStart: hasActive || (
+            !notYetOpen && !historyOnly &&
+            !entryClosed &&
+            finishedCount < e.maxAttempts &&
+            examAttempts.length < e.maxAttempts
+        ),
+        myAttempts: examAttempts.filter(
+          (a) => a.finishedAt !== null
+        ),
+      };
+    };
+
+    // ————— آزمون‌های قابل دسترس (پیش رو / در جریان / گذشته‌ی در دسترس) —————
+    const accessible = exams.map((e) => serializeExam(e, false));
+    // ————— سوابق: آزمون‌های شرکت‌شده‌ی خارج از دسترسی — مرتب بر اساس آخرین شرکت —————
+    const history = historyExams.map((e) => serializeExam(e, true)).sort((a, b) => {
+      const la = a.myAttempts[0]?.finishedAt ? new Date(a.myAttempts[0].finishedAt).getTime() : 0;
+      const lb = b.myAttempts[0]?.finishedAt ? new Date(b.myAttempts[0].finishedAt).getTime() : 0;
+      return lb - la;
+    });
+
     return NextResponse.json(
-      {
-        serverNowMs,
-        exams: exams.map((e) => {
-          // برچسب دوره — برای آزمون چنددوره‌ای، همه‌ی دوره/گروه‌های پیوندشده
-          const courseLinks = (e as { courseLinks?: unknown[] }).courseLinks;
-          let courseTitle: string | null =
-            (e as { course?: { title: string } | null }).course?.title ?? null;
-          if (Array.isArray(courseLinks) && courseLinks.length > 0) {
-            courseTitle = courseLinks
-              .map((l) => {
-                const link = l as {
-                  course: { title: string };
-                  group?: { title: string } | null;
-                };
-                return link.group
-                  ? `${link.course.title} — ${link.group.title}`
-                  : link.course.title;
-              })
-              .join("، ");
-          }
-          // آزمون زمان‌دار — تا رسیدن لحظه‌ی شروع قابل شروع نیست (تایمر معکوس نمایش داده می‌شود)
-          const notYetOpen =
-            e.startsAt !== null && new Date(e.startsAt).getTime() > serverNowMs;
-          // بازه‌ی ورود — پایان بازه رسیده و ورود «نوبت جدید» بسته است
-          // (پاسخ‌برگه‌ی فعال همیشه قابل ادامه است)
-          const entryClosed =
-            e.endsAt !== null && new Date(e.endsAt).getTime() <= serverNowMs;
-          const examAttempts = attempts.filter((a) => a.examId === e.id);
-          const finishedCount = examAttempts.filter(
-            (a) => a.finishedAt !== null
-          ).length;
-          const hasActive = examAttempts.some((a) => a.finishedAt === null);
-          return {
-            id: e.id,
-            title: e.title,
-            description: e.description,
-            accessType: e.accessType,
-            durationMinutes: e.durationMinutes,
-            allowBack: e.allowBack,
-            courseTitle,
-            classTitle:
-              (e as { class?: { title: string } | null }).class?.title ?? null,
-            questionCount: e._count.questions,
-            maxAttempts: e.maxAttempts,
-            startsAt: e.startsAt ? new Date(e.startsAt).toISOString() : null,
-            endsAt: e.endsAt ? new Date(e.endsAt).toISOString() : null,
-            notYetOpen,
-            entryClosed,
-            attemptCount: examAttempts.length,
-            activeAttempt: hasActive,
-            // بازه‌ی بسته: فقط ادامه‌ی پاسخ‌برگه‌ی فعال ممکن است — نه نوبت جدید
-            canStart:
-              !notYetOpen &&
-              finishedCount < e.maxAttempts &&
-              (hasActive || (!entryClosed && examAttempts.length < e.maxAttempts)),
-            myAttempts: examAttempts.filter(
-              (a) => a.finishedAt !== null
-            ),
-          };
-        }),
-      },
+      { serverNowMs, exams: [...accessible, ...history] },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

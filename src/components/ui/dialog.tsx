@@ -65,15 +65,31 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "bg-dialog text-dialog-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
+          "bg-dialog text-dialog-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-lg border shadow-lg duration-200 sm:max-w-lg",
           className,
-          expandable && "[&>[data-slot=dialog-header]]:pr-20"
+          expandable && "[&_[data-slot=dialog-header]]:pr-20"
         )}
         {...props}
         onCloseAutoFocus={(event) => { setExpanded(false); onCloseAutoFocus?.(event) }}
-        style={expanded ? { ...style, top: 0, left: 0, transform: "none", translate: "none", width: "100%", maxWidth: "100%", height: "100dvh", maxHeight: "100dvh", borderRadius: 0, alignContent: "start", overflowY: "auto" } : style}
+        style={expanded ? { ...style, top: 0, left: 0, transform: "none", translate: "none", width: "100%", maxWidth: "100%", height: "100dvh", maxHeight: "100dvh", borderRadius: 0 } : style}
       >
-        {children}
+        {/*
+          ناحیه‌ی اسکرول دیالوگ — پنجره هرگز از صفحه‌ی نمایش بیرون نمی‌زند:
+          بدنه داخل همین ناحیه اسکرول می‌شود و دکمه‌ی ضربدر/تمام‌صفحه (خارج از
+          ناحیه) همیشه بالای پنجره قابل دسترس می‌مانند.
+          کلاسِ فراخوان روی «بدنه» هم اعمال می‌شود تا غالبی‌هایی مثل p-0/gap-0
+          که برای چیدمانِ فرزندان داده می‌شوند، همان رفتار قبلی را داشته باشند.
+        */}
+        <div
+          data-slot="dialog-body"
+          className={cn(
+            "grid content-start flex-1 gap-4 p-6",
+            className,
+            "overflow-y-auto"
+          )}
+        >
+          {children}
+        </div>
         {expandable && (
           <button type="button" aria-label={expanded ? "کوچک کردن پنجره" : "تمام‌صفحه کردن پنجره"} title={expanded ? "کوچک کردن پنجره" : "تمام‌صفحه کردن پنجره"} aria-pressed={expanded}
             onClick={() => setExpanded(v => !v)}

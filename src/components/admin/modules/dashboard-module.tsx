@@ -104,7 +104,7 @@ export function DashboardModule({ setActive }: ModuleProps) {
     : [];
 
   const quickLinks: { key: ModuleKey; label: string; icon: LucideIcon }[] = [
-    { key: "courses", label: "مدیریت دوره‌ها", icon: GraduationCap },
+    { key: "courses", label: "دوره‌ها و کلاس‌ها", icon: GraduationCap },
     { key: "videos", label: "مدیریت ویدئوها", icon: MonitorPlay },
     { key: "testimonials", label: "نظرات کاربران", icon: MessagesSquare },
     { key: "enrollments", label: "ثبت‌نام‌ها", icon: ClipboardList },

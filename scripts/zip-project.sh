@@ -299,6 +299,9 @@ for CRITICAL in \
   "src/components/math/math-text.tsx" \
   "src/components/math/math-editor-dialog.tsx" \
   "src/components/math/math-paste-dialog.tsx" \
+  "src/components/admin/modules/users-excel-module.tsx" \
+  "src/app/api/admin/users-excel/route.ts" \
+  "src/components/admin/modules/registry.ts" \
   "prisma/migrations/20261229000000_exam_scheduled_start/migration.sql" \
   "src/lib/upload-client.ts" \
   "src/components/shared/upload-progress-bar.tsx" \

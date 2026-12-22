@@ -366,7 +366,7 @@ function BannerPreview({ form, variant }: { form: BannerForm; variant: "desktop"
     form.imageFit === "contain" ? "object-contain" : form.imageFit === "fill" ? "object-fill" : "object-cover";
 
   const timerBoxes = (
-    <div className="flex items-center gap-1">
+    <div dir="ltr" className="flex items-center gap-1">
       {["۰۵", "۰۸", "۲۴", "۱۰"].map((v, i) => (
         <span
           key={i}
@@ -488,6 +488,7 @@ function BannerPreview({ form, variant }: { form: BannerForm; variant: "desktop"
               </span>
             )}
             <span
+              dir="ltr"
               className="flex shrink-0 items-center gap-1 whitespace-nowrap font-bold"
               style={{
                 fontSize: `${clampInt(form.timerSize, PROMO_TEXT_SIZE_MIN, PROMO_TEXT_SIZE_MAX, 13) - 3}px`,

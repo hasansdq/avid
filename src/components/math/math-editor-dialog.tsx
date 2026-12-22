@@ -372,7 +372,18 @@ export function MathEditorDialog({
     if (!kb) return;
     try {
       if (kbHostRef.current) kb.container = kbHostRef.current;
-      kb.visible = !kb.visible;
+      const willShow = !kb.visible;
+      kb.visible = willShow;
+      if (willShow) {
+        // دیالوگ داخل صفحه فیکس است و بدنه‌اش اسکرول می‌شود؛ با باز شدن
+        // صفحه‌کلید، میزبان آن را با کمترین جابه‌جایی داخل دید می‌آوریم.
+        window.setTimeout(() => {
+          kbHostRef.current?.scrollIntoView({
+            block: "nearest",
+            behavior: "smooth",
+          });
+        }, 120);
+      }
     } catch {
       /* ignore */
     }

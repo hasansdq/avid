@@ -10,6 +10,7 @@ import {
   DatabaseBackup,
   Dumbbell,
   FileQuestion,
+  FileSpreadsheet,
   FolderOpen,
   GraduationCap,
   Images,
@@ -52,6 +53,7 @@ import { RegisterPageModule } from "./register-page-module";
 import { PromoBannersModule } from "./promo-banner-module";
 import { MobileNavModule } from "./mobile-nav-module";
 import { UsersModule } from "./users-module";
+import { UsersExcelModule } from "./users-excel-module";
 import { ClassesModule } from "./classes-module";
 import { SmsModule } from "./sms-module";
 import { ChatModule } from "./chat-module";
@@ -206,6 +208,14 @@ export const MODULES: AdminModule[] = [
     component: UsersModule,
   },
   {
+    key: "usersExcel",
+    label: "خروجی اکسل کاربران",
+    description:
+      "دانلود اکسل دانشجویان دوره (با بدهی باقی‌مانده)، اعضای کلاس، شماره تماس‌ها برای ارسال پیامک (قالب ملی پیامک) و کل کاربران",
+    icon: FileSpreadsheet,
+    component: UsersExcelModule,
+  },
+  {
     key: "classes",
     label: "کلاس‌ها",
     description: "تعریف کلاس‌ها و لینک دعوت یکتا — عضویت کاربران از طریق لینک دعوت",
@@ -284,23 +294,23 @@ export interface NavCategory {
 
 export const NAV_CATEGORIES: NavCategory[] = [
   {
-    // مدیریت دوره‌ها — چرخه‌ی کامل دوره: خود دوره‌ها + پیش‌ثبت‌نام‌های همان دوره‌ها
+    // دوره‌ها و کلاس‌ها — چرخه‌ی کامل آموزش: دوره‌ها، کلاس‌ها، آزمون‌ها و پیش‌ثبت‌نام‌ها
     key: "course-management",
-    label: "مدیریت دوره‌ها",
+    label: "دوره‌ها و کلاس‌ها",
     icon: GraduationCap,
-    items: ["courses", "enrollments", "exercises"],
+    items: ["courses", "classes", "exams", "enrollments", "exercises"],
   },
   {
     key: "post-types",
     label: "پست تایپ‌ها",
     icon: FolderOpen,
-    items: ["videos", "exams", "samples", "certificates"],
+    items: ["videos", "samples", "certificates"],
   },
   {
     key: "users-signup",
     label: "مدیریت کاربران",
     icon: BookUser,
-    items: ["users", "payments", "classes"],
+    items: ["users", "payments", "usersExcel"],
   },
   {
     key: "connections",

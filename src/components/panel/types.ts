@@ -180,6 +180,14 @@ export interface PanelExam {
   attemptCount: number;
   activeAttempt: boolean;
   canStart: boolean;
+  /**
+   * true یعنی آزمون صرفاً به‌خاطر «سوابق شرکت کاربر» در فهرست است:
+   * انتشار قطع شده یا دسترسی (عضویت دوره/کلاس) برداشته شده — نوبت جدید
+   * ممکن نیست؛ فقط سوابق، نمره و وضعیت تصحیح نمایش داده می‌شود.
+   */
+  historyOnly?: boolean;
+  /** وضعیت انتشار آزمون — false یعنی مدیر انتشار را قطع کرده است */
+  published?: boolean;
   myAttempts: PanelExamAttempt[];
 }
 

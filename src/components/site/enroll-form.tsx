@@ -9,7 +9,6 @@ import { toast } from "sonner";
 import {
   User,
   UserRoundPlus,
-  UserRoundCheck,
   UserRound,
   Phone,
   IdCard,
@@ -255,10 +254,27 @@ export function EnrollForm({
   const [stage, setStage] = React.useState<Stage>(1);
   const formRef = React.useRef<HTMLFormElement>(null);
   const previousStage = React.useRef(stage);
+  /** پرچم «بدون اسکرول» — تغییر مرحله‌ی خودکار (مثل بارگذاری نشست) نباید
+   *  صفحه را به سمت فرم پایین صفحه اول اسکرول کند؛ فقط تعامل کاربر اسکرول می‌سازد. */
+  const skipNextStageScroll = React.useRef(false);
+  /** دفاع دوم: تا وقتی کاربر با صفحه تعامل نکرده (کلیک/لمس/کلید/چرخ ماوس)،
+   *  هیچ تغییر مرحله‌ای — حتی از مسیرهای ناشناخته — حق اسکرول صفحه را ندارد.
+   *  این تضمین می‌کند ورود به صفحه‌ی اول هرگز به فرم ثبت‌نام اسکرول نکند. */
+  const userInteracted = React.useRef(false);
+  React.useEffect(() => {
+    if (userInteracted.current) return;
+    const mark = () => { userInteracted.current = true; };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    for (const ev of events) window.addEventListener(ev, mark, { once: true, passive: true });
+    return () => { for (const ev of events) window.removeEventListener(ev, mark); };
+  }, []);
   // Scroll after React commits the new step, not on ordinary input changes.
   React.useEffect(() => {
     if (previousStage.current === stage) return;
     previousStage.current = stage;
+    const skip = skipNextStageScroll.current;
+    skipNextStageScroll.current = false;
+    if (skip || !userInteracted.current) return;
     const frame = window.requestAnimationFrame(() => {
       const form = formRef.current;
       if (!form) return;
@@ -393,9 +409,9 @@ export function EnrollForm({
         if (data?.user) {
           setUser(data.user);
           // کاربرِ واردشده: در حالت مستقیم، مستقیم به تایید ثبت‌نام
-          // Restore the initial session without scrolling to the enrollment form.
-          previousStage.current = direct ? 4 : 3;
-          setStage(previousStage.current);
+          // (تغییر مرحله‌ی خودکار است — اسکرول نکن؛ صفحه باید سر جای خودش بماند)
+          skipNextStageScroll.current = true;
+          setStage(direct ? 4 : 3);
           setHideAuthSteps(true);
         }
       })
@@ -1601,18 +1617,18 @@ export function EnrollForm({
 
   const stageSubtitle =
     stage === 1
-      ? "مرحله‌ی اول: تایید شماره موبایل"
+      ? "تایید شماره موبایل"
       : stage === 2
-        ? "مرحله‌ی دوم: ثبت‌نام (شماره‌های جدید)"
+        ? "ثبت‌نام (شماره‌های جدید)"
         : stage === 3
-          ? "مرحله‌ی سوم: انتخاب دوره (الزامی)"
+          ? "انتخاب دوره (الزامی)"
           : stage === 4
-            ? "مرحله‌ی چهارم: تایید ثبت‌نام"
+            ? "تایید ثبت‌نام"
             : stage === 5
-              ? "مرحله‌ی پنجم: تایید قوانین"
+              ? "تایید قوانین"
               : direct
                 ? "پرداخت و تکمیل ثبت‌نام دوره‌ی انتخاب‌شده"
-                : "مرحله‌ی ششم: پرداخت و تکمیل ثبت‌نام";
+                : "پرداخت و تکمیل ثبت‌نام";
 
   return (
     <form
@@ -2136,7 +2152,10 @@ export function EnrollForm({
             </>
           ) : (
             <>
-              {/* حساب کاربری تاییدشده */}
+              {/* حساب کاربری تاییدشده — فقط در مرحله‌ی «انتخاب دوره» نمایش داده
+                  می‌شود؛ مراحل بعدی (تایید ثبت‌نام، قوانین و پرداخت) بدون این
+                  باکس و فشرده‌تر هستند. */}
+              {stage === 3 ? (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.07] px-4 py-3 dark:border-emerald-400/25 dark:bg-emerald-400/[0.06]">
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 shadow-md shadow-emerald-500/20">
@@ -2164,6 +2183,7 @@ export function EnrollForm({
                   خروج
                 </button>
               </div>
+              ) : null}
 
               {stage === 3 && !direct ? (
                 /* ————————————————— مرحله‌ی ۳: انتخاب دوره ————————————————— */
@@ -2398,60 +2418,6 @@ export function EnrollForm({
               ) : stage === 4 ? (
                 /* ————————————————— مرحله‌ی ۴: تایید ثبت‌نام ————————————————— */
                 <>
-                  {/* خلاصه‌ی دوره‌ی انتخاب‌شده */}
-                  {selected ? (
-                    <div className="space-y-2 rounded-2xl border border-teal-500/25 bg-foreground/[0.02] p-4 dark:border-teal-400/20 dark:bg-white/[0.02]">
-                      <div className="flex items-center justify-between gap-2">
-                        <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
-                          <GraduationCap className="size-4 text-teal-600 dark:text-teal-300" />
-                          دوره‌ی انتخاب‌شده
-                        </Label>
-                        {direct ? (
-                          <Link
-                            href="/register"
-                            className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
-                          >
-                            <ArrowRight className="size-3.5" />
-                            تغییر دوره
-                          </Link>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setStage(3)}
-                            className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
-                          >
-                            <ArrowRight className="size-3.5" />
-                            ویرایش انتخاب دوره
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-black text-foreground">
-                          {selected.title}
-                        </span>
-                        <span className="flex select-none items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-1 text-[0.6rem] font-black text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300">
-                          {selected.type === "online" ? (
-                            <Globe className="size-3" />
-                          ) : selected.type === "hybrid" ? (
-                            <Layers className="size-3" />
-                          ) : (
-                            <MapPin className="size-3" />
-                          )}
-                          {courseTypeLabel(selected.type)}
-                        </span>
-                      </div>
-                      {selectedGroup ? (
-                        <p className="flex select-none items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-violet-700 dark:border-violet-400/20 dark:bg-violet-400/[0.05] dark:text-violet-300">
-                          <CalendarClock className="size-3.5 shrink-0" />
-                          گروه زمانی: {selectedGroup.title}
-                          {selectedGroup.schedule
-                            ? ` — ${selectedGroup.schedule}`
-                            : ""}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-
                   {/* حالت مستقیم: هشدارهای ظرفیت/جنسیت + انتخاب جنسیت و گروه زمانی */}
                   {direct ? (
                     <>
@@ -3073,84 +3039,6 @@ export function EnrollForm({
               ) : stage === 5 ? (
                 /* ————————————————— مرحله‌ی ۵: تایید قوانین ————————————————— */
                 <>
-                  {/* خلاصه‌ی انتخاب تا این مرحله */}
-                  {selected ? (
-                    <div className="space-y-2 rounded-2xl border border-teal-500/25 bg-foreground/[0.02] p-4 dark:border-teal-400/20 dark:bg-white/[0.02]">
-                      <div className="flex items-center justify-between gap-2">
-                        <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
-                          <GraduationCap className="size-4 text-teal-600 dark:text-teal-300" />
-                          انتخاب شما
-                        </Label>
-                        {direct ? (
-                          <Link
-                            href="/register"
-                            className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
-                          >
-                            <ArrowRight className="size-3.5" />
-                            تغییر دوره
-                          </Link>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setStage(3)}
-                            className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
-                          >
-                            <ArrowRight className="size-3.5" />
-                            ویرایش انتخاب دوره
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-black text-foreground">
-                          {selected.title}
-                        </span>
-                        <span className="flex select-none items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-1 text-[0.6rem] font-black text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300">
-                          {selected.type === "online" ? (
-                            <Globe className="size-3" />
-                          ) : selected.type === "hybrid" ? (
-                            <Layers className="size-3" />
-                          ) : (
-                            <MapPin className="size-3" />
-                          )}
-                          {courseTypeLabel(selected.type)}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.7rem] font-semibold leading-5 text-muted-foreground">
-                        <span className="flex items-center gap-1.5">
-                          <Banknote className="size-3.5 shrink-0" />
-                          {cashAmount > 0
-                            ? `شهریه نقدی: ${faAmount(cashAmount)} تومان`
-                            : "رایگان"}
-                        </span>
-                        {installmentAvailable ? (
-                          <span className="flex items-center gap-1.5">
-                            <CalendarClock className="size-3.5 shrink-0" />
-                            اقساطی: {faAmount(instTotal)} تومان در{" "}
-                            {faDigits(instCount)} قسط
-                          </span>
-                        ) : null}
-                      </div>
-                      {selectedGroup ? (
-                        <p className="flex select-none items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-violet-700 dark:border-violet-400/20 dark:bg-violet-400/[0.05] dark:text-violet-300">
-                          <CalendarClock className="size-3.5 shrink-0" />
-                          گروه زمانی: {selectedGroup.title}
-                          {selectedGroup.schedule
-                            ? ` — ${selectedGroup.schedule}`
-                            : ""}
-                        </p>
-                      ) : null}
-                      {registrantName ? (
-                        <p className="flex select-none flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-teal-500/25 bg-teal-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-teal-700 dark:border-teal-400/20 dark:bg-teal-400/[0.05] dark:text-teal-300">
-                          <UserRoundCheck className="size-3.5 shrink-0" />
-                          نام‌نویس‌شونده: {registrantName}
-                          <span className="font-semibold text-muted-foreground">
-                            · لپ‌تاپ شخصی: {bringsLaptop ? "دارد" : "ندارد"}
-                          </span>
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-
                   {termsBox}
 
                   {/* — ادامه به مرحله‌ی پرداخت — */}
@@ -3214,119 +3102,13 @@ export function EnrollForm({
                     </div>
                   ) : (
                     <>
-                      {/* — خلاصه‌ی انتخاب (دوره + گروه) — */}
-                      {selected ? (
-                        <div className="space-y-3 rounded-2xl border border-teal-500/25 bg-foreground/[0.02] p-4 dark:border-teal-400/20 dark:bg-white/[0.02]">
-                          <div className="flex items-center justify-between gap-2">
-                            <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
-                              <GraduationCap className="size-4 text-teal-600 dark:text-teal-300" />
-                              دوره‌ی انتخاب‌شده
-                            </Label>
-                            {direct ? (
-                              /* حالت صفحه‌ی پرداخت دوره‌ی انتخاب‌شده: تغییر دوره از فهرست دوره‌ها */
-                              <Link
-                                href="/register"
-                                className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
-                              >
-                                <ArrowRight className="size-3.5" />
-                                تغییر دوره
-                              </Link>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setStage(3)}
-                                className="flex select-none items-center gap-1 rounded-lg px-2 py-1 text-[0.65rem] font-bold text-teal-700 underline-offset-4 transition-colors hover:bg-teal-500/10 hover:underline dark:text-teal-300 dark:hover:bg-teal-400/10"
-                              >
-                                <ArrowRight className="size-3.5" />
-                                ویرایش انتخاب دوره
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-black text-foreground">
-                              {selected.title}
-                            </span>
-                            <span className="flex select-none items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-1 text-[0.6rem] font-black text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300">
-                              {selected.type === "online" ? (
-                                <Globe className="size-3" />
-                              ) : selected.type === "hybrid" ? (
-                                <Layers className="size-3" />
-                              ) : (
-                                <MapPin className="size-3" />
-                              )}
-                              {courseTypeLabel(selected.type)}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.7rem] font-semibold leading-5 text-muted-foreground">
-                            <span className="flex items-center gap-1.5">
-                              <CalendarClock className="size-3.5 shrink-0" />
-                              {selected.type !== "online"
-                                ? selected.schedule.trim() ||
-                                  (selectedGroup?.schedule
-                                    ? `گروه ${selectedGroup.title}: ${selectedGroup.schedule}`
-                                    : "به‌زودی اعلام می‌شود")
-                                : "آموزش آنلاین — بدون زمان‌بندی"}
-                            </span>
-                            <span className="flex items-center gap-1.5">
-                              <Banknote className="size-3.5 shrink-0" />
-                              {cashAmount > 0
-                                ? `شهریه نقدی: ${faAmount(cashAmount)} تومان`
-                                : "رایگان"}
-                            </span>
-                            {installmentAvailable ? (
-                              <span className="flex items-center gap-1.5">
-                                <CalendarClock className="size-3.5 shrink-0" />
-                                اقساطی: {faAmount(instTotal)} تومان در{" "}
-                                {faDigits(instCount)} قسط
-                              </span>
-                            ) : null}
-                          </div>
-
-                          {selectedGroup ? (
-                            <p className="flex select-none items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-violet-700 dark:border-violet-400/20 dark:bg-violet-400/[0.05] dark:text-violet-300">
-                              <CalendarClock className="size-3.5 shrink-0" />
-                              گروه زمانی: {selectedGroup.title}
-                              {selectedGroup.schedule
-                                ? ` — ${selectedGroup.schedule}`
-                                : ""}
-                            </p>
-                          ) : null}
-
-                          {/* تیک پذیرش قوانین در این مرحله (قوانین در مرحله‌ی پنجم پذیرفته شده است) */}
-                          {termsAccepted ? (
-                            <p className="flex select-none items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/[0.05] dark:text-emerald-300">
-                              <CheckCircle2 className="size-3.5 shrink-0" />
-                              قوانین و مقررات ثبت‌نام پذیرفته شد
-                              <button
-                                type="button"
-                                onClick={() => setStage(5)}
-                                className="ml-auto rounded-lg px-2 py-1 text-[0.65rem] font-bold text-emerald-700 underline-offset-4 transition-colors hover:bg-emerald-500/10 hover:underline dark:text-emerald-300 dark:hover:bg-emerald-400/10"
-                              >
-                                مشاهده / تغییر
-                              </button>
-                            </p>
-                          ) : null}
-                          {registrantName ? (
-                            <p className="flex select-none flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-teal-500/25 bg-teal-500/[0.06] px-3.5 py-2.5 text-[0.65rem] font-bold leading-5 text-teal-700 dark:border-teal-400/20 dark:bg-teal-400/[0.05] dark:text-teal-300">
-                              <UserRoundCheck className="size-3.5 shrink-0" />
-                              نام‌نویس‌شونده: {registrantName}
-                              <span className="font-semibold text-muted-foreground">
-                                · لپ‌تاپ شخصی: {bringsLaptop ? "دارد" : "ندارد"}
-                              </span>
-                            </p>
-                          ) : null}
-                        </div>
-                      ) : null}
-
                       {/* — روش پرداخت و مبلغ پیش‌ثبت‌نام (شهریه‌ی اختصاصی دوره‌ی انتخاب‌شده) — */}
                       {payEnabled && payConfig ? (
                         <div className="space-y-3 rounded-2xl border border-foreground/[0.09] bg-foreground/[0.02] p-4 dark:border-white/[0.09] dark:bg-white/[0.02]">
                           <div className="flex items-center justify-between gap-2">
                             <Label className="flex items-center gap-2 text-sm font-bold text-foreground/90">
                               <Wallet className="size-4 text-teal-600 dark:text-teal-300" />
-                              پرداخت پیش‌ثبت‌نام
+                              پرداخت
                             </Label>
                             {selected ? (
                               <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
@@ -3465,13 +3247,13 @@ export function EnrollForm({
                                           قسط {faDigits(i + 1)}
                                         </span>
                                         <span className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                                          <span>
-                                            {i === 0
-                                              ? "روز ثبت‌نام (پرداخت در همین مرحله)"
-                                              : `${faDigits(
-                                                  i * instIntervalDays
-                                                )} روز بعد`}
-                                          </span>
+                                          {i > 0 ? (
+                                            <span>
+                                              {faDigits(
+                                                i * instIntervalDays
+                                              )} روز بعد
+                                            </span>
+                                          ) : null}
                                           <span className="tabular-nums text-violet-700 dark:text-violet-300">
                                             {faJalaliDate(d)}
                                           </span>
