@@ -393,7 +393,9 @@ export function EnrollForm({
         if (data?.user) {
           setUser(data.user);
           // کاربرِ واردشده: در حالت مستقیم، مستقیم به تایید ثبت‌نام
-          setStage(direct ? 4 : 3);
+          // Restore the initial session without scrolling to the enrollment form.
+          previousStage.current = direct ? 4 : 3;
+          setStage(previousStage.current);
           setHideAuthSteps(true);
         }
       })
