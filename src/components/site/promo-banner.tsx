@@ -127,12 +127,12 @@ function Countdown({
     const parts = days > 0 ? visibleUnits : visibleUnits.slice(1);
     return (
       <div
-        dir="rtl"
+        dir="ltr"
         className="flex shrink-0 items-center gap-1 whitespace-nowrap font-bold tabular-nums"
         style={{ color, fontSize: `${size}px` }}
       >
         {parts.map(([v, label]) => (
-          <span key={label} className="flex items-center gap-0.5">
+          <span key={label} dir="rtl" className="flex items-center gap-0.5">
             <span>{faNum(v)}</span>
             <span style={{ fontSize: `${Math.max(9, size - 3)}px`, opacity: 0.85 }}>
               {label}
@@ -145,7 +145,7 @@ function Countdown({
 
   // دسکتاپ — جعبه‌های جدا: «۰۵ روز» — ثانیه با نبض ملایم تیک می‌زند
   return (
-    <div dir="rtl" className="flex items-center gap-1.5" aria-label="زمان باقی‌مانده کمپین">
+    <div dir="ltr" className="flex items-center gap-1.5" aria-label="زمان باقی‌مانده کمپین">
       {visibleUnits.map(([v, label]) => {
         const isSeconds = label === "ثانیه";
         return (
