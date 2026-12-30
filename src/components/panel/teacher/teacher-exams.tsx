@@ -87,13 +87,15 @@ interface ExamForm {
   minSecondsPerQuestion: string;
   /** امکان «مرور دوباره از سوال اول» (پیش‌فرض فعال) */
   allowReviewRestart: boolean;
+  /** آزمون اجباری — گذراندن آزمون در بازه‌ی زمانی مشخص‌شده الزامی است */
+  mandatory: boolean;
 }
 
 /* ————————————————— ثابت‌ها و ابزارهای محلی ————————————————— */
 
 /** کارت شیشه‌ای هماهنگ با بقیه‌ی پنل استاد */
 const CARD =
-  "rounded-2xl border border-foreground/[0.08] bg-card/85 p-4 shadow-xl shadow-black/[0.04] backdrop-blur-xl sm:p-6 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+  "rounded-[20px] border border-border bg-card p-4 sm:p-6";
 
 /** استایل آیکون دکمه‌ی عملیات کارت */
 const ACTION_BTN =
@@ -195,6 +197,7 @@ export function TeacherExamsSection() {
       endsAt: "",
       minSecondsPerQuestion: "5",
       allowReviewRestart: true,
+      mandatory: false,
     });
     setDialogOpen(true);
   }
@@ -225,6 +228,7 @@ export function TeacherExamsSection() {
         : "",
       minSecondsPerQuestion: String(exam.minSecondsPerQuestion ?? 5),
       allowReviewRestart: exam.allowReviewRestart ?? true,
+      mandatory: exam.mandatory ?? false,
     });
     setDialogOpen(true);
   }
@@ -249,6 +253,10 @@ export function TeacherExamsSection() {
     }
     if (form.accessType === "class" && !form.classId) {
       toast.error("آزمون کلاس باید به یکی از کلاس‌های خودتان متصل باشد.");
+      return;
+    }
+    if (form.mandatory && !form.endsAt) {
+      toast.error("برای آزمون اجباری، تاریخ و ساعت پایان را تعیین کنید.");
       return;
     }
     if (form.accessType === "password" && form.password.trim().length < 3) {
@@ -277,6 +285,7 @@ export function TeacherExamsSection() {
         endsAt: form.endsAt,
         minSecondsPerQuestion: form.minSecondsPerQuestion,
         allowReviewRestart: form.allowReviewRestart,
+        mandatory: form.mandatory,
       });
       const res = editing
         ? await fetch(`/api/teacher/exams/${editing.id}`, {
@@ -337,6 +346,7 @@ export function TeacherExamsSection() {
             : "",
           minSecondsPerQuestion: exam.minSecondsPerQuestion ?? 5,
           allowReviewRestart: exam.allowReviewRestart ?? true,
+          mandatory: exam.mandatory ?? false,
         }),
       });
       if (!res.ok) {
@@ -377,18 +387,11 @@ export function TeacherExamsSection() {
       <section aria-label="ساخت آزمون" className="space-y-4">
         {/* سربرگ بخش */}
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2 sm:mb-2">
-          <h2 className="flex items-center gap-2 text-base font-black text-foreground sm:text-lg">
-            <FilePlus2 className="size-5 text-teal-600 dark:text-teal-300" />
-            ساخت آزمون
-          </h2>
           <div className="flex items-center gap-2">
-            <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-              {exams === null ? "…" : `${faDigits(exams.length)} آزمون`}
-            </span>
             <Button
               type="button"
               onClick={openCreate}
-              className="h-9 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-4 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.02]"
+              className="h-9 rounded-xl bg-panel-btn px-4 text-xs font-black text-panel-btn-fg transition-all"
             >
               <Plus className="size-4" />
               آزمون جدید
@@ -444,7 +447,7 @@ export function TeacherExamsSection() {
             <Button
               type="button"
               onClick={openCreate}
-              className="h-11 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-5 text-sm font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.01]"
+              className="h-11 rounded-xl bg-panel-btn px-5 text-sm font-black text-panel-btn-fg transition-all"
             >
               <Plus className="size-4" />
               آزمون جدید
@@ -826,17 +829,52 @@ export function TeacherExamsSection() {
                   {/* پایان بازه‌ی ورود — خارج از بازه، شروع «نوبت جدید» ممکن نیست */}
                   <JalaliDateTimeField
                     id="texam-ends-at"
-                    label="پایان بازه‌ی ورود (خالی = بدون محدودیت پایانی)"
+                    label={form.mandatory ? "پایان آزمون (الزامی)" : "پایان بازه‌ی ورود (اختیاری)"}
                     value={form.endsAt}
                     onChange={(v) => set("endsAt", v)}
                     onClear={() => set("endsAt", "")}
                     clearLabel="لغو پایان بازه"
                   />
                   <p className="text-[0.7rem] leading-5 text-muted-foreground">
-                    خارج از این بازه، کاربر نمی‌تواند نوبت جدیدی شروع کند؛ اما
-                    کسی که در میانه‌ی آزمون است، آزمونش را تا انتها تمام می‌کند و
-                    تایمر مدت آزمون متوقف نمی‌شود.
-                  </p>
+                    {form.mandatory
+                    ? "در زمان پایان، برگه‌های باز با پاسخ‌های ذخیره‌شده بسته می‌شوند؛ حتی اگر از زمان شخصی دانشجو باقی مانده باشد."
+                    : "بعد از پایان بازه، شروع نوبت جدید ممکن نیست؛ دانشجو می‌تواند برگهٔ باز را تا پایان زمان خودش ادامه دهد."}
+                </p>
+                </div>
+
+                {/* سوییچ: آزمون اجباری — گذراندن آزمون در بازه‌ی زمانی الزامی است */}
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                  <div className="min-w-0 space-y-0.5">
+                    <Label htmlFor="texam-mandatory" className="text-xs">
+                      آزمون اجباری
+                    </Label>
+                    <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                      روشن: کاربران آزمون دوره/کلاس باید آن را در بازه‌ی زمانی
+                      مشخص‌شده بگذرانند؛ پس از پایان بازه، پاسخ‌برگه‌ی بازِ هر کاربر
+                      بسته و تصحیح می‌شود و اگر حداقل یک سوال را پاسخ داده باشد
+                      نمره‌اش ثبت می‌شود — وگرنه به‌جای نمره «مهلت پایان یافت»
+                      می‌بیند. برای اجرای این قانون باید «پایان بازه‌ی ورود» تعیین
+                      شده باشد.
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <Switch
+                      id="texam-mandatory"
+                      checked={form.mandatory}
+                      onCheckedChange={(next) => set("mandatory", next)}
+                      aria-label="آزمون اجباری"
+                    />
+                    <span
+                      className={cn(
+                        "whitespace-nowrap text-[0.6rem] font-black",
+                        form.mandatory
+                          ? "text-teal-600 dark:text-teal-300"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {form.mandatory ? "اجباری" : "اختیاری"}
+                    </span>
+                  </div>
                 </div>
 
                 {/* حداقل زمان اجباری ماندن روی هر سوال */}
@@ -1025,7 +1063,7 @@ export function TeacherExamsSection() {
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSave()}
-                className="h-11 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-6 text-sm font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.01]"
+                className="h-11 rounded-xl bg-panel-btn px-6 text-sm font-black text-panel-btn-fg transition-all"
               >
                 {saving ? (
                   <Loader2 className="size-4 animate-spin" />

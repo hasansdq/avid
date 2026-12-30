@@ -25,13 +25,8 @@ import {
   type QuestionType,
 } from "@/lib/exam";
 
-/**
- * مهلت ثبت پس از پایان زمان آزمون (میلی‌ثانیه).
- * ثبت خودکارِ کلاینت ~۳ ثانیه پس از پایان زمان شلیک می‌شود؛ این مهلت
- * جای امنی برای تأخیر شبکه، بیدارشدن دستگاه از خواب و ساعتِ کجِ دستگاه
- * می‌گذارد اما پنجره‌ی «جواب دادن بعد از پایان زمان» را می‌بندد.
- */
-export const EXAM_SUBMIT_GRACE_MS = 30_000;
+import { attemptTiming, type ExamSchedule } from "./exam-deadline";
+export { EXAM_SUBMIT_GRACE_MS } from "./exam-deadline";
 
 /** ساختار اسنپ‌شات تنظیمات (ExamAttempt.meta — JSON) */
 export interface AttemptMeta {
@@ -61,9 +56,8 @@ export function parseAttemptMeta(raw: string | null | undefined): AttemptMeta {
 }
 
 /** V12 snapshot is authoritative; meta only stores resume state and compatible flags. */
-export function effectiveAttemptMeta(attempt: { meta: string; examSnapshot?: string | null }): AttemptMeta {
+export function effectiveAttemptMeta(attempt: { meta: string; examSnapshot?: string | null }, snapshot = readExamSnapshot(attempt.examSnapshot)): AttemptMeta {
   const meta = parseAttemptMeta(attempt.meta);
-  const snapshot = readExamSnapshot(attempt.examSnapshot);
   return snapshot ? { ...meta, durationMinutes: snapshot.durationMinutes, shuffleQuestions: snapshot.shuffleQuestions, shuffleOptions: snapshot.shuffleOptions, questionIds: snapshot.questions.map(q => q.id) } : meta;
 }
 /** ساخت اسنپ‌شات لحظه‌ی شروع پاسخ‌برگه */
@@ -96,46 +90,23 @@ interface AttemptExpiryBase extends AttemptTimeBase {
   finishedAt?: Date | null;
 }
 
-/**
- * مرز زمانی قطعی پاسخ‌برگه (میلی‌ثانیه) — null یعنی بدون محدودیت زمانی.
- * مدتِ اسنپ‌شات لحظه‌ی شروع مبناست (مصون از تغییر مدت توسط مدیر)؛
- * برگه‌های قدیمی بدون اسنپ‌شات به مدت فعلی آزمون برمی‌گردند.
- */
-export function attemptDeadlineMs(
-  attempt: AttemptTimeBase,
-  examDurationMinutes: number
-): number | null {
-  const meta = effectiveAttemptMeta(attempt);
-  const minutes =
-    typeof meta.durationMinutes === "number"
-      ? meta.durationMinutes
-      : examDurationMinutes;
-  if (!Number.isFinite(minutes) || minutes <= 0) return null;
-  return new Date(attempt.startedAt).getTime() + minutes * 60_000;
+/** ملاک زمان، اسنپ‌شات برگه است؛ برگه‌های قدیمی از تنظیم فعلی استفاده می‌کنند. */
+export function sheetTiming(attempt: AttemptTimeBase, exam: ExamSchedule) {
+  const snapshot = readExamSnapshot(attempt.examSnapshot);
+  const meta = effectiveAttemptMeta(attempt, snapshot);
+  const duration = typeof meta.durationMinutes === "number" ? meta.durationMinutes : exam.durationMinutes;
+  const cutoff = snapshot?.mandatoryEndMs !== undefined
+    ? snapshot.mandatoryEndMs
+    : exam.mandatory && exam.endsAt ? exam.endsAt.getTime() : null;
+  return attemptTiming(attempt.startedAt, duration, cutoff);
 }
 
-/**
- * آیا پاسخ‌برگه‌ی زمان‌دار از مهلتِ ثبت گذشته است؟
- * (بدون محدودیت زمانی → هرگز منقضی نمی‌شود)
- */
 export function isAttemptExpired(
   attempt: AttemptExpiryBase,
-  examDurationMinutes: number,
+  exam: ExamSchedule,
   nowMs: number = Date.now()
 ): boolean {
-  // بدون پایان (null یا انتخاب‌نشده) → بررسی مهلت؛ با پایان → هرگز منقضی نیست
-  if (attempt.finishedAt != null) return false;
-  const deadline = attemptDeadlineMs(attempt, examDurationMinutes);
-  if (deadline === null) return false;
-  return nowMs > deadline + EXAM_SUBMIT_GRACE_MS;
-}
-
-/** بازه‌ی زمانی پاسخ‌برگه‌های زنده‌ی یک آزمون */
-interface UnfinishedAttemptRow {
-  id: string;
-  startedAt: Date;
-  meta: string;
-  examSnapshot?: string | null;
+  return attempt.finishedAt == null && sheetTiming(attempt, exam).expired(nowMs);
 }
 
 /**
@@ -150,7 +121,7 @@ export async function countLiveAttempts(
   const exam = await db.exam
     .findUnique({
       where: { id: examId },
-      select: { durationMinutes: true },
+      select: { durationMinutes: true, mandatory: true, endsAt: true },
     })
     .catch(() => null);
   if (!exam) return 0;
@@ -160,7 +131,7 @@ export async function countLiveAttempts(
   });
   let live = 0;
   for (const a of unfinished) {
-    if (!isAttemptExpired(a, exam.durationMinutes, nowMs)) live += 1;
+    if (!isAttemptExpired(a, exam, nowMs)) live += 1;
   }
   return live;
 }
@@ -188,6 +159,8 @@ interface ExamComparableSettings {
   endsAt: Date | string | null;
   minSecondsPerQuestion: number;
   allowReviewRestart: boolean;
+  /** آزمون اجباری — گذراندن آزمون در بازه‌ی مشخص‌شده الزامی است */
+  mandatory: boolean;
   /** پیوندهای چنددوره‌ای فعلی — اختیاری */
   courseLinks?: readonly { courseId: string; groupId: string | null }[];
 }
@@ -235,7 +208,8 @@ export function onlyPublicationChanged(
     sameTime(current.startsAt, incoming.startsAt) &&
     sameTime(current.endsAt, incoming.endsAt) &&
     current.minSecondsPerQuestion === incoming.minSecondsPerQuestion &&
-    current.allowReviewRestart === incoming.allowReviewRestart;
+    current.allowReviewRestart === incoming.allowReviewRestart &&
+    current.mandatory === incoming.mandatory;
 
   if (!unchanged) return false;
 

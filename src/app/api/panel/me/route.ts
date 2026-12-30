@@ -105,6 +105,7 @@ export async function GET(req: NextRequest) {
         return {
           ...e,
           courseId: null,
+          courseImageUrl: null,
           attendance: null,
           courseFinished: false,
         };
@@ -114,6 +115,8 @@ export async function GET(req: NextRequest) {
         ...e,
         // شناسه‌ی دوره‌ی متناظر — برای لینک به صفحه‌ی مستقل دوره
         courseId: course.id,
+        // تصویر جلد دوره‌ی متناظر — برای کارت عمودی دوره در پنل (خالی = بدون تصویر)
+        courseImageUrl: course.imageUrl?.trim() ? course.imageUrl : null,
         // دوره‌ی متناظر توسط مدیر «پایان یافته» اعلام شده است
         courseFinished: course.finished,
         attendance: {

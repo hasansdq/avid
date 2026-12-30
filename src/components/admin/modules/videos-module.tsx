@@ -53,6 +53,7 @@ import { richTextPreview } from "@/lib/rich/rich-html";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { ImageUrlField, OptionalImage } from "@/components/admin/shared/image-url-field";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { PublishSwitch } from "@/components/admin/shared/publish-switch";
@@ -953,6 +954,18 @@ export function VideosModule() {
                         {uploadPct !== null ? "در حال بارگذاری…" : "بارگذاری ویدئو"}
                       </span>
                     </Button>
+                    <GalleryPickerButton
+                      onPick={(file) => {
+                        set("url", file.url);
+                        toast.success("ویدئو از گالری درج شد", {
+                          description: file.originalName || file.name || undefined,
+                        });
+                      }}
+                      categories={["video"]}
+                      label="از گالری"
+                      className="shrink-0"
+                      disabled={uploadPct !== null}
+                    />
                     <input
                       ref={videoInputRef}
                       type="file"

@@ -10,6 +10,7 @@ import {
   FileText,
   Inbox,
   Loader2,
+  RotateCw,
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
@@ -29,7 +30,7 @@ import type { PanelCertificate } from "@/components/panel/types";
 
 /** کارت شیشه‌ای هماهنگ با بقیه‌ی پنل */
 const CARD =
-  "rounded-2xl border border-foreground/[0.08] bg-card/85 p-4 shadow-xl shadow-black/[0.04] backdrop-blur-xl sm:p-6 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+  "rounded-[20px] border border-border bg-card p-4 sm:p-6";
 
 /* ————————————————— بخش گواهینامه‌ها ————————————————— */
 
@@ -63,51 +64,52 @@ export function CertificatesSection({
 }) {
   const [certs, setCerts] = React.useState<PanelCertificate[] | null>(null);
   const [loading, setLoading] = React.useState(true);
+  /** پیام خطای دریافت — به‌جای «بدون گواهینامه»، حالت خطا با «تلاش دوباره» نشان داده می‌شود */
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [viewing, setViewing] = React.useState<PanelCertificate | null>(null);
 
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch("/api/panel/certificates", {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error();
+      const json = (await res.json()) as { certificates?: PanelCertificate[] };
+      const list = Array.isArray(json.certificates) ? json.certificates : [];
+      setCerts(list);
+      onCount?.(list.length);
+    } catch {
+      setCerts(null);
+      setLoadError("خطا در دریافت گواهینامه‌ها. اتصال اینترنت خود را بررسی کنید.");
+    } finally {
+      setLoading(false);
+    }
+  }, [onCount]);
+
   React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/panel/certificates", {
-          cache: "no-store",
-        });
-        if (!res.ok) throw new Error();
-        const json = (await res.json()) as { certificates?: PanelCertificate[] };
-        if (cancelled) return;
-        setCerts(Array.isArray(json.certificates) ? json.certificates : []);
-        onCount?.(json.certificates?.length ?? 0);
-      } catch {
-        if (!cancelled) {
-          setCerts([]);
-          toast.error("خطا در دریافت گواهینامه‌ها؛ دوباره تلاش کنید.");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void load();
+  }, [load]);
 
   return (
     <section aria-label="گواهینامه‌های من" className="space-y-4">
-      {/* سربرگ بخش */}
-      <div className="mb-1 flex items-center justify-between gap-2 sm:mb-2">
-        <h2 className="flex items-center gap-2 text-base font-black text-foreground sm:text-lg">
-          <Award className="size-5 text-amber-500 dark:text-amber-300" />
-          گواهینامه‌های من
-        </h2>
-        {certs ? (
-          <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-            {faDigits(certs.length)} گواهینامه
-          </span>
-        ) : null}
-      </div>
-
       {loading ? (
         <CertificateSkeleton />
+      ) : loadError ? (
+        <div className={cn(CARD, "py-10 text-center")} role="alert">
+          <Inbox className="mx-auto size-8 text-muted-foreground/60" />
+          <p className="mt-2 text-sm font-bold text-foreground">{loadError}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+            className="mt-3 rounded-xl border-border bg-card hover:bg-muted"
+          >
+            <RotateCw className="size-4" />
+            تلاش دوباره
+          </Button>
+        </div>
       ) : !certs || certs.length === 0 ? (
         <div
           className={cn(
@@ -115,8 +117,8 @@ export function CertificatesSection({
             "flex flex-col items-center gap-4 px-6 py-12 text-center"
           )}
         >
-          <span className="flex size-14 items-center justify-center rounded-2xl bg-foreground/[0.04] dark:bg-white/[0.04]">
-            <Inbox className="size-7 text-muted-foreground" />
+          <span className="flex size-14 items-center justify-center rounded-2xl bg-panel-btn/15 text-panel-brand">
+            <Inbox className="size-7" />
           </span>
           <div>
             <p className="text-base font-black text-foreground">
@@ -203,7 +205,7 @@ function CertificateCard({
             type="button"
             onClick={onOpen}
             aria-label={`مشاهده گواهینامه ${cert.courseTitle || cert.code}`}
-            className="flex h-40 w-32 flex-col items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-rose-500 to-red-600 shadow-lg shadow-rose-500/25"
+            className="flex h-40 w-32 flex-col items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-rose-500 to-red-600"
           >
             <FileText className="size-9 text-white" strokeWidth={1.8} />
             <span className="text-xs font-black text-white">فایل PDF</span>
@@ -221,8 +223,8 @@ function CertificateCard({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-3 dark:border-white/[0.07]">
           <h3 className="flex min-w-0 items-center gap-2 text-base font-black leading-7 text-foreground sm:text-lg">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 shadow-lg shadow-amber-500/25">
-              <Award className="size-5 text-amber-950" strokeWidth={2.2} />
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500">
+              <Award className="size-5 text-panel-btn-fg" strokeWidth={2.2} />
             </span>
             <span className="truncate">
               {cert.courseTitle
@@ -274,7 +276,7 @@ function CertificateCard({
         <Button
           type="button"
           onClick={onOpen}
-          className="mt-4 h-11 w-full rounded-xl bg-gradient-to-l from-amber-400 to-orange-500 px-5 text-sm font-black text-amber-950 shadow-lg shadow-amber-500/25 transition-all hover:scale-[1.01]"
+          className="mt-4 h-11 w-full rounded-xl bg-panel-btn px-5 text-sm font-black text-panel-btn-fg transition-all"
         >
           <Download className="size-4" />
           مشاهده و دانلود گواهینامه
@@ -429,7 +431,7 @@ function CertificateDialog({
                   <Button
                     type="button"
                     onClick={() => window.print()}
-                    className="h-10 rounded-xl bg-gradient-to-l from-amber-400 to-orange-500 px-5 text-xs font-black text-amber-950 shadow-lg shadow-amber-500/25 transition-all hover:scale-[1.02]"
+                    className="h-10 rounded-xl bg-panel-btn px-5 text-xs font-black text-panel-btn-fg transition-all"
                   >
                     <Download className="size-4" />
                     دانلود PDF
@@ -483,7 +485,7 @@ function CertificateFileActions({
         </Button>
         <Button
           asChild
-          className="h-10 rounded-xl bg-gradient-to-l from-amber-400 to-orange-500 px-5 text-xs font-black text-amber-950 shadow-lg shadow-amber-500/25 transition-all hover:scale-[1.02]"
+          className="h-10 rounded-xl bg-panel-btn px-5 text-xs font-black text-panel-btn-fg transition-all"
         >
           <a
             href={cert.fileUrl}

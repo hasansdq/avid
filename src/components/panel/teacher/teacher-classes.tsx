@@ -62,7 +62,7 @@ export interface TeacherClassMember {
 
 /** کارت شیشه‌ای هماهنگ با بقیه‌ی پنل (کپی محلی از استایل داشبورد) */
 const CARD =
-  "rounded-2xl border border-foreground/[0.08] bg-card/85 p-4 shadow-xl shadow-black/[0.04] backdrop-blur-xl sm:p-6 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+  "rounded-[20px] border border-border bg-card p-4 sm:p-6";
 
 /** الفبای تولید خودکار شناسه‌ی لینک — همگام با سرور */
 const SLUG_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -389,19 +389,10 @@ export function TeacherClassesSection() {
     <section aria-label="کلاس‌های من (استاد)" className="space-y-4">
       {/* سربرگ + دکمه‌ی ایجاد */}
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2 sm:mb-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="flex items-center gap-2 text-base font-black text-foreground sm:text-lg">
-            <School className="size-5 text-violet-600 dark:text-violet-300" />
-            کلاس‌های من
-          </h2>
-          <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-            {classes ? `${faDigits(classes.length)} کلاس` : "…"}
-          </span>
-        </div>
         <Button
           type="button"
           onClick={openCreate}
-          className="h-11 rounded-xl bg-gradient-to-l from-violet-400 to-purple-600 px-5 text-xs font-black text-white shadow-lg shadow-violet-500/25 transition-all hover:scale-[1.02]"
+          className="h-11 rounded-xl bg-panel-btn px-5 text-xs font-black text-panel-btn-fg transition-all"
         >
           <Plus className="size-4" />
           ایجاد کلاس
@@ -434,7 +425,7 @@ export function TeacherClassesSection() {
           <Button
             type="button"
             onClick={openCreate}
-            className="h-11 rounded-xl bg-gradient-to-l from-violet-400 to-purple-600 px-5 text-xs font-black text-white shadow-lg shadow-violet-500/25 transition-all hover:scale-[1.02]"
+            className="h-11 rounded-xl bg-panel-btn px-5 text-xs font-black text-panel-btn-fg transition-all"
           >
             <Plus className="size-4" />
             ایجاد اولین کلاس
@@ -613,7 +604,7 @@ export function TeacherClassesSection() {
               type="button"
               onClick={() => void handleSave()}
               disabled={saving}
-              className="h-10 rounded-xl bg-gradient-to-l from-violet-400 to-purple-600 px-6 text-xs font-black text-white shadow-lg shadow-violet-500/25 transition-all hover:scale-[1.01]"
+              className="h-10 rounded-xl bg-panel-btn px-6 text-xs font-black text-panel-btn-fg transition-all"
             >
               {saving ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -727,7 +718,7 @@ export function TeacherClassesSection() {
               type="button"
               onClick={() => void handleSaveSlug()}
               disabled={slugSaving}
-              className="h-10 rounded-xl bg-gradient-to-l from-violet-400 to-purple-600 px-6 text-xs font-black text-white shadow-lg shadow-violet-500/25 transition-all hover:scale-[1.01]"
+              className="h-10 rounded-xl bg-panel-btn px-6 text-xs font-black text-panel-btn-fg transition-all"
             >
               {slugSaving ? (
                 <Loader2 className="size-4 animate-spin" />

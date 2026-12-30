@@ -100,6 +100,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { ImageUrlField } from "@/components/admin/shared/image-url-field";
 import { useUploadUrl } from "@/components/admin/shared/upload-url-context";
 import { MathTextarea, MathTextInput } from "@/components/math/math-input";
@@ -162,6 +163,8 @@ interface ExamForm {
   minSecondsPerQuestion: string;
   /** امکان «مرور دوباره از سوال اول» (پیش‌فرض فعال) */
   allowReviewRestart: boolean;
+  /** آزمون اجباری — گذراندن آزمون در بازه‌ی زمانی مشخص‌شده الزامی است */
+  mandatory: boolean;
 }
 
 /** پیوند دوره/گروه زمانی در فرم آزمون */
@@ -567,6 +570,8 @@ function VideoUrlField({
   const fileRef = useRef<HTMLInputElement>(null);
   // آدرس آپلود از بافت — ادمین/استاد را از هم جدا می‌کند
   const uploadUrl = useUploadUrl();
+  // «درج از گالری» فقط برای مدیر کل (نشست پنل مدیریت)
+  const galleryEnabled = uploadUrl === "/api/admin/upload";
 
   async function handleUpload(file: File | undefined) {
     if (!file || uploading) return;
@@ -600,17 +605,25 @@ function VideoUrlField({
     }
   }
 
+  /** درج ویدئو از گالری فایل‌های بارگذاری‌شده‌ی سایت */
+  function pickFromGallery(file: { url: string; originalName?: string; name?: string }) {
+    onChange(file.url);
+    toast.success("ویدئو از گالری درج شد", {
+      description: file.originalName || file.name || undefined,
+    });
+  }
+
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           id={id}
           dir="ltr"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="آدرس ویدئو یا بارگذاری از سیستم"
-          className="text-left"
+          className="min-w-40 flex-1 text-left"
           autoComplete="off"
         />
         <Button
@@ -628,6 +641,14 @@ function VideoUrlField({
           )}
           بارگذاری ویدئو
         </Button>
+        {galleryEnabled ? (
+          <GalleryPickerButton
+            onPick={pickFromGallery}
+            categories={["video"]}
+            label="از گالری"
+            disabled={uploading}
+          />
+        ) : null}
         <input
           ref={fileRef}
           type="file"
@@ -740,6 +761,7 @@ export function ExamsModule() {
   // دیالوگ برگزاری دوباره (بانک آزمون‌ها)
   const [reholdExam, setReholdExam] = useState<ExamWithStats | null>(null);
   const [reholdTarget, setReholdTarget] = useState<string>("all");
+  const [reholdEndsAt, setReholdEndsAt] = useState("");
   const [reholding, setReholding] = useState(false);
 
   // ادیتور سوالات + پاسخ‌برگه‌ها
@@ -810,6 +832,7 @@ export function ExamsModule() {
       endsAt: "",
       minSecondsPerQuestion: "5",
       allowReviewRestart: true,
+      mandatory: false,
     });
     setExamDialogOpen(true);
   }
@@ -850,6 +873,7 @@ export function ExamsModule() {
         : "",
       minSecondsPerQuestion: String(exam.minSecondsPerQuestion ?? 5),
       allowReviewRestart: exam.allowReviewRestart ?? true,
+      mandatory: exam.mandatory ?? false,
     });
     setExamDialogOpen(true);
   }
@@ -873,6 +897,10 @@ export function ExamsModule() {
     }
     if (form.accessType === "class" && !form.classId) {
       toast.error("آزمون کلاس باید به یک کلاس متصل باشد.");
+      return;
+    }
+    if (form.mandatory && !form.endsAt) {
+      toast.error("برای آزمون اجباری، تاریخ و ساعت پایان را تعیین کنید.");
       return;
     }
     if (form.accessType === "password" && form.password.trim().length < 3) {
@@ -903,6 +931,7 @@ export function ExamsModule() {
         endsAt: form.endsAt,
         minSecondsPerQuestion: form.minSecondsPerQuestion,
         allowReviewRestart: form.allowReviewRestart,
+        mandatory: form.mandatory,
       };
       if (editing) {
         await apiFetch(`/api/admin/exams/${editing.id}`, {
@@ -965,6 +994,7 @@ export function ExamsModule() {
             : "",
           minSecondsPerQuestion: exam.minSecondsPerQuestion ?? 5,
           allowReviewRestart: exam.allowReviewRestart ?? true,
+          mandatory: exam.mandatory ?? false,
         }),
       });
       setExams(
@@ -993,17 +1023,23 @@ export function ExamsModule() {
   /** باز کردن دیالوگ برگزاری دوباره — پیش‌فرض همان کلاس آزمون بانکی */
   function openRehold(exam: ExamWithStats) {
     setReholdTarget(exam.classId ?? "all");
+    setReholdEndsAt("");
     setReholdExam(exam);
   }
 
   async function handleRehold() {
     if (!reholdExam) return;
+    if (reholdExam.mandatory && !reholdEndsAt) {
+      toast.error("زمان پایان برگزاری جدید را تعیین کنید.");
+      return;
+    }
     setReholding(true);
     try {
       await apiFetch(`/api/admin/exams/${reholdExam.id}/rehold`, {
         method: "POST",
         body: JSON.stringify({
           classId: reholdTarget === "all" ? "" : reholdTarget,
+          endsAt: reholdExam.mandatory ? reholdEndsAt : undefined,
         }),
       });
       toast.success(
@@ -1683,18 +1719,52 @@ export function ExamsModule() {
                 {/* پایان بازه‌ی ورود — خارج از بازه، شروع «نوبت جدید» ممکن نیست */}
                 <JalaliDateTimeField
                   id="exam-ends-at"
-                  label="پایان بازه‌ی ورود (خالی = بدون محدودیت پایانی)"
+                  label={form.mandatory ? "پایان آزمون (الزامی)" : "پایان بازه‌ی ورود (اختیاری)"}
                   value={form.endsAt}
                   onChange={(v) => set("endsAt", v)}
                   onClear={() => set("endsAt", "")}
                   clearLabel="لغو پایان بازه"
                 />
                 <p className="text-[0.7rem] leading-5 text-muted-foreground">
-                  خارج از این بازه، کاربر نمی‌تواند نوبت جدیدی از آزمون شروع کند؛
-                  اما کسی که در میانه‌ی آزمون است، آزمونش را تا انتها تمام می‌کند
-                  و تایمر مدت آزمون متوقف نمی‌شود. با «لغو زمان شروع»، آزمون
-                  بلافاصله فعال و تایمر شروع حذف می‌شود.
+                  {form.mandatory
+                    ? "در زمان پایان، برگه‌های باز با پاسخ‌های ذخیره‌شده بسته می‌شوند؛ حتی اگر از زمان شخصی دانشجو باقی مانده باشد."
+                    : "بعد از پایان بازه، شروع نوبت جدید ممکن نیست؛ دانشجو می‌تواند برگهٔ باز را تا پایان زمان خودش ادامه دهد."}
                 </p>
+              </div>
+
+              {/* سوییچ: آزمون اجباری — گذراندن آزمون در بازه‌ی زمانی الزامی است */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                <div className="min-w-0 space-y-0.5">
+                  <Label htmlFor="exam-mandatory" className="text-xs">
+                    آزمون اجباری
+                  </Label>
+                  <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                    روشن: کاربران آزمون دوره/کلاس باید آن را در بازه‌ی زمانی
+                    مشخص‌شده بگذرانند؛ پس از پایان بازه، پاسخ‌برگه‌ی بازِ هر کاربر
+                    بسته و تصحیح می‌شود و اگر حداقل یک سوال را پاسخ داده باشد
+                    نمره‌اش ثبت می‌شود — وگرنه به‌جای نمره «مهلت پایان یافت»
+                    می‌بیند. برای اجرای این قانون باید «پایان بازه‌ی ورود» تعیین
+                    شده باشد.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-center gap-1">
+                  <Switch
+                    id="exam-mandatory"
+                    checked={form.mandatory}
+                    onCheckedChange={(next) => set("mandatory", next)}
+                    aria-label="آزمون اجباری"
+                  />
+                  <span
+                    className={cn(
+                      "text-[0.6rem] font-black whitespace-nowrap",
+                      form.mandatory
+                        ? "text-teal-600 dark:text-teal-300"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {form.mandatory ? "اجباری" : "اختیاری"}
+                  </span>
+                </div>
               </div>
 
               {/* حداقل زمان اجباری ماندن روی هر سوال */}
@@ -1929,6 +1999,16 @@ export function ExamsModule() {
           </DialogHeader>
 
           <div className="space-y-2">
+            {reholdExam?.mandatory && (
+              <JalaliDateTimeField
+                id="rehold-ends-at"
+                label="پایان برگزاری جدید (الزامی، به وقت تهران)"
+                value={reholdEndsAt}
+                onChange={setReholdEndsAt}
+                onClear={() => setReholdEndsAt("")}
+                clearLabel="پاک کردن زمان پایان"
+              />
+            )}
             <Label>برگزاری برای</Label>
             <Select value={reholdTarget} onValueChange={setReholdTarget}>
               <SelectTrigger dir="rtl" className="w-full">

@@ -114,7 +114,7 @@ export function CourseSamplesPage({
               aria-expanded={active}
               aria-label={`نمونه سوالات دسته ${cat.title}`}
               className={cn(
-                "group relative aspect-[4/3] overflow-hidden rounded-2xl bg-gradient-to-br shadow-lg shadow-black/[0.10] ring-1 ring-white/15 transition-all duration-300 hover:-translate-y-1 hover:scale-[1.02] hover:shadow-xl",
+                "group relative aspect-[4/3] overflow-hidden rounded-2xl bg-gradient-to-br shadow-lg shadow-black/[0.10] ring-1 ring-white/15 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl",
                 theme.gradient,
                 theme.ring,
                 active && "ring-2 ring-offset-2 ring-offset-background",

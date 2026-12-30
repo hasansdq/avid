@@ -58,6 +58,9 @@ interface AttEnrollment {
   attendeeRelation: string | null;
   phone: string;
   status: string;
+  /** گروه زمان‌بندی فراگیر — برای حضور و غیاب جداگانه‌ی هر گروه فعال */
+  groupId: string | null;
+  groupTitle: string | null;
   /** «در کلاس از لپتاپ خودم استفاده می‌کنم» — سبز: لپ‌تاپ دارد / قرمز: از سیستم آموزشگاه استفاده می‌کند */
   bringsLaptop: boolean;
   /** معدل کارآموز در این دوره (۰ تا ۲۰) — null یعنی ثبت نشده */
@@ -72,8 +75,23 @@ interface AttRecord {
   present: boolean;
 }
 
+/** گروه زمان‌بندی دوره — حضور و غیاب هر گروهِ فعال جداگانه */
+interface AttGroup {
+  id: string;
+  title: string;
+  schedule: string;
+  archived: boolean;
+  enrolledCount: number;
+}
+
 interface AttendanceData {
-  course: { id: string; title: string; sessions: number; type: string };
+  course: {
+    id: string;
+    title: string;
+    sessions: number;
+    type: string;
+    groups: AttGroup[];
+  };
   sessions: AttSession[];
   enrollments: AttEnrollment[];
   records: AttRecord[];
@@ -112,6 +130,20 @@ function faShortDate(date: string): string {
 /** رنگ ملایم درون‌سازی برای ستونِ «در حال حضور و غیاب» (روی هر پس‌زمینه‌ای کار می‌کند) */
 const ACTIVE_TINT =
   "shadow-[inset_0_0_0_9999px_rgba(20,184,166,0.08)] dark:shadow-[inset_0_0_0_9999px_rgba(45,212,191,0.10)]";
+
+/** نشان گروه زمان‌بندی فراگیر — فقط در دوره‌های گروه‌دار (نمای «همه‌ی فراگیران») */
+function GroupBadge({ e }: { e: AttEnrollment }) {
+  if (!e.groupTitle) return null;
+  return (
+    <span
+      className="inline-flex max-w-full items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[0.6rem] font-black leading-4 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300"
+      title={`گروه زمان‌بندی: ${e.groupTitle}`}
+    >
+      <CalendarDays className="size-3 shrink-0" aria-hidden />
+      <span className="truncate">{e.groupTitle}</span>
+    </span>
+  );
+}
 
 /* ————— سلول تاریخ جلسه (ردیف پابرگ جدول) — قابل کلیک و ویرایش ————— */
 
@@ -298,6 +330,13 @@ export function CourseAttendancePage({
   const [gradeDrafts, setGradeDrafts] = useState<Record<string, string>>({});
   /** ثبت‌نامی که معدل آن در حال ذخیره است */
   const [pendingGrade, setPendingGrade] = useState<string | null>(null);
+  /**
+   * فیلتر گروه زمان‌بندی — "" یعنی همه‌ی فراگیران؛ در غیر این صورت فقط
+   * فراگیران همان گروه (فعال) نمایش داده می‌شوند تا حضور و غیاب هر گروه
+   * جداگانه گرفته شود. رکوردها به‌ازای هر ثبت‌نام ذخیره می‌شوند، پس تغییر
+   * فیلتر هیچ داده‌ای را از بین نمی‌برد.
+   */
+  const [groupFilter, setGroupFilter] = useState<string>("");
 
   const load = useCallback(async () => {
     try {
@@ -358,7 +397,29 @@ export function CourseAttendancePage({
     );
   }, [data]);
 
-  const enrollments = useMemo(() => data?.enrollments ?? [], [data]);
+  const allEnrollments = useMemo(() => data?.enrollments ?? [], [data]);
+  // گروه‌های فعال (غیر بایگانی) — گزینه‌های حضور و غیاب جداگانه
+  const activeGroups = useMemo(
+    () => (data?.course.groups ?? []).filter((g) => !g.archived),
+    [data]
+  );
+  const hasGroups = (data?.course.groups.length ?? 0) > 0;
+  // اگر گروهِ فیلترشده بایگانی/حذف شده باشد، فیلتر به «همه» برمی‌گردد
+  useEffect(() => {
+    if (groupFilter && !activeGroups.some((g) => g.id === groupFilter)) {
+      setGroupFilter("");
+    }
+  }, [activeGroups, groupFilter]);
+  const enrollments = useMemo(
+    () =>
+      groupFilter
+        ? allEnrollments.filter((e) => e.groupId === groupFilter)
+        : allEnrollments,
+    [allEnrollments, groupFilter]
+  );
+  const groupFilterInfo = groupFilter
+    ? activeGroups.find((g) => g.id === groupFilter) ?? null
+    : null;
   const sessionCount = data?.course.sessions ?? course.sessions;
   const activeIndex = useMemo(
     () => (data?.sessions ?? []).find((s) => s.active)?.index ?? null,
@@ -571,6 +632,7 @@ export function CourseAttendancePage({
         >
           <UsersRound className="size-3" />
           {faDigits(enrollments.length)} ثبت‌نام‌کننده
+          {groupFilter ? ` (از ${faDigits(allEnrollments.length)})` : ""}
         </Badge>
         {activeIndex !== null ? (
           <Badge className="gap-1.5 rounded-full border-0 bg-teal-500/15 px-2.5 py-1 text-[0.65rem] font-black text-teal-700 dark:bg-teal-400/15 dark:text-teal-300">
@@ -598,15 +660,99 @@ export function CourseAttendancePage({
         غیاب باشد. تاریخ برگزاری هر جلسه (انتهای ستون) قابل کلیک و تغییر است.
       </p>
 
+      {/* ————— انتخاب گروه زمان‌بندی — حضور و غیاب هر گروهِ فعال جداگانه ————— */}
+      {hasGroups ? (
+        <div className="space-y-1.5">
+          <p className="text-[0.65rem] font-black text-muted-foreground">
+            حضور و غیاب بر اساس گروه زمان‌بندی — هر گروه را جداگانه انتخاب کنید
+            (گروه‌های بایگانی‌شده در این فهرست نیستند)
+          </p>
+          <div
+            role="tablist"
+            aria-label="انتخاب گروه زمان‌بندی برای حضور و غیاب"
+            className="flex flex-wrap items-center gap-2"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={groupFilter === ""}
+              onClick={() => setGroupFilter("")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                groupFilter === ""
+                  ? "border-teal-500/40 bg-teal-500/15 text-teal-800 dark:border-teal-400/40 dark:bg-teal-400/15 dark:text-teal-200"
+                  : "border-foreground/15 bg-foreground/[0.03] text-muted-foreground hover:bg-foreground/[0.06] dark:border-white/15 dark:bg-white/[0.04]"
+              )}
+            >
+              <UsersRound className="size-3.5" aria-hidden />
+              همه‌ی فراگیران
+              <span className="text-[0.6rem] font-black opacity-70">
+                {faDigits(allEnrollments.length)}
+              </span>
+            </button>
+            {activeGroups.map((g) => {
+              const active = groupFilter === g.id;
+              const count = allEnrollments.filter((e) => e.groupId === g.id).length;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setGroupFilter(active ? "" : g.id)}
+                  title={g.schedule ? `${g.title} — ${g.schedule}` : g.title}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    active
+                      ? "border-violet-500/40 bg-violet-500/15 text-violet-800 dark:border-violet-400/40 dark:bg-violet-400/15 dark:text-violet-200"
+                      : "border-foreground/15 bg-foreground/[0.03] text-muted-foreground hover:bg-foreground/[0.06] dark:border-white/15 dark:bg-white/[0.04]"
+                  )}
+                >
+                  <CalendarDays className="size-3.5" aria-hidden />
+                  {g.title}
+                  <span className="text-[0.6rem] font-black opacity-70">
+                    {faDigits(count)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {groupFilter && groupFilterInfo ? (
+            <p className="text-[0.65rem] font-semibold leading-5 text-muted-foreground">
+              در حال نمایش فراگیران گروه «{groupFilterInfo.title}»
+              {groupFilterInfo.schedule ? ` (${groupFilterInfo.schedule})` : ""} —
+              فعال‌سازی جلسه برای همه‌ی فراگیران دوره ثبت می‌شود و در این نمای
+              گروه فقط همین گروه را می‌بینید.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* ————— جدول حضور و غیاب ————— */}
       {loading && !data ? (
         <TableSkeleton rows={6} cols={8} />
-      ) : enrollments.length === 0 ? (
+      ) : allEnrollments.length === 0 ? (
         <EmptyState
           icon={UsersRound}
           title="هنوز کسی در این دوره ثبت‌نام نکرده"
           description="وقتی کاربران در دوره ثبت‌نام کنند، لیست حضور و غیاب آن‌ها همین‌جا ساخته می‌شود."
         />
+      ) : enrollments.length === 0 ? (
+        <EmptyState
+          icon={UsersRound}
+          title="این گروه زمان‌بندی فراگیری ندارد"
+          description="فراگیرانی در این گروه ثبت‌نام نکرده‌اند؛ گروه دیگری را انتخاب کنید یا «همه‌ی فراگیران» را ببینید."
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setGroupFilter("")}
+            className="rounded-xl"
+          >
+            نمایش همه‌ی فراگیران
+          </Button>
+        </EmptyState>
       ) : sessionCount <= 0 ? (
         <EmptyState
           icon={ClipboardCheck}
@@ -719,6 +865,7 @@ export function CourseAttendancePage({
                           >
                             {faDigits(e.phone)}
                           </p>
+                          {hasGroups ? <GroupBadge e={e} /> : null}
                         </div>
                         {/* لپ‌تاپ شخصی — سبز: لپ‌تاپ می‌آورد / قرمز: از سیستم‌های آموزشگاه استفاده می‌کند */}
                         <span
@@ -932,6 +1079,7 @@ export function CourseAttendancePage({
                           >
                             {faDigits(e.phone)}
                           </p>
+                          {hasGroups ? <GroupBadge e={e} /> : null}
                         </td>
                         <td className="border-b border-border/60 px-3 py-2.5 text-center align-middle transition-colors group-hover/row:bg-muted/40">
                           {att.total > 0 ? (

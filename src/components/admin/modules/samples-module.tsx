@@ -8,6 +8,7 @@ import {
   FileQuestion,
   Film,
   GraduationCap,
+  Images,
   Link2,
   Loader2,
   Pencil,
@@ -40,6 +41,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { PublishSwitch } from "@/components/admin/shared/publish-switch";
 import { btnGradient } from "@/components/admin/shared/styles";
@@ -165,7 +167,7 @@ interface ItemForm {
 
 /* ————————————————— فیلد آپلود فایل نمونه سوال ————————————————— */
 
-type FileMode = "upload" | "link";
+type FileMode = "upload" | "link" | "gallery";
 
 /**
  * SampleFileField — انتخاب فایل نمونه سوال با دو حالت:
@@ -247,13 +249,36 @@ function SampleFileField({
   const kind = value ? sampleQuestionKindOfExt(value.ext) : "other";
   const info = SAMPLE_QUESTION_KIND_INFO[kind];
 
-  /** تغییر حالت: آپلود ↔ لینک (مقدار فعلی حفظ می‌شود) */
+  /** تغییر حالت: آپلود ↔ لینک ↔ گالری (مقدار فعلی حفظ می‌شود) */
   function switchMode(next: FileMode) {
     if (next === mode) return;
     setMode(next);
     if (next === "link") {
       setLinkDraft(value?.url ?? "");
     }
+  }
+
+  /** افزودن فایل انتخاب‌شده از گالری سایت (بدون بارگذاری مجدد) */
+  function pickFromGallery(file: {
+    url: string;
+    originalName?: string;
+    name?: string;
+    ext?: string;
+    size?: number;
+  }) {
+    const url = file.url;
+    const ext =
+      file.ext ||
+      url.split(".").pop()?.toLowerCase() ||
+      "";
+    setLinkDraft("");
+    onChange({
+      url,
+      ext,
+      size: file.size ?? 0,
+      originalName: file.originalName || file.name || url.split("/").pop() || url,
+    });
+    toast.success("فایل از گالری انتخاب شد");
   }
 
   /** ورودی لینک — فرمت از پسوند لینک زنده تشخیص داده می‌شود */
@@ -292,6 +317,7 @@ function SampleFileField({
           [
             ["upload", "آپلود مستقیم", Upload],
             ["link", "لینک فایل", Link2],
+            ["gallery", "درج از گالری", Images],
           ] as const
         ).map(([m, label, Icon]) => (
           <button
@@ -313,7 +339,23 @@ function SampleFileField({
         ))}
       </div>
 
-      {mode === "link" ? (
+      {mode === "gallery" && !value ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-foreground/[0.02] px-4 py-8 text-center dark:bg-white/[0.02]">
+          <Images className="size-7 text-muted-foreground" />
+          <span className="text-sm font-bold text-foreground">
+            انتخاب از فایل‌های بارگذاری‌شده‌ی سایت
+          </span>
+          <span className="text-[0.65rem] leading-5 text-muted-foreground">
+            تصویر، PDF یا ویدئو — بدون بارگذاری مجدد و مصرف دوباره‌ی حجم
+          </span>
+          <GalleryPickerButton
+            onPick={pickFromGallery}
+            categories={["image", "video", "document"]}
+            className="mt-1 rounded-xl"
+            label="باز کردن گالری"
+          />
+        </div>
+      ) : mode === "link" ? (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <Input

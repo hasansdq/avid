@@ -8,8 +8,7 @@ import {
 } from "@/lib/exam-shuffle";
 
 import {
-  attemptDeadlineMs,
-  EXAM_SUBMIT_GRACE_MS,
+  sheetTiming,
   finalizeExpiredAttempt,
   parseAttemptMeta,
   effectiveAttemptMeta,
@@ -67,7 +66,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const exam = await db.exam
       .findUnique({
         where: { id },
-        select: { id: true, durationMinutes: true },
+        select: { id: true, durationMinutes: true, mandatory: true, endsAt: true },
       })
       .catch(() => null);
     if (!exam) {
@@ -94,9 +93,13 @@ export async function POST(req: NextRequest, { params }: Params) {
     // ————— مرز زمانی قطعی سرور —————
     // پس از پایان زمان + مهلت، ذخیره رد می‌شود و برگه با پاسخ‌های
     // ذخیره‌شده تا همان لحظه خودکار بسته می‌شود (ثبتِ دیرهنگام ممکن نیست)
-    const deadlineMs = attemptDeadlineMs(attempt, exam.durationMinutes);
-    if (deadlineMs !== null && Date.now() > deadlineMs + EXAM_SUBMIT_GRACE_MS) {
+    const timing = sheetTiming(attempt, exam);
+    const { deadlineMs } = timing;
+    if (deadlineMs !== null && timing.expired(Date.now())) {
       await finalizeExpiredAttempt(attempt.id, deadlineMs);
+      if (!await db.examAttempt.findFirst({ where: { id: attempt.id, finishedAt: { not: null } }, select: { id: true } })) {
+        return NextResponse.json({ error: "زمان آزمون تمام شده است؛ ثبت پاسخ‌های ذخیره‌شده انجام نشد. دوباره تلاش کنید." }, { status: 503 });
+      }
       return NextResponse.json(
         { error: "زمان این آزمون به پایان رسیده است؛ پاسخ‌برگه بسته شد." },
         { status: 403 }
@@ -159,6 +162,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         select: { finishedAt: true, meta: true, answers: true },
       });
       if (!current || current.finishedAt !== null) return null;
+      if (timing.expired(Date.now())) return "expired" as const;
       // اسنپ‌شات دست‌نخورده می‌ماند؛ فقط «سوال جاری» به آن افزوده/به‌روز می‌شود
       const existing = parseAttemptMeta(current.meta);
       if (revision !== null && revision <= (existing.saveRevision ?? 0)) return false;
@@ -172,6 +176,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       });
       return true;
     });
+    if (updated === "expired" && deadlineMs !== null) {
+      await finalizeExpiredAttempt(attempt.id, deadlineMs);
+      return NextResponse.json({ error: "زمان آزمون به پایان رسیده است." }, { status: 403 });
+    }
     if (!updated) {
       return NextResponse.json(
         { error: "این پاسخ‌برگه ثبت نهایی شده است." },

@@ -39,6 +39,10 @@
   --color-dialog: var(--dialog);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  /* توکن‌های اختصاصی پنل کاربران — مقدار پیش‌فرض، در صفحه‌ی /panel بازتعریف می‌شود */
+  --color-panel-brand: var(--panel-brand, #46e2ce);
+  --color-panel-btn: var(--panel-btn, #36dcc6);
+  --color-panel-btn-fg: var(--panel-btn-fg, #082826);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -127,6 +131,84 @@
   --sidebar-accent-foreground: #e9f5f2;
   --sidebar-border: rgba(255, 255, 255, 0.09);
   --sidebar-ring: #2dd4bf;
+}
+
+/* ================================================== */
+/*  پنل کاربران (/panel) — تم اختصاصی، فقط در همین صفحه   */
+/* ================================================== */
+/* دامنه‌ی تم با body:has(.panel-scope) مشخص می‌شود تا پنجره‌های
+   پرتالی (دیالوگ/شیت/پاپ‌اور)، منوی پایین موبایل و ویجت چت که در
+   بدنه‌ی صفحه رندر می‌شوند هم همین پالت را ببینند؛ صفحه‌های دیگر سایت
+   که این کلاس را ندارند، تم اصلی خود را حفظ می‌کنند. */
+body:has(.panel-scope) {
+  --panel-brand: #0e9c8b;
+  --panel-btn: #36dcc6;
+  --panel-btn-fg: #082826;
+  --background: #f3f6f8;
+  --foreground: #14232a;
+  --card: #ffffff;
+  --card-foreground: #14232a;
+  --popover: #ffffff;
+  --popover-foreground: #14232a;
+  --dialog: #ffffff;
+  --dialog-foreground: #14232a;
+  --primary: #0e9c8b;
+  --primary-foreground: #ffffff;
+  --secondary: rgba(20, 35, 42, 0.05);
+  --secondary-foreground: #14232a;
+  --muted: rgba(20, 35, 42, 0.05);
+  --muted-foreground: #5f7279;
+  --accent: rgba(70, 226, 206, 0.14);
+  --accent-foreground: #0b7a6e;
+  --border: #e2e8ec;
+  --input: #d5dde2;
+  --ring: #36dcc6;
+}
+
+.dark body:has(.panel-scope) {
+  --panel-brand: #46e2ce;
+  --background: #090f13;
+  --foreground: #f4f7fa;
+  --card: #121c22;
+  --card-foreground: #f4f7fa;
+  --popover: #152229;
+  --popover-foreground: #f4f7fa;
+  --dialog: #152229;
+  --dialog-foreground: #f4f7fa;
+  --primary: #46e2ce;
+  --primary-foreground: #082826;
+  --secondary: rgba(174, 192, 197, 0.08);
+  --secondary-foreground: #f4f7fa;
+  --muted: rgba(174, 192, 197, 0.08);
+  --muted-foreground: #aec0c5;
+  --accent: rgba(70, 226, 206, 0.1);
+  --accent-foreground: #46e2ce;
+  --border: #27363b;
+  --input: #27363b;
+  --ring: #46e2ce;
+}
+
+/* نوار اسکرول باریک پنل — هماهنگ با رنگ حاشیه‌های تم پنل */
+.panel-scope * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.panel-scope ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.panel-scope ::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+.panel-scope ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* متن هم‌رنگ بخش فعال — کارت‌های ناوبری چندگانه (پنل کاربر و صفحه‌ی دوره)
+   رنگ را از متغیر --c که روی خود کارت ست شده می‌خوانند. */
+.section-tone {
+  color: var(--c, var(--foreground));
 }
 
 @layer base {

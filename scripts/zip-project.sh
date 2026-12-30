@@ -76,8 +76,13 @@ rsync -a --delete \
   --exclude '/public/uploads/**' \
   --exclude '/deploy/turn/private' \
   --exclude '/screenshots' \
+  --exclude '/docs/screenshots' \
+  --exclude '/.tmp-*.ts' \
+  --exclude '/--full-page' \
   --exclude '/skills' \
   --exclude '/examples' \
+  --exclude '/.zcode-site' \
+  --exclude '/.zcode-site.json' \
   --exclude '/Caddyfile' \
   --exclude '.DS_Store' \
   "$ROOT/" "$STAGE/avid/"
@@ -105,6 +110,11 @@ for CRITICAL in \
   "src/app/api/certificate/verify/route.ts" \
   "src/app/api/admin/certificates/route.ts" \
   "src/app/api/admin/certificates/[id]/route.ts" \
+  "src/components/admin/modules/certificates-module.tsx" \
+  "prisma/migrations/20261231000000_exam_mandatory/migration.sql" \
+  "prisma/migrations/20261231000002_certificate_user_optional/migration.sql" \
+  "prisma/migrations/20261231000003_hero_video/migration.sql" \
+  "src/lib/exam-deadline.ts" \
   "src/app/api/admin/upload-image/route.ts" \
   "src/lib/uploaded-files.ts" \
   "src/app/uploads/[...path]/route.ts" \
@@ -307,6 +317,10 @@ for CRITICAL in \
   "src/components/shared/upload-progress-bar.tsx" \
   "src/components/shared/exam-countdown.tsx" \
   "prisma/migrations/migration_lock.toml" \
+  "prisma/migrations/20261231000001_course_group_archive/migration.sql" \
+  "src/components/admin/shared/archived-groups-dialog.tsx" \
+  "src/app/api/admin/courses/[id]/groups/[groupId]/route.ts" \
+  "src/lib/course-availability.ts" \
   "tests/enrollment-flow.cjs" \
   "src/lib/enrollment-duplicates.ts" \
   "src/lib/national-id.ts" \

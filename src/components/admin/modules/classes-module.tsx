@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
 import { btnGradient } from "@/components/admin/shared/styles";
@@ -1593,6 +1594,21 @@ export function ClassesModule() {
                         <Plus className="size-3.5" />
                         فایل جدید
                       </Button>
+                      <GalleryPickerButton
+                        onPick={(file) => {
+                          setAssignmentFiles((prev) => [
+                            ...prev,
+                            {
+                              url: file.url,
+                              name: file.originalName || file.name || file.url,
+                            },
+                          ]);
+                          toast.success("فایل از گالری به پیوست‌ها اضافه شد");
+                        }}
+                        categories={["image", "video", "document", "archive", "audio"]}
+                        label="از گالری"
+                        className="h-8 rounded-lg px-3 text-[0.68rem] font-black"
+                      />
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <Input
                           value={assignmentLink}

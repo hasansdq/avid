@@ -28,6 +28,12 @@ CREATE TABLE "SiteSettings" (
     "registerLocked" BOOLEAN NOT NULL DEFAULT false,
     "registerLockMessage" TEXT NOT NULL DEFAULT 'فعلا دوره جدیدی برای ثبت نام وجود ندارد',
     "homepageBackground" TEXT NOT NULL DEFAULT 'atomic-lattice',
+    "heroVideoEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "heroVideoDesktop" TEXT NOT NULL DEFAULT '',
+    "heroVideoMobile" TEXT NOT NULL DEFAULT '',
+    "heroVideoPoster" TEXT NOT NULL DEFAULT '',
+    "heroVideoOverlayColor" TEXT NOT NULL DEFAULT '',
+    "heroVideoOverlayOpacity" INTEGER NOT NULL DEFAULT 55,
     "examUploadMaxMb" INTEGER NOT NULL DEFAULT 5,
     "examUploadMaxFiles" INTEGER NOT NULL DEFAULT 10,
     "updatedAt" DATETIME NOT NULL
@@ -96,6 +102,7 @@ CREATE TABLE "CourseGroup" (
     "schedule" TEXT NOT NULL DEFAULT '',
     "capacity" INTEGER NOT NULL DEFAULT 10,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "archived" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "CourseGroup_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -460,7 +467,7 @@ CREATE TABLE "AssignmentSubmission" (
 CREATE TABLE "Certificate" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "code" TEXT NOT NULL,
-    "userId" TEXT NOT NULL,
+    "userId" TEXT,
     "courseId" TEXT,
     "courseTitle" TEXT NOT NULL DEFAULT '',
     "grade" REAL,
@@ -469,7 +476,7 @@ CREATE TABLE "Certificate" (
     "issuedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
-    CONSTRAINT "Certificate_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "Certificate_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
     CONSTRAINT "Certificate_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
@@ -493,6 +500,7 @@ CREATE TABLE "Exam" (
     "endsAt" DATETIME,
     "minSecondsPerQuestion" INTEGER NOT NULL DEFAULT 5,
     "allowReviewRestart" BOOLEAN NOT NULL DEFAULT true,
+    "mandatory" BOOLEAN NOT NULL DEFAULT false,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "isBankCopy" BOOLEAN NOT NULL DEFAULT false,
     "bankOriginId" TEXT,

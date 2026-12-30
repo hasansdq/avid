@@ -31,7 +31,7 @@ export function CourseSubPageShell({
   children: React.ReactNode;
 }) {
   return (
-    <main className="min-h-screen bg-gradient-to-b from-background via-background to-foreground/[0.02] pb-16 pt-20">
+    <main className="min-h-screen bg-gradient-to-b from-background via-background to-foreground/[0.02] pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)] pt-20 md:pb-16">
       <div className="mx-auto w-full max-w-5xl px-4">
         {/* — سربرگ صفحه — */}
         <header

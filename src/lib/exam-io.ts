@@ -51,6 +51,8 @@ export interface ExamInput {
   minSecondsPerQuestion: number;
   /** امکان «مرور دوباره از سوال اول» در سوال آخر (پیش‌فرض فعال) */
   allowReviewRestart: boolean;
+  /** آزمون اجباری — گذراندن آزمون در بازه‌ی زمانی مشخص‌شده الزامی است */
+  mandatory: boolean;
   published: boolean;
 }
 
@@ -147,6 +149,8 @@ export function parseExamInput(body: unknown): ExamInput | string {
       return "تاریخ/ساعت پایان بازه‌ی ورود معتبر نیست.";
     endsAt = d;
   }
+  if (bool(b.mandatory, false) && !endsAt)
+    return "برای آزمون اجباری، تاریخ و ساعت پایان بازه را تعیین کنید.";
   if (startsAt && endsAt && endsAt.getTime() <= startsAt.getTime())
     return "پایان بازه‌ی ورود باید بعد از زمان شروع آزمون باشد.";
 
@@ -174,6 +178,7 @@ export function parseExamInput(body: unknown): ExamInput | string {
     endsAt,
     minSecondsPerQuestion,
     allowReviewRestart: bool(b.allowReviewRestart, true),
+    mandatory: bool(b.mandatory, false),
     published: bool(b.published, true),
   };
 }

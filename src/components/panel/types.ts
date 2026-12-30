@@ -57,6 +57,8 @@ export interface PanelEnrollment {
   course: string;
   /** شناسه‌ی دوره‌ی متناظر (با تطبیق عنوان) — null یعنی دوره حذف/یافت نشد */
   courseId: string | null;
+  /** تصویر جلد دوره‌ی متناظر — برای کارت عمودی دوره در پنل؛ null یعنی بدون تصویر */
+  courseImageUrl?: string | null;
   status: string; // new | contacted | enrolled | archived
   /** چه کسی در دوره ثبت‌نام شده؟ — self = خودِ کاربر | other = شخص دیگر (مثلاً فرزند) */
   registrantType: string;
@@ -175,10 +177,17 @@ export interface PanelExam {
   endsAt: string | null;
   /** true یعنی لحظه‌ی شروع هنوز نرسیده — شروع ممکن نیست تا صفر شدن تایمر */
   notYetOpen: boolean;
-  /** true یعنی بازه‌ی ورود به پایان رسیده — نوبت جدید ممکن نیست؛ ادامه‌ی پاسخ‌برگه‌ی فعال مجاز است */
+  /** true یعنی بازه‌ی ورود به پایان رسیده — نوبت جدید ممکن نیست؛ ادامه فقط تا مهلت خودِ برگه مجاز است */
   entryClosed: boolean;
   attemptCount: number;
   activeAttempt: boolean;
+  /** آزمون اجباری — گذراندن آزمون در بازه‌ی زمانی مشخص‌شده الزامی است */
+  mandatory?: boolean;
+  /**
+   * true یعنی آزمون اجباری است، بازه‌اش بسته شده و کاربر بدون پاسخِ مؤثر
+   * مانده — به‌جای نمره «مهلت پایان یافت» نمایش داده می‌شود.
+   */
+  mandatoryDeadlineMissed?: boolean;
   canStart: boolean;
   /**
    * true یعنی آزمون صرفاً به‌خاطر «سوابق شرکت کاربر» در فهرست است:
@@ -228,6 +237,9 @@ export interface PanelExamStart {
   resumeQuestionId?: string | null;
   /** زمان قطعی سرور هنگام شروع — مبنای ساعت مقاوم پلیر (مصون از ساعت کج دستگاه) */
   serverNowMs?: number;
+  /** پایان مؤثر این برگه و پایان قطعی آزمون اجباری، به میلی‌ثانیهٔ UTC */
+  deadlineMs?: number | null;
+  mandatoryEndMs?: number | null;
   exam: {
     id: string;
     title: string;
@@ -384,4 +396,63 @@ export interface PanelCoursePageData {
   enrollment: PanelEnrollment | null;
   /** نمای مالی استاد مالک (در صورت مالکیت) */
   teacher: PanelCourseTeacherView | null;
+  /** داده‌ی کارت‌های چهارگانه‌ی صفحه — نمونه سوالات و تمرین‌های همین دوره */
+  tabs: PanelCourseTabs;
+}
+
+/* ————————————————— تب‌های صفحه‌ی دوره (نمونه سوالات / تمرین‌ها) ————————————————— */
+
+/** نمونه سوال یک دسته — GET /api/panel/course/[id] → tabs.samples.categories[].items[] */
+export interface PanelCourseSampleItem {
+  id: string;
+  title: string;
+  description: string;
+  fileUrl: string;
+  ext: string;
+  size: number;
+}
+
+/** دسته‌ی نمونه سوالات اختصاص‌یافته به دوره */
+export interface PanelCourseSampleCategory {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  items: PanelCourseSampleItem[];
+}
+
+/** پیوست تمرین — همان ExerciseFileMeta از lib/exercises */
+export interface PanelCourseExerciseFile {
+  url: string;
+  name: string;
+  ext: string;
+  size: number;
+  kind: string;
+}
+
+/** تمرین منتشرشده‌ی دسته‌ی دوره — done: وضعیت «انجام شد» بیننده */
+export interface PanelCourseExerciseItem {
+  id: string;
+  title: string;
+  done: boolean;
+  files: PanelCourseExerciseFile[];
+}
+
+/** دسته‌ی تمرین‌های اختصاص‌یافته به دوره */
+export interface PanelCourseExerciseCategory {
+  id: string;
+  title: string;
+  description: string;
+  items: PanelCourseExerciseItem[];
+}
+
+/** داده‌ی تب‌های نمونه سوالات و تمرین‌های دوره */
+export interface PanelCourseTabs {
+  /** نمونه سوالات — عمومی برای همه‌ی بینندگان */
+  samples: { categories: PanelCourseSampleCategory[] };
+  /** تمرین‌ها — فقط بیننده‌ی دارای دسترسی (ورود + عضویت دوره/مالکیت استاد) */
+  exercises: {
+    allowed: boolean;
+    categories: PanelCourseExerciseCategory[];
+  };
 }

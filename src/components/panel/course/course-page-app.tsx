@@ -21,6 +21,7 @@ import {
   UsersRound,
   Wallet,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { SiteSettings } from "@prisma/client";
@@ -31,21 +32,38 @@ import { faDate, faDigits } from "@/lib/fa";
 import {
   COURSE_TYPES,
   ENROLLMENT_STATUSES,
-  getCourseIcon,
-  getCourseTheme,
   isCourseType,
   isEnrollmentStatus,
 } from "@/lib/course-theme";
-import { EnrollmentCard } from "@/components/panel/panel-dashboard";
+import {
+  CashPaymentBlock,
+  EnrollmentCard,
+  InstallmentsBlock,
+} from "@/components/panel/panel-dashboard";
+import { CourseSamplesPage } from "@/components/panel/course/course-samples-page";
+import { CourseExercisesList } from "@/components/panel/course/course-exercises-list";
 import type {
   PanelCourseEnrollee,
   PanelCoursePageData,
   PanelCourseTeacherView,
 } from "@/components/panel/types";
 
+/**
+ * CoursePageApp — صفحه‌ی مستقل و قابل‌اشتراک هر دوره (پنل کاربر و استاد):
+ *
+ *  • اطلاعات عمومی دوره برای همه (حتی مهمانِ بدون حساب) — تمام‌عرض و بدون
+ *    تصویر/آیکون دوره
+ *  • چهار کارت تب (نمونه سوالات، تمرین‌ها، شهریه، وضعیت) — هم‌طرح با کارت‌های
+ *    پنجگانه‌ی پنل کاربران؛ هر کارت محتوای خودش را زیر همان ردیف باز می‌کند
+ *  • «مالی و پرداخت‌های این دوره» — فقط برای استادِ مالک: برنامه‌ی اقساط و
+ *    پرداخت‌های نقدی/اقساطیِ همه‌ی ثبت‌نام‌شدگان همان دوره یک‌جا
+ *
+ * صفحه با کلاس panel-scope از همان تم اختصاصی پنل کاربران استفاده می‌کند.
+ */
+
 /** ظاهر مشترک کارت‌های شیشه‌ای — هماهنگ با پنل کاربر */
 const CARD =
-  "rounded-2xl border border-foreground/[0.08] bg-card/85 p-4 shadow-xl shadow-black/[0.04] backdrop-blur-xl sm:p-6 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+  "rounded-[20px] border border-border bg-card p-4 sm:p-6";
 
 /** مبلغ تومانی با جداکننده‌ی هزارگان فارسی */
 function faAmount(n: number): string {
@@ -129,16 +147,98 @@ function installmentShares(total: number, count: number): number[] {
   );
 }
 
-type ViewState = "loading" | "ready" | "notfound" | "error";
+/* ————————————————— تب‌های چهارگانه‌ی دوره ————————————————— */
+
+type CourseTab = "samples" | "exercises" | "tuition" | "status";
 
 /**
- * CoursePageApp — صفحه‌ی مستقل و قابل‌اشتراک هر دوره (پنل کاربر و استاد):
- *
- *  • اطلاعات عمومی دوره برای همه (حتی مهمانِ بدون حساب) — قابل اشتراک‌گذاری
- *  • «وضعیت شما در این دوره» — ثبت‌نام خود بیننده با اقساط/پرداخت/حضور و غیاب
- *  • «مالی و پرداخت‌های این دوره» — فقط برای استادِ مالک: برنامه‌ی اقساط و
- *    پرداخت‌های نقدی/اقساطیِ همه‌ی ثبت‌نام‌شدگان همان دوره یک‌جا
+ * قالب هر تب — برچسب کارت، عنوان محتوا، آیکون و رنگ اختصاصی.
+ * رنگ‌ها همان پنج‌رنگ بخش‌های پنل کاربران است.
  */
+const COURSE_TABS: {
+  key: CourseTab;
+  label: string;
+  title: string;
+  unit: string;
+  icon: LucideIcon;
+  color: string;
+}[] = [
+  {
+    key: "samples",
+    label: "نمونه سوالات",
+    title: "نمونه سوالات دوره",
+    unit: "نمونه سوال",
+    icon: FileQuestion,
+    color: "#F0C76A",
+  },
+  {
+    key: "exercises",
+    label: "تمرین‌ها",
+    title: "تمرین‌های دوره",
+    unit: "تمرین",
+    icon: Dumbbell,
+    color: "#71CAFC",
+  },
+  {
+    key: "tuition",
+    label: "شهریه",
+    title: "وضعیت پرداخت شهریه",
+    unit: "پرداخت",
+    icon: Wallet,
+    color: "#FA98AB",
+  },
+  {
+    key: "status",
+    label: "وضعیت",
+    title: "وضعیت شما در این دوره",
+    unit: "جلسه",
+    icon: ClipboardCheck,
+    color: "#46E2CE",
+  },
+];
+
+const COURSE_TAB_MAP = new Map(COURSE_TABS.map((t) => [t.key, t]));
+
+function isCourseTabKey(v: unknown): v is CourseTab {
+  return typeof v === "string" && COURSE_TAB_MAP.has(v as CourseTab);
+}
+
+/** شمارنده‌ی هر تب از داده‌ی صفحه — نمونه سوال/تمرین/پرداخت/جلسه */
+function courseTabCounts(
+  data: PanelCoursePageData
+): Record<CourseTab, number> {
+  const { enrollment, tabs } = data;
+  const samples = tabs.samples.categories.reduce(
+    (s, c) => s + c.items.length,
+    0
+  );
+  const exercises = tabs.exercises.allowed
+    ? tabs.exercises.categories.reduce((s, c) => s + c.items.length, 0)
+    : 0;
+  const tuition = enrollment
+    ? enrollment.paymentMethod === "installment" &&
+      enrollment.installments.length > 0
+      ? enrollment.installments.length
+      : enrollment.paymentMethod === "cash"
+        ? 1
+        : 0
+    : 0;
+  const status = enrollment?.attendance?.sessions.length ?? 0;
+  return { samples, exercises, tuition, status };
+}
+
+/** دکمه‌های دعوت به ورود/ثبت‌نام — مشترک بین تب‌های نیازمند حساب */
+const LOGIN_ACTIONS = [
+  { label: "ورود به پنل کاربران", href: "/panel", primary: true },
+  { label: "ثبت‌نام در دوره‌ها", href: "/register" },
+] as const;
+
+const REGISTER_ACTIONS = [
+  { label: "مشاهده‌ی دوره‌ها و ثبت‌نام", href: "/register", primary: true },
+] as const;
+
+type ViewState = "loading" | "ready" | "notfound" | "error";
+
 export function CoursePageApp({
   settings,
   courseId,
@@ -151,6 +251,14 @@ export function CoursePageApp({
   const [refreshing, setRefreshing] = React.useState(false);
   const [sharing, setSharing] = React.useState(false);
   const [logoFailed, setLogoFailed] = React.useState(false);
+
+  // تب فعال — مقدار اولیه از ?tab= آدرس؛ در نبود آن، پیش‌فرضِ بر اساس داده:
+  // ثبت‌نام‌شده → «وضعیت»، در غیر این صورت → «نمونه سوالات»
+  const [tab, setTab] = React.useState<CourseTab | null>(() => {
+    if (typeof window === "undefined") return null;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    return isCourseTabKey(t) ? t : null;
+  });
 
   /** دریافت/به‌روزرسانی داده‌ی صفحه */
   const load = React.useCallback(async (): Promise<void> => {
@@ -227,16 +335,56 @@ export function CoursePageApp({
     }
   }
 
-  /* — اسکلت بارگذاری — */
-  if (view === "loading") return <CoursePageSkeleton />;
+  // ————— تب فعال: پیش‌فرضِ بر اساس داده + انتخاب کاربر —————
+  const activeTab: CourseTab = tab ?? (data?.enrollment ? "status" : "samples");
 
-  if (view === "notfound") {
-    return (
+  // ————— اسکرول فقط به انتخاب کاربر —————
+  const tabAnchorRef = React.useRef<HTMLDivElement | null>(null);
+  const pendingScrollRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!pendingScrollRef.current) return;
+    pendingScrollRef.current = false;
+    requestAnimationFrame(() => {
+      const el = tabAnchorRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const inView = rect.top >= 0 && rect.top <= window.innerHeight - 96;
+      if (!inView) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  }, [activeTab]);
+
+  /** انتخاب تب — ثبت در آدرس (?tab=) تا با رفرش بماند */
+  const selectTab = React.useCallback((next: CourseTab) => {
+    setTab((prev) => {
+      if (prev === next) return prev;
+      pendingScrollRef.current = true;
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", next);
+        window.history.replaceState(
+          null,
+          "",
+          `${url.pathname}${url.search}${url.hash}`
+        );
+      } catch {
+        // آدرس قابل به‌روزرسانی نیست — انتخاب فقط در همین نشست می‌ماند
+      }
+      return next;
+    });
+  }, []);
+
+  /* ————— محتوای هر نمای صفحه ————— */
+  let content: React.ReactNode;
+
+  if (view === "loading") {
+    content = <CoursePageSkeleton />;
+  } else if (view === "notfound") {
+    content = (
       <div className="flex flex-1 items-center justify-center">
-        <div
-          className={cn(CARD, "max-w-md text-center")}
-          role="alert"
-        >
+        <div className={cn(CARD, "max-w-md text-center")} role="alert">
           <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-foreground/[0.05] dark:bg-white/[0.05]">
             <Inbox className="size-7 text-muted-foreground" />
           </span>
@@ -249,7 +397,7 @@ export function CoursePageApp({
           </p>
           <Button
             asChild
-            className="mt-5 h-11 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-5 text-sm font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.01]"
+            className="mt-5 h-11 rounded-xl bg-panel-btn px-5 text-sm font-black text-panel-btn-fg transition-all"
           >
             <Link href="/panel">
               <ArrowRight className="size-4" />
@@ -259,10 +407,8 @@ export function CoursePageApp({
         </div>
       </div>
     );
-  }
-
-  if (view === "error" || !data) {
-    return (
+  } else if (view === "error" || !data) {
+    content = (
       <div className="flex flex-1 items-center justify-center">
         <div className={cn(CARD, "max-w-md text-center")} role="alert">
           <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-amber-500/10 dark:bg-amber-400/10">
@@ -278,7 +424,7 @@ export function CoursePageApp({
           <Button
             type="button"
             onClick={() => void load()}
-            className="mt-5 h-11 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-5 text-sm font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.01]"
+            className="mt-5 h-11 rounded-xl bg-panel-btn px-5 text-sm font-black text-panel-btn-fg transition-all"
           >
             <RotateCw className="size-4" />
             تلاش مجدد
@@ -286,119 +432,89 @@ export function CoursePageApp({
         </div>
       </div>
     );
-  }
+  } else {
+    const { course, viewer, enrollment, teacher, tabs } = data;
+    const typeMeta = isCourseType(course.type)
+      ? COURSE_TYPES[course.type]
+      : null;
+    const counts = courseTabCounts(data);
+    const activeMeta = COURSE_TAB_MAP.get(activeTab)!;
+    const headerNote = `${faDigits(counts[activeTab])} ${activeMeta.unit}`;
 
-  const { course, viewer, enrollment, teacher } = data;
-  const theme = getCourseTheme(course.theme);
-  const Icon = getCourseIcon(course.icon);
-  const typeMeta = isCourseType(course.type)
-    ? COURSE_TYPES[course.type]
-    : null;
-
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-4 sm:gap-6",
-        refreshing && "opacity-70 transition-opacity"
-      )}
-    >
-      {/* ————— نوار بالای صفحه ————— */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {settings.logoUrl && !logoFailed ? (
-            <Image
-              src={settings.logoUrl}
-              alt={settings.siteName}
-              width={44}
-              height={44}
-              onError={() => setLogoFailed(true)}
-              className="size-11 shrink-0 rounded-2xl border border-foreground/10 bg-background object-cover shadow-lg"
-            />
-          ) : (
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-lg shadow-teal-500/25">
-              <GraduationCap className="size-6 text-teal-950" strokeWidth={2.2} />
-            </span>
-          )}
-          <div className="min-w-0">
-            <p className="truncate text-base font-black tracking-tight text-foreground sm:text-lg">
-              دوره‌های {settings.siteName}
-            </p>
-            <p className="truncate text-[0.65rem] font-medium text-muted-foreground">
-              {settings.tagline}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => void handleShare()}
-            disabled={sharing}
-            aria-label="اشتراک‌گذاری لینک این دوره"
-            title="اشتراک‌گذاری لینک این دوره"
-            className="size-9 rounded-xl text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.06]"
-          >
-            <Share2 className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => void handleRefresh()}
-            disabled={refreshing}
-            aria-label="به‌روزرسانی اطلاعات دوره"
-            title="به‌روزرسانی"
-            className="size-9 rounded-xl text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.06]"
-          >
-            <RotateCw className={cn("size-4", refreshing && "animate-spin")} />
-          </Button>
-          <Button
-            asChild
-            variant="ghost"
-            className="h-9 rounded-xl px-3 text-xs font-bold text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.06]"
-          >
-            <Link href="/panel">
-              <ArrowRight className="size-4" />
-              بازگشت به پنل
-            </Link>
-          </Button>
-        </div>
-      </header>
-
-      {/* ————— کارت دوره (اطلاعات عمومی — برای همه) ————— */}
-      <section className={CARD} aria-label="اطلاعات دوره">
-        <div className="flex flex-wrap items-start gap-4">
-          {/* آیکون/تصویر دوره */}
-          {course.imageUrl ? (
-            <span
-              className={cn(
-                "relative size-20 shrink-0 overflow-hidden rounded-2xl border shadow-lg sm:size-24",
-                theme.border
-              )}
-            >
+    content = (
+      <>
+        {/* ————— نوار بالای صفحه ————— */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            {settings.logoUrl && !logoFailed ? (
               <Image
-                src={course.imageUrl}
-                alt=""
-                fill
-                sizes="96px"
-                className="object-cover"
+                src={settings.logoUrl}
+                alt={settings.siteName}
+                width={44}
+                height={44}
+                onError={() => setLogoFailed(true)}
+                className="size-11 shrink-0 rounded-2xl border border-foreground/10 bg-background object-cover shadow-lg"
               />
-            </span>
-          ) : (
-            <span
-              className={cn(
-                "flex size-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br shadow-lg sm:size-24",
-                theme.tile
-              )}
-              aria-hidden
-            >
-              <Icon className="size-10 text-white sm:size-12" strokeWidth={1.9} />
-            </span>
-          )}
+            ) : (
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-600">
+                <GraduationCap className="size-6 text-panel-btn-fg" strokeWidth={2.2} />
+              </span>
+            )}
+            <div className="min-w-0">
+              <p className="truncate text-base font-black tracking-tight text-foreground sm:text-lg">
+                دوره‌های {settings.siteName}
+              </p>
+              <p className="truncate text-[0.65rem] font-medium text-muted-foreground">
+                {settings.tagline}
+              </p>
+            </div>
+          </div>
 
-          <div className="min-w-0 flex-1">
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => void handleShare()}
+              disabled={sharing}
+              aria-label="اشتراک‌گذاری لینک این دوره"
+              title="اشتراک‌گذاری لینک این دوره"
+              className="size-9 rounded-xl text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.06]"
+            >
+              <Share2 className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => void handleRefresh()}
+              disabled={refreshing}
+              aria-label="به‌روزرسانی اطلاعات دوره"
+              title="به‌روزرسانی"
+              className="size-9 rounded-xl text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.06]"
+            >
+              <RotateCw className={cn("size-4", refreshing && "animate-spin")} />
+            </Button>
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="size-9 rounded-xl text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.06]"
+            >
+              <Link
+                href="/panel"
+                aria-label="بازگشت به پنل کاربران"
+                title="بازگشت به پنل کاربران"
+              >
+                <ArrowRight className="size-4" />
+              </Link>
+            </Button>
+          </div>
+        </header>
+
+        {/* ————— کارت دوره (اطلاعات عمومی — تمام‌عرض، بدون تصویر/آیکون) ————— */}
+        <section className={CARD} aria-label="اطلاعات دوره">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-black leading-8 text-foreground sm:text-2xl">
                 {course.title}
@@ -424,26 +540,6 @@ export function CoursePageApp({
                   {course.published ? "منتشرشده" : "پیش‌نویس"}
                 </Chip>
               ) : null}
-            </div>
-
-            {/* — دسترسی سریع: نمونه سوالات و تمرین‌های همین دوره — */}
-            <div className="mt-3 flex flex-wrap gap-2.5">
-              <Link
-                href={`/panel/course/${course.id}/samples`}
-                className="group inline-flex items-center gap-2 rounded-xl border border-orange-500/25 bg-gradient-to-bl from-orange-500/[0.08] to-amber-500/[0.04] px-4 py-2.5 text-xs font-black text-foreground transition-all duration-300 hover:-translate-y-0.5 hover:border-orange-500/45 hover:shadow-lg hover:shadow-orange-500/10 dark:border-orange-400/25 dark:from-orange-400/[0.08] dark:to-amber-400/[0.04]"
-              >
-                <FileQuestion className="size-4 text-orange-600 dark:text-orange-300" />
-                نمونه سوالات
-                <ArrowRight className="size-3.5 opacity-40 transition-transform duration-300 group-hover:opacity-80" />
-              </Link>
-              <Link
-                href={`/panel/course/${course.id}/exercises`}
-                className="group inline-flex items-center gap-2 rounded-xl border border-teal-500/25 bg-gradient-to-bl from-teal-500/[0.08] to-emerald-500/[0.04] px-4 py-2.5 text-xs font-black text-foreground transition-all duration-300 hover:-translate-y-0.5 hover:border-teal-500/45 hover:shadow-lg hover:shadow-teal-500/10 dark:border-teal-400/25 dark:from-teal-400/[0.08] dark:to-emerald-400/[0.04]"
-              >
-                <Dumbbell className="size-4 text-teal-600 dark:text-teal-300" />
-                تمرین‌ها
-                <ArrowRight className="size-3.5 opacity-40 transition-transform duration-300 group-hover:opacity-80" />
-              </Link>
             </div>
 
             {/* ویژگی‌ها */}
@@ -474,95 +570,376 @@ export function CoursePageApp({
               ) : null}
             </div>
           </div>
-        </div>
 
-        {/* شهریه — نقدی و اقساطی */}
-        <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-teal-500/25 bg-gradient-to-bl from-teal-500/[0.06] to-emerald-500/[0.03] p-4 sm:grid-cols-2 dark:border-teal-400/20 dark:from-teal-400/[0.06] dark:to-emerald-400/[0.03]">
-          <p className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-            <Banknote className="size-4 text-teal-600 dark:text-teal-300" />
-            شهریه‌ی نقدی:
-            <span className="tabular-nums font-black text-foreground">
-              {course.cashTuition > 0 ? `${faAmount(course.cashTuition)} تومان` : "رایگان"}
-            </span>
-          </p>
-          <p className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-            <Wallet className="size-4 text-teal-600 dark:text-teal-300" />
-            مبلغ کل اقساطی:
-            <span className="tabular-nums font-black text-foreground">
-              {course.installmentTuition > 0
-                ? `${faAmount(course.installmentTuition)} تومان`
-                : "بدون گزینه‌ی اقساطی"}
-            </span>
-          </p>
-        </div>
-      </section>
-
-      {/* ————— مهمان: دعوت به ورود/ثبت‌نام ————— */}
-      {!viewer.loggedIn ? <GuestNotice /> : null}
-
-      {/* ————— وضعیت خود کاربر در این دوره ————— */}
-      {enrollment ? (
-        <section aria-label="وضعیت شما در این دوره" className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-base font-black text-foreground sm:text-lg">
-              <ClipboardCheck className="size-5 text-teal-600 dark:text-teal-300" />
-              وضعیت شما در این دوره
-            </h2>
+          {/* شهریه — نقدی و اقساطی */}
+          <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-teal-500/25 bg-gradient-to-bl from-teal-500/[0.06] to-emerald-500/[0.03] p-4 sm:grid-cols-2 dark:border-teal-400/20 dark:from-teal-400/[0.06] dark:to-emerald-400/[0.03]">
+            <p className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
+              <Banknote className="size-4 text-teal-600 dark:text-teal-300" />
+              شهریه‌ی نقدی:
+              <span className="tabular-nums font-black text-foreground">
+                {course.cashTuition > 0 ? `${faAmount(course.cashTuition)} تومان` : "رایگان"}
+              </span>
+            </p>
+            <p className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
+              <Wallet className="size-4 text-teal-600 dark:text-teal-300" />
+              مبلغ کل اقساطی:
+              <span className="tabular-nums font-black text-foreground">
+                {course.installmentTuition > 0
+                  ? `${faAmount(course.installmentTuition)} تومان`
+                  : "بدون گزینه‌ی اقساطی"}
+              </span>
+            </p>
           </div>
-          <EnrollmentCard enrollment={enrollment} />
         </section>
-      ) : null}
 
-      {/* ————— استاد مالک: مالی و پرداخت‌های این دوره ————— */}
-      {viewer.isOwner && teacher ? (
-        <TeacherFinanceOfCourse
-          teacher={teacher}
-          installmentTuition={course.installmentTuition}
+        {/* ————— چهار کارت تب — هم‌طرح کارت‌های پنجگانه‌ی پنل ————— */}
+        <CourseTabCards
+          active={activeTab}
+          onSelect={selectTab}
+          counts={counts}
         />
-      ) : null}
+
+        {/* ————— محتوای تب فعال ————— */}
+        <div
+          ref={tabAnchorRef}
+          id="course-tab-content"
+          role="tabpanel"
+          className="flex scroll-mt-4 flex-col gap-4 sm:gap-6"
+        >
+          <TabHeader tab={activeMeta} note={headerNote} />
+
+          {/* نمونه سوالات — عمومی برای همه */}
+          {activeTab === "samples" ? (
+            <section aria-label="نمونه سوالات دوره">
+              <CourseSamplesPage
+                courseId={course.id}
+                categories={tabs.samples.categories}
+              />
+            </section>
+          ) : null}
+
+          {/* تمرین‌ها — فقط بیننده‌ی دارای دسترسی */}
+          {activeTab === "exercises" ? (
+            <section aria-label="تمرین‌های دوره">
+              {tabs.exercises.allowed ? (
+                <CourseExercisesList
+                  courseId={course.id}
+                  categories={tabs.exercises.categories}
+                />
+              ) : viewer.loggedIn ? (
+                <AccessPromptBox
+                  icon={Dumbbell}
+                  title="تمرین‌های این دوره فقط برای فراگیران آن"
+                  message="برای دیدن تمرین‌های این دوره، ابتدا در آن ثبت‌نام کنید؛ پس از ثبت‌نام، دسته‌بندی‌ها و فایل‌های تمرین‌ها همین‌جا نمایش داده می‌شود."
+                  actions={REGISTER_ACTIONS}
+                />
+              ) : (
+                <AccessPromptBox
+                  icon={Dumbbell}
+                  title="برای دیدن تمرین‌های این دوره وارد شوید"
+                  message="تمرین‌های اختصاصی هر دوره فقط برای فراگیران همان دوره نمایش داده می‌شود؛ با ورود به حساب، تمرین‌ها و پیشرفت خود را در این دوره ببینید."
+                  actions={LOGIN_ACTIONS}
+                />
+              )}
+            </section>
+          ) : null}
+
+          {/* شهریه — وضعیت پرداخت خودِ بیننده در همین دوره */}
+          {activeTab === "tuition" ? (
+            <section aria-label="وضعیت پرداخت شهریه">
+              {enrollment ? (
+                enrollment.paymentMethod === "installment" &&
+                enrollment.installments.length > 0 ? (
+                  <InstallmentsBlock enrollment={enrollment} />
+                ) : enrollment.paymentMethod === "cash" &&
+                  enrollment.paymentAmount != null ? (
+                  <CashPaymentBlock enrollment={enrollment} />
+                ) : (
+                  <NoPaymentYetBox />
+                )
+              ) : viewer.loggedIn ? (
+                <AccessPromptBox
+                  icon={Wallet}
+                  title="شما در این دوره ثبت‌نام نکرده‌اید"
+                  message="پس از ثبت‌نام در این دوره، وضعیت پرداخت شهریه، اقساط و پرداخت‌های شما همین‌جا نمایش داده می‌شود."
+                  actions={REGISTER_ACTIONS}
+                />
+              ) : (
+                <AccessPromptBox
+                  icon={Wallet}
+                  title="برای دیدن وضعیت پرداخت خود وارد شوید"
+                  message="وضعیت پرداخت شهریه، اقساط و پرداخت‌های شما در همین دوره، پس از ورود به حساب نمایش داده می‌شود."
+                  actions={LOGIN_ACTIONS}
+                />
+              )}
+            </section>
+          ) : null}
+
+          {/* وضعیت — ثبت‌نام، پرداخت‌ها و حضور و غیاب خودِ بیننده */}
+          {activeTab === "status" ? (
+            <section aria-label="وضعیت شما در این دوره">
+              {enrollment ? (
+                <EnrollmentCard enrollment={enrollment} />
+              ) : viewer.loggedIn ? (
+                <AccessPromptBox
+                  icon={ClipboardCheck}
+                  title="شما در این دوره ثبت‌نام نکرده‌اید"
+                  message="وضعیت ثبت‌نام، پرداخت‌ها، اقساط و حضور و غیاب شما پس از ثبت‌نام در همین دوره نمایش داده می‌شود."
+                  actions={REGISTER_ACTIONS}
+                />
+              ) : (
+                <AccessPromptBox
+                  icon={ClipboardCheck}
+                  title="برای دیدن وضعیت خود در این دوره وارد شوید"
+                  message="وضعیت ثبت‌نام، پرداخت‌ها، اقساط و حضور و غیاب شما در همین دوره، پس از ورود به حساب نمایش داده می‌شود."
+                  actions={LOGIN_ACTIONS}
+                />
+              )}
+            </section>
+          ) : null}
+        </div>
+
+        {/* ————— استاد مالک: مالی و پرداخت‌های این دوره ————— */}
+        {viewer.isOwner && teacher ? (
+          <TeacherFinanceOfCourse
+            teacher={teacher}
+            installmentTuition={course.installmentTuition}
+          />
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <div className="panel-scope relative flex min-h-screen flex-col overflow-x-clip bg-background text-foreground">
+      {/* هاله‌ی بسیار ملایم سبز در بالای صفحه — هماهنگ با پنل کاربر */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 -z-[1] h-80 bg-[radial-gradient(58%_75%_at_50%_0%,rgba(70,226,206,0.10),transparent_72%)] dark:bg-[radial-gradient(58%_75%_at_50%_0%,rgba(70,226,206,0.07),transparent_72%)]"
+      />
+
+      {/* pb موبایل: فاصله‌ی امن تا منوی پایین ثابت */}
+      <main
+        className={cn(
+          "mx-auto flex w-full max-w-[1216px] flex-1 flex-col gap-4 px-4 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] pt-4 sm:gap-6 sm:px-6 sm:pt-6 md:pb-12",
+          refreshing && "opacity-70 transition-opacity"
+        )}
+      >
+        {content}
+      </main>
     </div>
   );
 }
 
-/* ————————————————— مهمان (بدون حساب) ————————————————— */
+/* ————————————————— کارت‌های چهارگانه‌ی تب ————————————————— */
 
-function GuestNotice() {
+/**
+ * CourseTabCards — چهار کارت تب هم‌اندازه، هم‌طرح کارت‌های پنجگانه‌ی پنل:
+ *
+ *  • موبایل: چهار ستون هم‌عرض بدون اسکرول افقی — ارتفاع ۸۵px؛ آیکون بالا،
+ *    شمارنده وسط، عنوان پایین.
+ *  • دسکتاپ: ارتفاع ۹۶px — کادر آیکون رنگی راست، عنوان کنار آن، شمارنده‌ی
+ *    درشت چپ.
+ *
+ * کارت فعال: حاشیه/زمینه‌ی کم‌رنگ و متن هم‌رنگ همان بخش (کلاس section-tone).
+ */
+function CourseTabCards({
+  active,
+  onSelect,
+  counts,
+}: {
+  active: CourseTab;
+  onSelect: (key: CourseTab) => void;
+  counts: Record<CourseTab, number>;
+}) {
   return (
-    <section className={CARD} aria-label="ورود به حساب">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-2 text-sm font-black text-foreground sm:text-base">
-            <LogIn className="size-4 text-teal-600 dark:text-teal-300" />
-            برای دیدن وضعیت خود در این دوره وارد شوید
-          </h2>
-          <p className="mt-1.5 text-xs leading-6 text-muted-foreground">
-            وضعیت ثبت‌نام، پرداخت‌ها، اقساط و حضور و غیاب شما در همین دوره،
-            پس از ورود به حساب نمایش داده می‌شود.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            asChild
-            className="h-10 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-5 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.01]"
+    <div
+      role="tablist"
+      aria-label="بخش‌های صفحه‌ی دوره"
+      className="grid grid-cols-4 gap-1.5 md:gap-4"
+    >
+      {COURSE_TABS.map((meta) => {
+        const isActive = active === meta.key;
+        const count = counts[meta.key];
+        const Icon = meta.icon;
+        return (
+          <button
+            key={meta.key}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            aria-controls="course-tab-content"
+            aria-label={`${meta.label} — ${faDigits(count)} ${meta.unit}`}
+            title={`${meta.title} — نمایش جزئیات`}
+            onClick={() => onSelect(meta.key)}
+            style={
+              {
+                "--c": meta.color,
+                backgroundColor: isActive
+                  ? `color-mix(in srgb, ${meta.color} 10%, transparent)`
+                  : undefined,
+                borderColor: isActive ? meta.color : undefined,
+              } as React.CSSProperties
+            }
+            className={cn(
+              "group relative flex h-[85px] select-none flex-col items-center justify-center gap-1 rounded-2xl border border-border bg-card px-1 text-center transition-colors duration-200",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+              "md:h-24 md:flex-row md:items-center md:gap-3 md:px-4 md:py-3 md:text-start",
+              !isActive &&
+                "hover:border-[color:color-mix(in_srgb,var(--c)_45%,var(--border))]"
+            )}
           >
-            <Link href="/panel">
-              <LogIn className="size-4" />
-              ورود به پنل کاربران
-            </Link>
-          </Button>
-          <Button
-            asChild
-            variant="outline"
-            className="h-10 rounded-xl px-4 text-xs font-bold"
-          >
-            <Link href="/register">
-              <GraduationCap className="size-4" />
-              ثبت‌نام در دوره‌ها
-            </Link>
-          </Button>
-        </div>
+            {/* کادر آیکون — همیشه با رنگ بخش */}
+            <span
+              aria-hidden
+              className="order-1 flex size-9 shrink-0 items-center justify-center rounded-xl md:size-11 md:rounded-[14px]"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${meta.color} 12%, transparent)`,
+              }}
+            >
+              <Icon
+                className="size-[1.15rem] md:size-6"
+                strokeWidth={1.9}
+                style={{ color: meta.color }}
+              />
+            </span>
+
+            {/* شمارنده‌ی درشت — موبایل: وسط؛ دسکتاپ: سمت چپ */}
+            <span
+              className={cn(
+                "order-2 flex h-6 items-center text-lg font-black leading-none tabular-nums md:order-3 md:ms-auto md:h-8 md:text-3xl",
+                isActive ? "section-tone" : "text-foreground"
+              )}
+            >
+              {faDigits(count)}
+            </span>
+
+            {/* عنوان — موبایل: پایین؛ دسکتاپ: کنار آیکون */}
+            <span
+              className={cn(
+                "order-3 w-full truncate text-[0.6rem] font-bold leading-4 md:order-2 md:w-auto md:text-sm md:font-black",
+                isActive ? "section-tone" : "text-foreground"
+              )}
+            >
+              {meta.label}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ————————————————— سربرگ تب فعال ————————————————— */
+
+/** عنوان بخش فعال با رنگ اختصاصی + شمارنده‌ی همان بخش — هم‌سبک سربرگ پنل */
+function TabHeader({
+  tab,
+  note,
+}: {
+  tab: (typeof COURSE_TABS)[number];
+  note: string;
+}) {
+  const Icon = tab.icon;
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="flex min-w-0 items-center gap-2 text-base font-black text-foreground sm:text-lg">
+        <span
+          aria-hidden
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-9"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${tab.color} 12%, transparent)`,
+          }}
+        >
+          <Icon
+            className="size-4 sm:size-5"
+            strokeWidth={2}
+            style={{ color: tab.color }}
+          />
+        </span>
+        <span className="truncate">{tab.title}</span>
+      </h2>
+      <span className="shrink-0 select-none rounded-full border border-border bg-card px-3 py-1 text-[0.65rem] font-black tabular-nums text-muted-foreground">
+        {note}
+      </span>
+    </div>
+  );
+}
+
+/* ————————————————— جعبه‌های پیام تب‌ها ————————————————— */
+
+/** جعبه‌ی دعوت به ورود/ثبت‌نام — وقتی بیننده به داده‌ی شخصی تب دسترسی ندارد */
+function AccessPromptBox({
+  icon: Icon,
+  title,
+  message,
+  actions,
+}: {
+  icon: LucideIcon;
+  title: string;
+  message: string;
+  actions: readonly { label: string; href: string; primary?: boolean }[];
+}) {
+  return (
+    <div
+      className={cn(
+        CARD,
+        "flex flex-col items-center gap-4 px-6 py-10 text-center"
+      )}
+    >
+      <span className="flex size-14 items-center justify-center rounded-2xl bg-panel-btn/15 text-panel-brand">
+        <Icon className="size-7" strokeWidth={1.9} />
+      </span>
+      <div>
+        <p className="text-base font-black text-foreground">{title}</p>
+        <p className="mx-auto mt-1.5 max-w-md text-xs leading-6 text-muted-foreground">
+          {message}
+        </p>
       </div>
-    </section>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {actions.map((a) => (
+          <Button
+            key={`${a.href}-${a.label}`}
+            asChild
+            className={
+              a.primary
+                ? "h-11 rounded-xl bg-panel-btn px-5 text-sm font-black text-panel-btn-fg transition-all"
+                : "h-11 rounded-xl border-border bg-card px-5 text-sm font-bold hover:bg-muted"
+            }
+          >
+            <Link href={a.href}>
+              {a.primary ? <LogIn className="size-4" /> : null}
+              {a.label}
+            </Link>
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** ثبت‌نام هست ولی هنوز روش پرداختی ثبت نشده */
+function NoPaymentYetBox() {
+  return (
+    <div
+      className={cn(
+        CARD,
+        "flex flex-col items-center gap-4 px-6 py-10 text-center"
+      )}
+    >
+      <span className="flex size-14 items-center justify-center rounded-2xl bg-panel-btn/15 text-panel-brand">
+        <Banknote className="size-7" strokeWidth={1.9} />
+      </span>
+      <div>
+        <p className="text-base font-black text-foreground">
+          هنوز پرداختی برای این دوره ثبت نشده است
+        </p>
+        <p className="mx-auto mt-1.5 max-w-md text-xs leading-6 text-muted-foreground">
+          به‌محض ثبت روش پرداخت (نقدی یا اقساطی) برای ثبت‌نام شما، وضعیت
+          پرداخت شهریه همین‌جا نمایش داده می‌شود.
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -770,7 +1147,7 @@ function EnrolleePaymentCard({ enrollee }: { enrollee: PanelCourseEnrollee }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.07] pb-3 dark:border-white/[0.07]">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-emerald-600 text-sm font-black text-teal-950"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-emerald-600 text-sm font-black text-panel-btn-fg"
             aria-hidden
           >
             {e.firstName.charAt(0) || "؟"}
@@ -911,30 +1288,32 @@ function CoursePageSkeleton() {
         </div>
         <div className="flex items-center gap-2">
           <div className="size-9 animate-pulse rounded-xl bg-foreground/10 dark:bg-white/10" />
-          <div className="h-9 w-28 animate-pulse rounded-xl bg-foreground/10 dark:bg-white/10" />
+          <div className="size-9 animate-pulse rounded-xl bg-foreground/10 dark:bg-white/10" />
+          <div className="size-9 animate-pulse rounded-xl bg-foreground/10 dark:bg-white/10" />
         </div>
       </div>
 
-      {/* کارت دوره */}
-      <div className={cn(CARD, "animate-pulse")}>
-        <div className="flex items-start gap-4">
-          <div className="size-20 animate-pulse rounded-2xl bg-foreground/10 dark:bg-white/10" />
-          <div className="flex-1 space-y-3">
-            <div className="h-6 w-2/3 animate-pulse rounded bg-foreground/10 dark:bg-white/10" />
-            <div className="h-3 w-full animate-pulse rounded bg-foreground/10 dark:bg-white/10" />
-            <div className="h-3 w-4/5 animate-pulse rounded bg-foreground/10 dark:bg-white/10" />
-          </div>
-        </div>
+      {/* کارت دوره — تمام‌عرض */}
+      <div className={cn(CARD, "animate-pulse space-y-3")}>
+        <div className="h-6 w-2/3 animate-pulse rounded bg-foreground/10 dark:bg-white/10" />
+        <div className="h-3 w-full animate-pulse rounded bg-foreground/10 dark:bg-white/10" />
+        <div className="h-3 w-4/5 animate-pulse rounded bg-foreground/10 dark:bg-white/10" />
         <div className="mt-4 h-16 animate-pulse rounded-2xl bg-foreground/[0.07] dark:bg-white/[0.07]" />
       </div>
 
-      {/* محتوای شخصی */}
+      {/* چهار کارت تب */}
+      <div className="grid grid-cols-4 gap-1.5 md:gap-4">
+        {[0, 1, 2, 3].map((k) => (
+          <div
+            key={k}
+            className="h-[85px] animate-pulse rounded-2xl border border-border bg-card md:h-24"
+          />
+        ))}
+      </div>
+
+      {/* محتوای تب */}
       <div className={cn(CARD, "animate-pulse space-y-3")}>
         <div className="h-5 w-44 animate-pulse rounded bg-foreground/10 dark:bg-white/10" />
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div className="h-11 animate-pulse rounded-xl bg-foreground/[0.07] dark:bg-white/[0.07]" />
-          <div className="h-11 animate-pulse rounded-xl bg-foreground/[0.07] dark:bg-white/[0.07]" />
-        </div>
         <div className="h-28 animate-pulse rounded-2xl bg-foreground/[0.07] dark:bg-white/[0.07]" />
       </div>
     </div>

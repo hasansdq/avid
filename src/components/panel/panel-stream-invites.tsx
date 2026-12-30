@@ -52,10 +52,10 @@ export function StreamInviteBox() {
     <section
       aria-label="دعوت به کلاس آنلاین"
       className={cn(
-        "relative overflow-hidden rounded-2xl border p-4 shadow-xl backdrop-blur-xl sm:p-5",
+        "relative overflow-hidden rounded-[20px] border p-4 sm:p-5",
         hasLive
-          ? "border-red-500/30 bg-red-500/[0.04] shadow-red-500/10 dark:border-red-400/25 dark:bg-red-400/[0.04]"
-          : "border-teal-500/30 bg-teal-500/[0.04] shadow-black/[0.04] dark:border-teal-400/25 dark:bg-[#08110e]/70"
+          ? "border-red-500/30 bg-card dark:border-red-400/25"
+          : "border-panel-brand/40 bg-card"
       )}
     >
       {/* درخشش نرم پس‌زمینه */}
@@ -74,7 +74,7 @@ export function StreamInviteBox() {
               "flex size-9 shrink-0 items-center justify-center rounded-xl",
               hasLive
                 ? "bg-gradient-to-br from-red-400 to-rose-600 shadow-lg shadow-red-500/25"
-                : "bg-gradient-to-br from-teal-400 to-emerald-600 shadow-lg shadow-teal-500/25"
+                : "bg-gradient-to-br from-teal-400 to-emerald-600"
             )}
             aria-hidden
           >
@@ -95,7 +95,7 @@ export function StreamInviteBox() {
           {invites.map((s) => (
             <div
               key={s.id}
-              className="flex flex-wrap items-center gap-3 rounded-xl border border-foreground/[0.08] bg-card/70 p-3 dark:border-white/[0.08]"
+              className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-background/60 p-3"
             >
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 text-sm font-black text-foreground">
@@ -139,10 +139,10 @@ export function StreamInviteBox() {
               <a
                 href={`/stream/${s.id}`}
                 className={cn(
-                  "flex h-11 shrink-0 select-none items-center gap-2 rounded-xl px-5 text-xs font-black transition-all hover:scale-[1.02]",
+                  "flex h-11 shrink-0 select-none items-center gap-2 rounded-xl px-5 text-xs font-black transition-all",
                   s.status === "live"
                     ? "bg-gradient-to-l from-red-400 to-rose-600 text-white shadow-lg shadow-red-500/30"
-                    : "bg-gradient-to-l from-teal-400 to-emerald-500 text-teal-950 shadow-lg shadow-teal-500/25"
+                    : "bg-panel-btn text-panel-btn-fg"
                 )}
               >
                 <Radio className="size-4" />

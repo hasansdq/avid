@@ -37,6 +37,13 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   registerLockMessage: "فعلا دوره جدیدی برای ثبت نام وجود ندارد",
   // پس‌زمینه‌ی صفحه‌ی اول — پیش‌فرض «اتمی مشبک»
   homepageBackground: "atomic-lattice",
+  // ویدئوی پس‌زمینه‌ی هیرو — به‌صورت پیش‌فرض خاموش (بدون ویدئو)
+  heroVideoEnabled: false,
+  heroVideoDesktop: "",
+  heroVideoMobile: "",
+  heroVideoPoster: "",
+  heroVideoOverlayColor: "",
+  heroVideoOverlayOpacity: 55,
   examUploadMaxMb: 5,
   examUploadMaxFiles: 10,
   updatedAt: new Date(),

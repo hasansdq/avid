@@ -50,7 +50,12 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   try {
     const { id } = await params;
-    const course = await db.course.findUnique({ where: { id } });
+    const course = await db.course.findUnique({
+      where: { id },
+      include: {
+        groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+      },
+    });
     if (!course) return bad("دوره‌ای با این شناسه یافت نشد.", 404);
 
     // فراگیران این دوره — تطبیق با عنوان دوره؛ فقط اعضای «لیست فراگیران»
@@ -79,6 +84,14 @@ export async function GET(req: NextRequest, { params }: Params) {
       },
     });
 
+    // شمار فراگیران هر گروه زمان‌بندی — حضور و غیاب به تفکیک گروه‌های فعال
+    const groupCounts = new Map<string, number>();
+    for (const e of enrollments) {
+      if (e.groupId) {
+        groupCounts.set(e.groupId, (groupCounts.get(e.groupId) ?? 0) + 1);
+      }
+    }
+
     return NextResponse.json(
       {
         course: {
@@ -86,6 +99,14 @@ export async function GET(req: NextRequest, { params }: Params) {
           title: course.title,
           sessions: course.sessions,
           type: course.type,
+          // گروه‌های زمان‌بندی (با پرچم بایگانی) — حضور و غیاب هر گروهِ فعال جداگانه
+          groups: course.groups.map((g) => ({
+            id: g.id,
+            title: g.title,
+            schedule: g.schedule,
+            archived: g.archived,
+            enrolledCount: groupCounts.get(g.id) ?? 0,
+          })),
         },
         sessions: sessions.map((s) => ({
           index: s.index,
@@ -97,6 +118,13 @@ export async function GET(req: NextRequest, { params }: Params) {
           name: enrollmentName(e),
           phone: e.phone,
           status: e.status,
+          // گروه زمان‌بندی فراگیر — برای حضور و غیاب جداگانه‌ی هر گروه فعال
+          // (عنوان از وضعیت فعلی گروه؛ اگر گروه حذف شده باشد، تصویر لحظه‌ای)
+          groupId: e.groupId,
+          groupTitle:
+            course.groups.find((g) => g.id === e.groupId)?.title ??
+            e.groupTitle ??
+            null,
           // «در کلاس از لپتاپ خودم استفاده می‌کنم» — برای آیکون لپ‌تاپ سبز/قرمز
           bringsLaptop: e.bringsLaptop,
           // ثبت‌نام برای «شخص دیگر» → نام ثبت‌نام‌کننده (x) برای خط «توسط: ...»

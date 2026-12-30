@@ -41,7 +41,7 @@ export function AnswerFilePicker({ files, count, limits, busy, fileOnly, progres
       <AnswerFileGallery files={files} onRemove={onRemove} disabled={busy} />
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,application/pdf,.pdf" multiple className="hidden" onChange={e => { const selected = Array.from(e.currentTarget.files ?? []); e.currentTarget.value = ""; if (selected.length) onAdd(selected); }} />
       <Button type="button" variant={files.length ? "outline" : "default"} disabled={busy || full} onClick={() => input.current?.click()}
-        className={files.length ? "h-14 w-full rounded-xl border-dashed border-teal-500/40 text-teal-700 dark:text-teal-300" : "h-14 w-full rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 text-sm font-black text-teal-950"}>
+        className={files.length ? "h-14 w-full rounded-xl border-dashed border-teal-500/40 text-teal-700 dark:text-teal-300" : "h-14 w-full rounded-xl bg-panel-btn text-sm font-black text-panel-btn-fg"}>
         {busy ? <Loader2 className="size-6 animate-spin" /> : files.length ? <Plus className="size-6" /> : <ImagePlus className="size-6" />}
         {busy ? "در حال پردازش فایل..." : files.length ? "افزودن فایل" : "ارسال عکس جواب"}
       </Button>

@@ -71,6 +71,8 @@ interface TeacherCourseGroup {
   capacity: number;
   sortOrder?: number;
   enrolledCount?: number;
+  /** بایگانی‌شده توسط مدیر — در فرم استاد نشان داده نمی‌شود */
+  archived?: boolean;
 }
 
 /** ردیف دوره‌ی استاد — GET /api/teacher/courses (فیلدهای Prisma Course + افزوده‌ها) */
@@ -148,7 +150,7 @@ function enrolleeDisplayName(e: TeacherEnrolleeRow): string {
 
 /** کارت شیشه‌ای هماهنگ با بقیه‌ی پنل (کپی محلی از استایل داشبورد) */
 const CARD =
-  "rounded-2xl border border-foreground/[0.08] bg-card/85 p-4 shadow-xl shadow-black/[0.04] backdrop-blur-xl sm:p-6 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+  "rounded-[20px] border border-border bg-card p-4 sm:p-6";
 
 /** مبلغ تومانی با جداکننده‌ی هزارگان فارسی */
 function faAmount(n: number): string {
@@ -412,12 +414,16 @@ export function TeacherCoursesSection() {
       theme: course.theme,
       tag: course.tag ?? "",
       published: course.published,
-      groups: (course.groups ?? []).map((g) => ({
-        id: g.id ?? null,
-        title: g.title,
-        schedule: g.schedule,
-        capacity: String(g.capacity),
-      })),
+      // گروه‌های بایگانی‌شده (بایگانی‌شده توسط مدیر) در فرم استاد نشان داده
+      // نمی‌شوند؛ سرور آن‌ها را بدون تغییر نگه می‌دارد
+      groups: (course.groups ?? [])
+        .filter((g) => !g.archived)
+        .map((g) => ({
+          id: g.id ?? null,
+          title: g.title,
+          schedule: g.schedule,
+          capacity: String(g.capacity),
+        })),
       // طرح اقساط دوره: تعداد و فاصله‌ی روزانه از روز ثبت‌نام
       installmentCount: String(
         (course.installmentCount ?? 0) > 0
@@ -683,19 +689,10 @@ export function TeacherCoursesSection() {
     <section aria-label="دوره‌های من (استاد)" className="space-y-4">
       {/* سربرگ + دکمه‌ی ایجاد */}
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2 sm:mb-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="flex items-center gap-2 text-base font-black text-foreground sm:text-lg">
-            <GraduationCap className="size-5 text-teal-600 dark:text-teal-300" />
-            دوره‌های من
-          </h2>
-          <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-            {courses ? `${faDigits(courses.length)} دوره` : "…"}
-          </span>
-        </div>
         <Button
           type="button"
           onClick={openCreate}
-          className="h-11 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-5 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.02]"
+          className="h-11 rounded-xl bg-panel-btn px-5 text-xs font-black text-panel-btn-fg transition-all"
         >
           <Plus className="size-4" />
           ایجاد دوره
@@ -728,7 +725,7 @@ export function TeacherCoursesSection() {
           <Button
             type="button"
             onClick={openCreate}
-            className="h-11 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-5 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.02]"
+            className="h-11 rounded-xl bg-panel-btn px-5 text-xs font-black text-panel-btn-fg transition-all"
           >
             <Plus className="size-4" />
             ایجاد اولین دوره
@@ -1465,7 +1462,7 @@ export function TeacherCoursesSection() {
               type="button"
               onClick={() => void handleSave()}
               disabled={saving}
-              className="h-10 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-6 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.01]"
+              className="h-10 rounded-xl bg-panel-btn px-6 text-xs font-black text-panel-btn-fg transition-all"
             >
               {saving ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -1532,7 +1529,7 @@ export function TeacherCoursesSection() {
                   className="flex items-center gap-3 rounded-xl border border-border bg-foreground/[0.02] p-3 dark:bg-white/[0.02]"
                 >
                   <span
-                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-emerald-600 text-sm font-black text-teal-950"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-emerald-600 text-sm font-black text-panel-btn-fg"
                     aria-hidden
                   >
                     {enrolleeDisplayName(e).charAt(0) || "؟"}

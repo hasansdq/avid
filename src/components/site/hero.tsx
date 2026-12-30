@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useMemo, useState } from "react";
 import {
   Play,
   Rocket,
@@ -10,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { EditableText } from "@/components/site/editable-texts";
 import { RichContent } from "@/components/rich/rich-content";
 import { AtomFingerprintScene } from "@/components/site/atom-fingerprint-scene";
+import { HeroVideoBackground } from "@/components/site/hero-video";
+import { resolveHeroVideo } from "@/lib/hero-video";
 import {
   sectionVisibilityClass,
   type SectionVisibility,
@@ -39,6 +42,18 @@ export function Hero({
   const symbolsVisibility: SectionVisibility =
     animations?.symbols ?? HERO_ANIMATION_DEFAULTS.symbols;
 
+  // — ویدئوی پس‌زمینه‌ی هیرو (زیرمجموعه‌ی هیرو در «مدیریت صفحه اول») —
+  // وقتی فعال باشد و پخش آن ممکن باشد، تمام پس‌زمینه‌ی هیرو را می‌پوشاند
+  // و متن‌ها/دکمه‌ها به‌صورت لایه‌ای روی آن قرار می‌گیرند؛ در نبودِ ویدئو
+  // (یا ناتوانی پخش خودکار) همان صحنه‌ی «اتم ↔ اثر انگشت» نمایش داده می‌شود.
+  const [heroVideoFailed, setHeroVideoFailed] = useState(false);
+  const heroVideo = useMemo(() => resolveHeroVideo(settings), [settings]);
+  const heroVideoActive =
+    heroVideo.enabled &&
+    Boolean(heroVideo.desktop || heroVideo.mobile) &&
+    !heroVideoFailed;
+  const onHeroVideoFailed = useCallback(() => setHeroVideoFailed(true), []);
+
   // شکستن اسلوگان به دو خط (تیتر + بخش درخشان) — برای متن پیش‌فرض و متن
   // سفارشی مداد با «همان منطق واحد» رندر می‌شود؛ اگر متن ویرگول «،» نداشته
   // باشد، کل متن همان افکت درخشش (text-shine) را حفظ می‌کند — صرفِ تغییر
@@ -65,15 +80,25 @@ export function Hero({
          (اتمِ تیره زیرِ متن‌ها/دکمه‌ها رندر می‌شود؛ اسلوگان پنل شیشه‌ای دارد) */
       className="relative isolate flex min-h-[580px] max-md:min-h-[430px] items-center overflow-hidden px-4 pb-16 max-md:items-start max-md:pt-28 pt-36 max-md:pb-6 md:min-h-[640px] md:pb-20 md:pt-40"
     >
-      {/* پس‌زمینه‌ی هیرو — صحنه‌ی ترکیبی «اتم ↔ اثر انگشت» (هسته + مدارهای
-          مورف‌شونده به رگه‌های اثر انگشت + الکترون‌های کروی + المان‌های شناور).
-          «انیمیشن‌های هیرو» از مدیریت صفحه‌ی اول: فقط همین صحنه به تفکیک
-          موبایل/تبلت/دسکتاپ خاموش/روشن می‌شود؛ نمادهای شناور، آیکون‌ها و
-          متن‌ها همیشه نمایان می‌مانند (مخفی‌سازی کل هیرو = سوئیچ‌های سکشن هیرو) */}
-      <AtomFingerprintScene
-        sceneClassName={sectionVisibilityClass(sceneVisibility)}
-        symbolsClassName={sectionVisibilityClass(symbolsVisibility)}
-      />
+      {/* پس‌زمینه‌ی هیرو — دو حالت:
+          ۱) ویدئوی پس‌زمینه (مدیریت صفحه اول ← زیرمجموعه‌ی هیرو): ویدئو
+             تمام فضای هیرو را با object-cover می‌پوشاند؛ خودکار، بی‌صدا و
+             پیوسته پخش می‌شود و لایه‌ی Gradient Overlay ظریف (رنگ و
+             شفافیتِ قابل تنظیم از پنل مدیر) روی آن قرار می‌گیرد تا تیتر،
+             توضیحات و دکمه‌ها کاملاً خوانا بمانند؛ اگر پخش خودکار ممکن
+             نباشد، بی‌صدا به حالت ۲ برمی‌گردیم (بدون ارور/تصویر بند‌انگشتی).
+          ۲) صحنه‌ی ترکیبی «اتم ↔ اثر انگشت» (هسته + مدارهای مورف‌شونده
+             به رگه‌های اثر انگشت + الکترون‌های کروی + المان‌های شناور).
+             «انیمیشن‌های هیرو» فقط همین صحنه را به تفکیک موبایل/تبلت/
+             دسکتاپ خاموش/روشن می‌کند؛ مخفی‌سازی کل هیرو = سوئیچ‌های سکشن هیرو */}
+      {heroVideoActive ? (
+        <HeroVideoBackground config={heroVideo} onFailed={onHeroVideoFailed} />
+      ) : (
+        <AtomFingerprintScene
+          sceneClassName={sectionVisibilityClass(sceneVisibility)}
+          symbolsClassName={sectionVisibilityClass(symbolsVisibility)}
+        />
+      )}
 
       {/* محتوای اصلی — در RTL ستون نخست (متن) سمت راست و ستون آیکون‌ها سمت چپ */}
       <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-12 md:grid-cols-[minmax(0,1fr)_auto] md:gap-16 lg:gap-24">

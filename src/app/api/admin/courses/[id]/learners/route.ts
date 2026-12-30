@@ -70,6 +70,9 @@ export async function GET(req: NextRequest, { params }: Params) {
             schedule: g.schedule,
             capacity: g.capacity,
             enrolledCount: groupCounts.get(g.id) ?? 0,
+            // بایگانی‌شده — در این صفحه فقط برای نمایش/مدیریت فراگیرانش است؛
+            // افزودن فراگیر جدید به گروه بایگانی‌شده ممکن نیست
+            archived: g.archived,
           })),
         },
         learners,

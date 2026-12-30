@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -8,12 +8,19 @@ import {
   Loader2,
   Monitor,
   Palette,
+  Save,
   Smartphone,
   Tablet,
+  Upload,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -24,10 +31,22 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { apiFetch, toastApiError } from "@/components/admin/api";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
+import { ImageUrlField } from "@/components/admin/shared/image-url-field";
+import { useUploadUrl } from "@/components/admin/shared/upload-url-context";
+import { uploadWithProgress } from "@/lib/upload-client";
+import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
+import { faDigits } from "@/lib/fa";
 import {
   HOMEPAGE_BACKGROUNDS,
   type HomepageBackgroundKey,
 } from "@/lib/homepage-background";
+import {
+  HERO_VIDEO_OVERLAY_MAX,
+  heroVideoOverlayStyle,
+  parseHexColor,
+  type HeroVideoConfig,
+} from "@/lib/hero-video";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { tileGradient } from "@/components/admin/shared/styles";
 import {
@@ -138,6 +157,436 @@ function summarize(v: SectionVisibility): string {
   return `مخفی در: ${hidden.map((f) => PLATFORM_LABELS[f].label).join("، ")}`;
 }
 
+/* ————————————————— زیرمجموعه‌ی «ویدئوی پس‌زمینه»ی هیرو ————————————————— */
+
+const HERO_VIDEO_ACCEPT = "video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.ogv,.mov";
+const HERO_VIDEO_MAX_BYTES = 256 * 1024 * 1024;
+
+/**
+ * فیلد ویدئوی هیرو — آدرس یا آپلود مستقیم از سیستم یا «درج از گالری»،
+ * همراه با پیش‌نمایش قابل پخش. (همان الگوی فیلدهای ویدئوی آزمون‌ها)
+ */
+function HeroVideoField({
+  id,
+  label,
+  value,
+  onChange,
+  hint,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  hint?: string;
+  disabled?: boolean;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const [pct, setPct] = useState<number | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const uploadUrl = useUploadUrl();
+
+  async function handleUpload(file: File | undefined) {
+    if (!file || uploading) return;
+    if (file.size > HERO_VIDEO_MAX_BYTES) {
+      toast.error("حجم ویدئو حداکثر ۲۵۶ مگابایت می‌تواند باشد.");
+      return;
+    }
+    setUploading(true);
+    setPct(0);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("kind", "video");
+      body.append("section", "settings");
+      const data = await uploadWithProgress<{ url?: string }>(uploadUrl, body, {
+        onProgress: (p) => setPct(p.percent),
+      });
+      if (!data?.url) throw new Error("خطا در بارگذاری ویدئو.");
+      onChange(data.url);
+      toast.success("ویدئو بارگذاری شد");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "خطا در بارگذاری ویدئو."
+      );
+    } finally {
+      setUploading(false);
+      setPct(null);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          id={id}
+          dir="ltr"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="آدرس ویدئو یا بارگذاری از سیستم"
+          className="min-w-40 flex-1 text-left"
+          autoComplete="off"
+          disabled={disabled || uploading}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || uploading}
+          onClick={() => fileRef.current?.click()}
+          className="shrink-0 rounded-lg text-[0.7rem] font-bold"
+        >
+          {uploading ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Upload className="size-3.5" />
+          )}
+          بارگذاری ویدئو
+        </Button>
+        <GalleryPickerButton
+          onPick={(file) => {
+            onChange(file.url);
+            toast.success("ویدئو از گالری درج شد", {
+              description: file.originalName || file.name || undefined,
+            });
+          }}
+          categories={["video"]}
+          label="از گالری"
+          disabled={disabled || uploading}
+        />
+        {value.trim() ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => onChange("")}
+            aria-label={`حذف ویدئوی ${label}`}
+            title="حذف ویدئو"
+            className="shrink-0 text-muted-foreground hover:text-destructive"
+          >
+            <X className="size-4" />
+          </Button>
+        ) : null}
+        <input
+          ref={fileRef}
+          type="file"
+          accept={HERO_VIDEO_ACCEPT}
+          className="hidden"
+          aria-hidden
+          tabIndex={-1}
+          onChange={(e) => {
+            void handleUpload(e.target.files?.[0]);
+          }}
+        />
+      </div>
+      {pct !== null ? (
+        <UploadProgressBar percent={pct} label="در حال بارگذاری ویدئو…" />
+      ) : null}
+      {value.trim() ? (
+        <video
+          key={value.trim()}
+          src={value.trim()}
+          controls
+          preload="metadata"
+          className="aspect-video w-full max-w-xs rounded-xl border border-border bg-black"
+        />
+      ) : null}
+      {hint ? (
+        <p className="text-[0.7rem] leading-5 text-muted-foreground">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * پیش‌نمایش زنده‌ی ویدئوی پس‌زمینه‌ی هیرو — ویدئو/Poster + لایه‌ی
+ * Gradient Overlay با همان منطق رندر سایت + متن و دکمه‌ی نمونه.
+ */
+function HeroVideoPreview({ config }: { config: HeroVideoConfig }) {
+  const src = config.desktop || config.mobile;
+  return (
+    <div className="relative h-48 overflow-hidden rounded-2xl border border-foreground/[0.08] bg-gradient-to-br from-teal-500/10 via-background to-violet-500/10 sm:h-56 dark:border-white/[0.08]">
+      {config.poster ? (
+        <img
+          src={config.poster}
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      ) : null}
+      {src ? (
+        <video
+          key={src}
+          src={src}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      ) : !config.poster ? (
+        <div className="absolute inset-0 flex items-center justify-center p-4 text-center">
+          <p className="text-[0.7rem] font-bold leading-5 text-muted-foreground">
+            هنوز ویدئو یا تصویر Poster انتخاب نشده — پس از انتخاب، پیش‌نمایش
+            همین‌جا نمایش داده می‌شود.
+          </p>
+        </div>
+      ) : null}
+      {/* لایه‌ی Overlay — همان گرادیان سایت */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background: heroVideoOverlayStyle(
+            config.overlayColor,
+            config.overlayOpacity
+          ),
+        }}
+      />
+      {/* متن و دکمه‌ی نمونه — شبیه لایه‌های هیرو */}
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+        <p className="max-w-[30ch] text-sm font-black leading-6 text-foreground sm:text-base">
+          یادگیری هر مهارتی، سرمایه‌ی شما در آینده است
+        </p>
+        <span className="rounded-full bg-gradient-to-l from-teal-400 to-emerald-500 px-4 py-1.5 text-[0.7rem] font-black text-teal-950 shadow-lg shadow-teal-500/30">
+          ثبت‌نام در دوره‌ها
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * ویرایشگر ویدئوی پس‌زمینه‌ی هیرو — پیش‌نویس محلی + دکمه‌ی ذخیره:
+ * فعال‌سازی، ویدئوی مجزای دسکتاپ/موبایل، تصویر Poster و رنگ/شفافیت
+ * لایه‌ی Gradient Overlay همراه با پیش‌نمایش زنده.
+ */
+function HeroVideoEditor({
+  saved,
+  saving,
+  onSave,
+}: {
+  saved: HeroVideoConfig;
+  saving: boolean;
+  onSave: (draft: HeroVideoConfig) => void;
+}) {
+  const [draft, setDraft] = useState<HeroVideoConfig>(saved);
+  // پس از ذخیره/بارگذاری مجدد، پیش‌نویس با مقدار سرور همگام می‌ماند
+  useEffect(() => setDraft(saved), [saved]);
+
+  const dirty = useMemo(
+    () =>
+      draft.enabled !== saved.enabled ||
+      draft.desktop !== saved.desktop ||
+      draft.mobile !== saved.mobile ||
+      draft.poster !== saved.poster ||
+      draft.overlayColor !== saved.overlayColor ||
+      draft.overlayOpacity !== saved.overlayOpacity,
+    [draft, saved]
+  );
+
+  const colorInvalid =
+    draft.overlayColor !== "" && !parseHexColor(draft.overlayColor);
+  const autoColor = draft.overlayColor === "";
+
+  function set<K extends keyof HeroVideoConfig>(
+    key: K,
+    value: HeroVideoConfig[K]
+  ) {
+    setDraft((d) => ({ ...d, [key]: value }));
+  }
+
+  function save() {
+    if (colorInvalid) {
+      toast.error(
+        "رنگ لایه‌ی Overlay معتبر نیست — کد هگز مثل #0f172a وارد کنید یا حالت «رنگ خودکار» را روشن کنید."
+      );
+      return;
+    }
+    if (draft.enabled && !draft.desktop && !draft.mobile) {
+      toast.error(
+        "برای فعال‌سازی ویدئوی پس‌زمینه، ابتدا ویدئوی دسکتاپ یا موبایل را تعیین کنید."
+      );
+      return;
+    }
+    onSave({ ...draft, overlayColor: draft.overlayColor.trim() });
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* — فعال‌سازی — */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-foreground/[0.07] bg-background/60 p-3 dark:border-white/[0.08]">
+        <Switch
+          id="hero-video-enabled"
+          checked={draft.enabled}
+          onCheckedChange={(v) => set("enabled", v)}
+          disabled={saving}
+          aria-label="فعال‌سازی ویدئوی پس‌زمینه هیرو"
+        />
+        <div className="min-w-0 flex-1">
+          <Label
+            htmlFor="hero-video-enabled"
+            className="cursor-pointer text-[0.8rem] font-black text-foreground"
+          >
+            فعال‌سازی ویدئوی پس‌زمینه
+          </Label>
+          <p className="mt-0.5 text-[0.68rem] leading-5 text-muted-foreground">
+            ویدئو تمام پس‌زمینه‌ی بخش اول سایت را می‌پوشاند (خودکار، بی‌صدا
+            و پیوسته) و متن‌ها و دکمه‌ها به‌صورت لایه‌ای روی آن قرار
+            می‌گیرند. اگر مرورگر یا دستگاه پخش خودکار را پشتیبانی نکند،
+            پس‌زمینه‌ی عادی سایت نمایش داده می‌شود.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* — ستون ویدئوها + Poster — */}
+        <div className="space-y-4">
+          <HeroVideoField
+            id="hero-video-desktop"
+            label="ویدئوی دسکتاپ (تبلت و بالاتر)"
+            value={draft.desktop}
+            onChange={(v) => set("desktop", v)}
+            hint="نسبت افقی (مثل ۱۶:۹) و کدک H.264/mp4 — برای سرعت بارگذاری، ویدئوی کوتاه (۱۰ تا ۲۰ ثانیه) و کم‌حجم (ترجیحاً زیر ۸ مگابایت) به‌کار ببرید."
+            disabled={saving}
+          />
+          <HeroVideoField
+            id="hero-video-mobile"
+            label="ویدئوی موبایل (اختیاری)"
+            value={draft.mobile}
+            onChange={(v) => set("mobile", v)}
+            hint="نسخه‌ی سبک‌تر و عمودی‌تر برای عرض زیر ۷۶۸ پیکسل — خالی بماند یعنی همان ویدئوی دسکتاپ در موبایل هم پخش می‌شود."
+            disabled={saving}
+          />
+          <ImageUrlField
+            id="hero-video-poster"
+            label="تصویر Poster (اختیاری)"
+            value={draft.poster}
+            onChange={(v) => set("poster", v)}
+            hint="تا لحظه‌ی آماده‌شدن ویدئو نمایش داده می‌شود — برای شروع سریع‌تر صفحه توصیه می‌شود."
+            previewClassName="h-20 w-32"
+            section="settings"
+          />
+        </div>
+
+        {/* — ستون لایه‌ی Overlay + پیش‌نمایش — */}
+        <div className="space-y-4">
+          <div className="space-y-3 rounded-xl border border-foreground/[0.07] bg-background/60 p-3 dark:border-white/[0.08]">
+            <p className="text-[0.8rem] font-black text-foreground">
+              لایه‌ی Gradient Overlay
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Switch
+                id="hero-video-overlay-auto"
+                checked={autoColor}
+                onCheckedChange={(v) => set("overlayColor", v ? "" : "#0f172a")}
+                disabled={saving}
+                aria-label="رنگ خودکار لایه‌ی Overlay"
+              />
+              <div className="min-w-0 flex-1">
+                <Label
+                  htmlFor="hero-video-overlay-auto"
+                  className="cursor-pointer text-xs font-bold text-foreground"
+                >
+                  رنگ خودکار (هماهنگ با تم سایت)
+                </Label>
+                <p className="mt-0.5 text-[0.65rem] leading-4 text-muted-foreground">
+                  در تم روشن روشن و در تم تاریک تیره — همیشه هماهنگ با
+                  رنگ‌بندی برند.
+                </p>
+              </div>
+            </div>
+            {!autoColor ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="color"
+                  value={colorInvalid ? "#0f172a" : draft.overlayColor}
+                  onChange={(e) => set("overlayColor", e.target.value)}
+                  aria-label="انتخاب رنگ لایه‌ی Overlay"
+                  disabled={saving}
+                  className="h-9 w-14 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"
+                />
+                <Input
+                  dir="ltr"
+                  value={draft.overlayColor}
+                  onChange={(e) => set("overlayColor", e.target.value)}
+                  placeholder="#0f172a"
+                  className="w-32 font-mono text-xs"
+                  aria-label="کد هگز رنگ لایه‌ی Overlay"
+                  autoComplete="off"
+                  disabled={saving}
+                />
+                {colorInvalid ? (
+                  <span className="text-[0.65rem] font-bold text-destructive">
+                    کد هگز نامعتبر
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold">
+                  شفافیت لایه
+                </Label>
+                <span className="text-xs font-black text-teal-700 dark:text-teal-300">
+                  {faDigits(draft.overlayOpacity)}٪
+                </span>
+              </div>
+              <Slider
+                value={[draft.overlayOpacity]}
+                min={0}
+                max={HERO_VIDEO_OVERLAY_MAX}
+                step={1}
+                onValueChange={([v]) => set("overlayOpacity", v)}
+                disabled={saving}
+                aria-label="شفافیت لایه‌ی Overlay"
+              />
+              <p className="text-[0.65rem] leading-4 text-muted-foreground">
+                بیشتر = ویدئو محوتر و متن‌ها خواناتر · کمتر = ویدئو
+                برجسته‌تر. گرادیان به سمت پایین هیرو قوی‌تر می‌شود.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[0.8rem] font-black text-foreground">
+              پیش‌نمایش زنده
+            </p>
+            <HeroVideoPreview config={draft} />
+          </div>
+        </div>
+      </div>
+
+      {/* — ذخیره — */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          onClick={save}
+          disabled={saving || !dirty}
+          className="rounded-xl font-bold"
+        >
+          {saving ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Save className="size-4" />
+          )}
+          ذخیره‌ی تنظیمات ویدئو
+        </Button>
+        {dirty ? (
+          <span className="text-[0.7rem] font-bold text-amber-600 dark:text-amber-300">
+            تغییرات ذخیره‌نشده دارید
+          </span>
+        ) : (
+          <span className="text-[0.7rem] font-bold text-muted-foreground/80">
+            ذخیره شده — با رفرش صفحه‌ی اصلی اعمال می‌شود.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * HomepageSectionsModule — مدیریت صفحه‌ی اول سایت.
  *
@@ -163,6 +612,12 @@ export function HomepageSectionsModule() {
   const [animations, setAnimations] = useState<AnimationState[] | null>(null);
   const [savingAnim, setSavingAnim] = useState<string | null>(null);
   const [heroOpen, setHeroOpen] = useState(false);
+
+  /* زیرمجموعه‌ی «ویدئوی پس‌زمینه»ی هیرو — تنظیمات از /api/admin/hero-video */
+  const [heroVideo, setHeroVideo] = useState<HeroVideoConfig | null>(null);
+  const [heroVideoError, setHeroVideoError] = useState<string | null>(null);
+  const [heroVideoOpen, setHeroVideoOpen] = useState(false);
+  const [heroVideoSaving, setHeroVideoSaving] = useState(false);
 
   /* پس‌زمینه‌ی صفحه‌ی اول — سبک انتخابی */
   const [bgStyle, setBgStyle] = useState<HomepageBackgroundKey | null>(null);
@@ -196,6 +651,17 @@ export function HomepageSectionsModule() {
     } catch (error) {
       toastApiError(error);
       setBgStyle(null);
+    }
+    try {
+      const data = await apiFetch<HeroVideoConfig>("/api/admin/hero-video");
+      setHeroVideo(data);
+      setHeroVideoError(null);
+    } catch (error) {
+      toastApiError(error);
+      setHeroVideo(null);
+      setHeroVideoError(
+        error instanceof Error ? error.message : "خطا در دریافت تنظیمات ویدئوی هیرو."
+      );
     }
   }, []);
 
@@ -312,6 +778,32 @@ export function HomepageSectionsModule() {
       }
     },
     [bgSaving, bgStyle]
+  );
+
+  /* ذخیره‌ی تنظیمات ویدئوی پس‌زمینه‌ی هیرو — PUT /api/admin/hero-video */
+  const saveHeroVideo = useCallback(
+    async (draft: HeroVideoConfig) => {
+      if (heroVideoSaving) return;
+      setHeroVideoSaving(true);
+      try {
+        const data = await apiFetch<HeroVideoConfig>("/api/admin/hero-video", {
+          method: "PUT",
+          body: JSON.stringify(draft),
+        });
+        setHeroVideo(data);
+        setHeroVideoError(null);
+        toast.success(
+          data.enabled
+            ? "تنظیمات ویدئوی پس‌زمینه‌ی هیرو ذخیره شد — با رفرش صفحه‌ی اصلی اعمال می‌شود."
+            : "تنظیمات ذخیره شد (ویدئوی پس‌زمینه فعلاً غیرفعال است)."
+        );
+      } catch (error) {
+        toastApiError(error);
+      } finally {
+        setHeroVideoSaving(false);
+      }
+    },
+    [heroVideoSaving]
   );
 
   const summary = useMemo(
@@ -489,28 +981,58 @@ export function HomepageSectionsModule() {
                                 {def.label}
                               </p>
                               {isHero ? (
-                                /* دکمه‌ی بازشونده‌ی زیرمجموعه‌ی «انیمیشن‌ها» —
-                                   فقط سطر هیرو */
-                                <button
-                                  type="button"
-                                  onClick={() => setHeroOpen((v) => !v)}
-                                  aria-expanded={heroOpen}
-                                  aria-controls="hero-animations-sub"
-                                  className={cn(
-                                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[0.7rem] font-bold transition-colors",
-                                    heroOpen
-                                      ? "border-teal-500/40 bg-teal-500/10 text-teal-700 dark:border-teal-400/40 dark:bg-teal-400/10 dark:text-teal-200"
-                                      : "border-foreground/[0.12] bg-foreground/[0.03] text-muted-foreground hover:border-teal-500/40 hover:text-teal-700 dark:border-white/15 dark:bg-white/[0.04] dark:hover:border-teal-400/40 dark:hover:text-teal-200"
-                                  )}
-                                >
-                                  <ChevronDown
+                                <>
+                                  {/* دکمه‌ی بازشونده‌ی زیرمجموعه‌ی «انیمیشن‌ها» —
+                                     فقط سطر هیرو */}
+                                  <button
+                                    type="button"
+                                    onClick={() => setHeroOpen((v) => !v)}
+                                    aria-expanded={heroOpen}
+                                    aria-controls="hero-animations-sub"
                                     className={cn(
-                                      "size-3.5 transition-transform duration-200",
-                                      heroOpen && "rotate-180"
+                                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[0.7rem] font-bold transition-colors",
+                                      heroOpen
+                                        ? "border-teal-500/40 bg-teal-500/10 text-teal-700 dark:border-teal-400/40 dark:bg-teal-400/10 dark:text-teal-200"
+                                        : "border-foreground/[0.12] bg-foreground/[0.03] text-muted-foreground hover:border-teal-500/40 hover:text-teal-700 dark:border-white/15 dark:bg-white/[0.04] dark:hover:border-teal-400/40 dark:hover:text-teal-200"
                                     )}
-                                  />
-                                  انیمیشن‌ها
-                                </button>
+                                  >
+                                    <ChevronDown
+                                      className={cn(
+                                        "size-3.5 transition-transform duration-200",
+                                        heroOpen && "rotate-180"
+                                      )}
+                                    />
+                                    انیمیشن‌ها
+                                  </button>
+                                  {/* دکمه‌ی بازشونده‌ی زیرمجموعه‌ی «ویدئوی
+                                      پس‌زمینه» — فقط سطر هیرو؛ نشان
+                                      «فعال» وقتی ویدئو روشن است */}
+                                  <button
+                                    type="button"
+                                    onClick={() => setHeroVideoOpen((v) => !v)}
+                                    aria-expanded={heroVideoOpen}
+                                    aria-controls="hero-video-sub"
+                                    className={cn(
+                                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[0.7rem] font-bold transition-colors",
+                                      heroVideoOpen
+                                        ? "border-teal-500/40 bg-teal-500/10 text-teal-700 dark:border-teal-400/40 dark:bg-teal-400/10 dark:text-teal-200"
+                                        : "border-foreground/[0.12] bg-foreground/[0.03] text-muted-foreground hover:border-teal-500/40 hover:text-teal-700 dark:border-white/15 dark:bg-white/[0.04] dark:hover:border-teal-400/40 dark:hover:text-teal-200"
+                                    )}
+                                  >
+                                    <ChevronDown
+                                      className={cn(
+                                        "size-3.5 transition-transform duration-200",
+                                        heroVideoOpen && "rotate-180"
+                                      )}
+                                    />
+                                    ویدئوی پس‌زمینه
+                                    {heroVideo?.enabled ? (
+                                      <span className="rounded-full bg-teal-600 px-1.5 py-px text-[0.55rem] font-black text-white dark:bg-teal-400 dark:text-black">
+                                        فعال
+                                      </span>
+                                    ) : null}
+                                  </button>
+                                </>
                               ) : null}
                             </div>
                             <p className="mt-1 hidden max-w-xl text-xs leading-5 text-muted-foreground md:block">
@@ -678,6 +1200,67 @@ export function HomepageSectionsModule() {
                                   );
                                 })}
                               </div>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                    {/* زیرمجموعه‌ی «ویدئوی پس‌زمینه» — فقط سطر هیرو، بازشونده:
+                        تنظیمات ویدئوی پس‌زمینه‌ی هیرو (فعال‌سازی، ویدئوی
+                        مجزای دسکتاپ/موبایل، Poster و لایه‌ی Overlay) */}
+                    {isHero && heroVideoOpen ? (
+                      <TableRow
+                        key="hero-video"
+                        className="bg-teal-500/[0.035] hover:bg-teal-500/[0.035] dark:bg-teal-400/[0.04]"
+                      >
+                        <TableCell colSpan={5} className="p-0">
+                          <div
+                            id="hero-video-sub"
+                            className="border-t border-teal-500/15 px-4 pb-4 pt-3 dark:border-teal-400/15 md:px-6"
+                          >
+                            {/* عنوان زیرمجموعه */}
+                            <p className="mb-3 flex flex-wrap items-center gap-2 text-xs font-black text-teal-700 dark:text-teal-200">
+                              <span aria-hidden="true">—</span>
+                              ویدئوی پس‌زمینه
+                              <span className="font-normal text-muted-foreground">
+                                (زیرمجموعه‌ی هیرو — پوشش کامل پس‌زمینه‌ی بخش اول سایت با ویدئو؛ ویدئوی مجزای دسکتاپ/موبایل، تصویر Poster و لایه‌ی Gradient Overlay با رنگ و شفافیتِ قابل تنظیم)
+                              </span>
+                            </p>
+
+                            {heroVideo === null ? (
+                              heroVideoError ? (
+                                <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border p-6 text-center">
+                                  <p className="text-xs font-bold text-destructive">
+                                    {heroVideoError}
+                                  </p>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="rounded-xl text-xs font-bold"
+                                    onClick={() => void load()}
+                                  >
+                                    تلاش مجدد
+                                  </Button>
+                                </div>
+                              ) : (
+                                /* اسکلتون بارگذاری */
+                                <div className="space-y-3">
+                                  <Skeleton className="h-14 w-full rounded-xl" />
+                                  <div className="grid gap-3 lg:grid-cols-2">
+                                    <div className="space-y-3">
+                                      <Skeleton className="h-28 w-full rounded-xl" />
+                                      <Skeleton className="h-28 w-full rounded-xl" />
+                                    </div>
+                                    <Skeleton className="h-64 w-full rounded-xl" />
+                                  </div>
+                                </div>
+                              )
+                            ) : (
+                              <HeroVideoEditor
+                                saved={heroVideo}
+                                saving={heroVideoSaving}
+                                onSave={(draft) => void saveHeroVideo(draft)}
+                              />
                             )}
                           </div>
                         </TableCell>

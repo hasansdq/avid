@@ -52,6 +52,21 @@ model SiteSettings {
   // — پس‌زمینه‌ی صفحه‌ی اول — کلید سبک از رجیستری src/lib/homepage-background.ts
   // (atomic-lattice = اتمی مشبک / tech-1 = تکنولوژی ۱) — از «مدیریت صفحه اول» سوئیچ می‌شود
   homepageBackground    String   @default("atomic-lattice")
+  // — ویدئوی پس‌زمینه‌ی هیرو (زیرمجموعه‌ی هیرو در «مدیریت صفحه اول») —
+  // ویدئو تمام پس‌زمینه‌ی بخش اول سایت را می‌پوشاند (object-cover، خودکار،
+  // بی‌صدا و پیوسته) و متن‌ها/دکمه‌ها به‌صورت لایه‌ای روی آن قرار می‌گیرند.
+  heroVideoEnabled      Boolean  @default(false) // فعال‌سازی ویدئوی پس‌زمینه هیرو
+  // ویدئوی دسکتاپ/تبلت (عرض ≥۷۶۸px) — مسیر نسبی مثل /uploads/videos/…
+  heroVideoDesktop      String   @default("")
+  // ویدئوی موبایل (عرض <۷۶۸px) — خالی یعنی همان ویدئوی دسکتاپ
+  heroVideoMobile       String   @default("")
+  // تصویر Poster — تا لحظه‌ی آماده‌شدن ویدئو نمایش داده می‌شود
+  heroVideoPoster       String   @default("")
+  // رنگ لایه‌ی Gradient Overlay روی ویدئو — خالی یعنی «خودکار» (هماهنگ با
+  // پس‌زمینه‌ی تم روشن/تاریک سایت)؛ مقدار سفارشی مثل #0f172a
+  heroVideoOverlayColor String   @default("")
+  // شفافیت لایه‌ی Overlay (درصد ۰ تا ۹۵) — پیش‌فرض ۵۵٪
+  heroVideoOverlayOpacity Int    @default(55)
   examUploadMaxMb       Int      @default(5)
   examUploadMaxFiles    Int      @default(10)
   updatedAt             DateTime @updatedAt
@@ -179,6 +194,12 @@ model CourseGroup {
   schedule   String   @default("") // مثلاً «دوشنبه و چهارشنبه، ۱۶ تا ۱۸»
   capacity   Int      @default(10) // ظرفیت جداگانه‌ی گروه (نفر)؛ صفر = بدون محدودیت
   sortOrder  Int      @default(0)
+  // — بایگانی گروه زمان‌بندی — گروه بایگانی‌شده از فرم ثبت‌نام سایت حذف
+  // می‌شود و ثبت‌نام جدید در آن ممکن نیست؛ فراگیران و ثبت‌نام‌های قبلی‌اش
+  // دست‌نخورده می‌مانند (در لیست فراگیران و پنل کاربر قابل مشاهده/ویرایش).
+  // از پنجره‌ی ویرایش دوره نشان داده نمی‌شود و از «گروه‌های بایگانی‌شده»
+  // در منوی عملیات هر دوره قابل فعال‌سازی دوباره است.
+  archived   Boolean  @default(false)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -800,9 +821,13 @@ model AssignmentSubmission {
 // courseId با حذف دوره null می‌شود اما courseTitle (تصویر لحظه‌ای) حفظ می‌گردد.
 model Certificate {
   id          String   @id @default(cuid())
-  code        String   @unique // کد رهگیری/اعتبارسنجی برای نمایش روی برگه
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId      String
+  // شماره گواهینامه (کد رهگیری) — یکتا؛ برای نمایش روی برگه و پیگیری
+  code        String   @unique
+  // — کاربر گواهینامه (اختیاری) — گواهینامه‌ی «بدون کاربر» فقط در پنل مدیر
+  // نگهداری می‌شود (بایگانی/چاپ دستی) و نه در پنل کاربری دیده می‌شود و نه
+  // در استعلام کد ملی. حذف کاربر، گواهینامه را نگه می‌دارد (SetNull).
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId      String?
   course      Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
   courseId    String?
   courseTitle String   @default("") // تصویر لحظه‌ای عنوان دوره
@@ -865,6 +890,11 @@ model Exam {
   minSecondsPerQuestion Int @default(5)
   // امکان «مرور دوباره از سوال اول» هنگام رسیدن به سوال آخر (پیش‌فرض فعال)
   allowReviewRestart Boolean @default(true)
+  // آزمون اجباری — روشن یعنی گذراندن آزمون برای فراگیران دوره/کلاس در بازه‌ی
+  // زمانی مشخص‌شده (endsAt) الزامی است: پس از پایان بازه، پاسخ‌برگه‌های باز
+  // همین‌جا بسته و تصحیح می‌شوند («نمره ثبت شود» اگر حداقل یک سوال پاسخ داده
+  // شده باشد)؛ در غیر این صورت به‌جای نمره «مهلت پایان یافت» نمایش داده می‌شود.
+  mandatory        Boolean  @default(false)
   sortOrder       Int      @default(0) // ترتیب نمایش در پنل مدیر و پنل کاربر — با کشیدن و رها کردن تغییر می‌کند
   // بانک آزمون‌ها — true یعنی این ردیف یک «برگزاری دوباره» است (در بانک فهرست نمی‌شود)؛
   // bankOriginId شناسه‌ی آزمون اصلی بانک است (فقط برای شمارش برگزاری‌ها؛ بدون کلید خارجی).

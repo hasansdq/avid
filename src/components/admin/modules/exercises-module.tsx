@@ -12,6 +12,7 @@ import {
   FileText,
   FileVideo,
   GraduationCap,
+  Images,
   Layers,
   Link2,
   Loader2,
@@ -46,6 +47,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { PublishSwitch } from "@/components/admin/shared/publish-switch";
 import { btnGradient } from "@/components/admin/shared/styles";
@@ -189,7 +191,7 @@ function AttachmentsField({
   onChange: (next: ExerciseFileMeta[]) => void;
   disabled?: boolean;
 }) {
-  const [mode, setMode] = useState<"upload" | "link">("upload");
+  const [mode, setMode] = useState<"upload" | "link" | "gallery">("upload");
   const [uploading, setUploading] = useState(false);
   /** درصد پیشرفت آپلود — null یعنی آپلودی در جریان نیست */
   const [pct, setPct] = useState<number | null>(null);
@@ -281,6 +283,33 @@ function AttachmentsField({
     setLinkName("");
   }
 
+  /** افزودن فایل انتخاب‌شده از گالری سایت (بدون بارگذاری مجدد) */
+  function addFromGallery(file: {
+    url: string;
+    originalName?: string;
+    name?: string;
+    ext?: string;
+    size?: number;
+  }) {
+    if (full) return;
+    // مسیر خارج از سایت (لینک اینترنتی در گالری ثبت نشده؛ همه نسبی‌اند)
+    const ext =
+      file.ext ||
+      file.url.split(".").pop()?.toLowerCase() ||
+      "";
+    onChange([
+      ...files,
+      {
+        url: file.url,
+        name: file.originalName || file.name || nameOfPath(file.url),
+        ext,
+        size: file.size ?? 0,
+        kind: exerciseFileKindOf(ext),
+      },
+    ]);
+    toast.success("فایل از گالری پیوست شد");
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -347,6 +376,7 @@ function AttachmentsField({
               [
                 ["upload", "آپلود فایل", Upload],
                 ["link", "درج لینک", Link2],
+                ["gallery", "درج از گالری", Images],
               ] as const
             ).map(([m, label, Icon]) => (
               <button
@@ -396,6 +426,22 @@ function AttachmentsField({
                 <UploadProgressBar percent={pct} label="در حال بارگذاری پیوست…" />
               ) : null}
             </>
+          ) : mode === "gallery" ? (
+            <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-border px-4 py-6 text-center">
+              <Images className="size-6 text-muted-foreground" />
+              <span className="text-xs font-bold text-foreground">
+                انتخاب از فایل‌های بارگذاری‌شده‌ی سایت
+              </span>
+              <span className="text-[0.65rem] leading-4 text-muted-foreground">
+                تصویر، ویدئو، صدا، PDF، ZIP، آفیس — بدون مصرف دوباره‌ی حجم
+              </span>
+              <GalleryPickerButton
+                onPick={addFromGallery}
+                className="mt-1 rounded-xl"
+                label="باز کردن گالری"
+                disabled={disabled}
+              />
+            </div>
           ) : (
             <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
               <div className="space-y-2">

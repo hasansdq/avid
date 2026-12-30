@@ -136,7 +136,14 @@ export function isSystemsFull(
 }
 
 /**
- * گروه‌های یک دوره به‌همراه وضعیت ظرفیت هر گروه
+ * شرط «گروه فعال» — گروه‌های بایگانی‌شده در فرم ثبت‌نام/ظرفیت عمومی
+ * نمایش داده نمی‌شوند و ثبت‌نام جدید در آن‌ها ممکن نیست؛ ثبت‌نام‌های
+ * قبلی‌شان (فراگیران) همچنان در شمارش ظرفیت دوره و لیست فراگیران می‌مانند.
+ */
+export const ACTIVE_GROUP_WHERE = { archived: false } as const;
+
+/**
+ * گروه‌های فعال (غیر بایگانی) یک دوره به‌همراه وضعیت ظرفیت هر گروه
  * (مرتب بر اساس sortOrder و بعد تاریخ ایجاد)
  */
 export async function getGroupsWithAvailability(
@@ -144,7 +151,7 @@ export async function getGroupsWithAvailability(
   groupCounts: Map<string, number>
 ): Promise<GroupAvailability[]> {
   const groups = await db.courseGroup.findMany({
-    where: { courseId },
+    where: { courseId, ...ACTIVE_GROUP_WHERE },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   });
   return groups.map((g) =>
@@ -158,6 +165,10 @@ export async function getGroupsWithAvailability(
  * excludeUserId (اختیاری) → جاگاه سیستمِ خودِ کاربرِ درخواست‌کننده از
  * شمارش «تکمیل ظرفیت سیستم‌های موجود» کنار گذاشته می‌شود تا ثبت‌نام
  * مجدد خودش مسدود نشود (اعمال نهایی همیشه با /api/enroll است).
+ *
+ * گروه‌های بایگانی‌شده از فهرست گروه‌ها حذف می‌شوند؛ اگر همه‌ی گروه‌های
+ * یک دوره‌ی گروه‌دار بایگانی شده باشند، دوره «تکمیل» گزارش می‌شود تا
+ * ثبت‌نام جدید (که بدون گروه امکان‌پذیر نیست) مسدود شود.
  */
 export async function getPublicAvailability(
   excludeUserId?: string
@@ -167,8 +178,11 @@ export async function getPublicAvailability(
       where: { published: true },
       include: {
         groups: {
+          where: ACTIVE_GROUP_WHERE,
           orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         },
+        // مجموع گروه‌ها (شامل بایگانی‌شده) — برای تشخیص «همه‌ی گروه‌ها بایگانی شده‌اند»
+        _count: { select: { groups: true } },
       },
     }),
     getEnrolledCounts(),
@@ -193,6 +207,19 @@ export async function getPublicAvailability(
         ...aggregateGroupsAvailability(groups),
         ...systemsInfo,
         groups,
+      };
+      continue;
+    }
+
+    // — دوره‌ی گروه‌دارِ بدون گروه فعال (همه بایگانی‌شده) — ثبت‌نام ناممکن —
+    if (c.type !== "online" && c._count.groups > 0) {
+      map[c.title] = {
+        capacity: 0,
+        enrolled: counts.get(c.title) ?? 0,
+        remaining: 0,
+        full: true,
+        ...systemsInfo,
+        groups: [],
       };
       continue;
     }
@@ -228,17 +255,33 @@ export async function checkPaymentCapacity(
 ) {
   if (enrollment.learnerList) return null;
 
+  // گروه انتخابی باید «فعال» باشد — گروه بایگانی‌شده ثبت‌نام/پرداخت جدید نمی‌پذیرد
   const group = enrollment.groupId
     ? await client.courseGroup.findFirst({
-        where: { id: enrollment.groupId, courseId: course.id },
+        where: { id: enrollment.groupId, courseId: course.id, ...ACTIVE_GROUP_WHERE },
         select: { id: true, capacity: true },
       })
     : null;
-  if (course.type !== "online" && !group && await client.courseGroup.findFirst({
-    where: { courseId: course.id },
-    select: { id: true },
-  })) {
-    return { error: "گروه این ثبت‌نام معتبر نیست. گروه زمانی را دوباره انتخاب کنید." };
+  if (course.type !== "online" && !group) {
+    const anyActive = await client.courseGroup.findFirst({
+      where: { courseId: course.id, ...ACTIVE_GROUP_WHERE },
+      select: { id: true },
+    });
+    if (anyActive) {
+      // دوره گروه‌دارِ دارای گروه فعال — انتخاب گروه (فعال) الزامی است
+      return { error: "گروه این ثبت‌نام معتبر نیست. گروه زمانی را دوباره انتخاب کنید." };
+    }
+    const anyGroup = await client.courseGroup.findFirst({
+      where: { courseId: course.id },
+      select: { id: true },
+    });
+    if (anyGroup) {
+      // همه‌ی گروه‌های دوره بایگانی شده‌اند (یا گروهِ همین ثبت‌نام بایگانی شده) — پرداخت مسدود
+      return {
+        error: "گروه‌های زمان‌بندی این دوره بایگانی شده‌اند؛ ثبت‌نام و پرداخت جدید ممکن نیست.",
+        groupArchived: true,
+      };
+    }
   }
 
   const limit = group?.capacity ?? course.capacity;

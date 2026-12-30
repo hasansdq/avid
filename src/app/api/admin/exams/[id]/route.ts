@@ -127,6 +127,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           endsAt: data.endsAt,
           minSecondsPerQuestion: data.minSecondsPerQuestion,
           allowReviewRestart: data.allowReviewRestart,
+          mandatory: data.mandatory,
           published: data.published,
         },
       });

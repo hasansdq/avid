@@ -3,6 +3,8 @@ import type { Course, Prisma, User } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/user-auth";
 import { ownsCourse } from "@/lib/teacher";
+import { exerciseCourseAllowed } from "@/lib/exercise-access";
+import { parseExerciseFiles } from "@/lib/exercises";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -19,6 +21,8 @@ type Params = { params: Promise<{ id: string }> };
  *  • teacher — فقط برای استادِ مالکِ دوره: خلاصه‌ی مالی (پرداخت‌های نقدی
  *    و اقساط همان دوره یک‌جا)، طرح اقساط و لیست ثبت‌نام‌شدگان با
  *    جزئیات پرداخت هرکدام
+ *  • tabs — داده‌ی کارت‌های چهارگانه‌ی صفحه: دسته‌های نمونه سوالات (عمومی)
+ *    و تمرین‌ها (فقط بیننده‌ی دارای دسترسی: ورود + عضویت دوره/مالکیت استاد)
  *
  * دوره‌ی منتشرنشده فقط برای استاد مالک یا دانشجوی همان دوره در دسترس است.
  */
@@ -136,6 +140,88 @@ export async function GET(req: NextRequest, { params }: Params) {
       ? await buildTeacherView(course, enrollmentScope)
       : null;
 
+    // ————— تب «نمونه سوالات» — دسته‌های منتشرشده‌ی همین دوره (عمومی) —————
+    const sampleCategories = await db.sampleQuestionCategory.findMany({
+      where: {
+        published: true,
+        courseLinks: { some: { courseId: course.id } },
+      },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        icon: true,
+        items: {
+          where: { published: true },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            fileUrl: true,
+            ext: true,
+            size: true,
+          },
+        },
+      },
+    });
+
+    // ————— تب «تمرین‌ها» — فقط بیننده‌ی دارای دسترسی (ورود + عضویت/مالکیت) —————
+    const exercisesAllowed = !!user && (await exerciseCourseAllowed(user.id, course.id));
+    const exerciseCategories: {
+      id: string;
+      title: string;
+      description: string;
+      items: {
+        id: string;
+        title: string;
+        done: boolean;
+        files: { url: string; name: string; ext: string; size: number; kind: string }[];
+      }[];
+    }[] = [];
+    if (exercisesAllowed && user) {
+      const cats = await db.exerciseCategory.findMany({
+        where: {
+          published: true,
+          courseLinks: { some: { courseId: course.id } },
+        },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        include: {
+          items: {
+            where: { status: "published" },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+          },
+        },
+      });
+      const visibleIds = cats.flatMap((c) => c.items.map((i) => i.id));
+      const doneRows =
+        visibleIds.length > 0
+          ? await db.exerciseProgress.findMany({
+              where: {
+                userId: user.id,
+                exerciseId: { in: visibleIds },
+                done: true,
+              },
+              select: { exerciseId: true },
+            })
+          : [];
+      const doneSet = new Set(doneRows.map((r) => r.exerciseId));
+      for (const cat of cats) {
+        exerciseCategories.push({
+          id: cat.id,
+          title: cat.title,
+          description: cat.description,
+          items: cat.items.map((item) => ({
+            id: item.id,
+            title: item.title,
+            done: doneSet.has(item.id),
+            files: parseExerciseFiles(item.filesJson),
+          })),
+        });
+      }
+    }
+
     return NextResponse.json(
       {
         course: {
@@ -166,6 +252,10 @@ export async function GET(req: NextRequest, { params }: Params) {
         viewer,
         enrollment,
         teacher,
+        tabs: {
+          samples: { categories: sampleCategories },
+          exercises: { allowed: exercisesAllowed, categories: exerciseCategories },
+        },
       },
       { headers: { "Cache-Control": "no-store" } }
     );

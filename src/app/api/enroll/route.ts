@@ -221,6 +221,8 @@ export async function POST(req: NextRequest) {
           { status: 404 }
         );
       }
+      // گروه‌های فعال (غیر بایگانی) — گروه بایگانی‌شده ثبت‌نام جدید نمی‌پذیرد
+      const activeGroups = courseRecord.groups.filter((g) => !g.archived);
 
       // — محدودیت جنسیت و سنی روی «نام‌نویس‌شونده» اعمال می‌شود —
       // self → خودِ صاحب حساب (جنسیت/تاریخ تولد حساب)؛
@@ -294,19 +296,33 @@ export async function POST(req: NextRequest) {
       }
 
       // — دوره‌ی گروه‌دار (حضوری/ترکیبی): اعتبارسنجی انتخاب گروه —
-      const selectedGroup =
-        courseRecord.type !== "online" && courseRecord.groups.length > 0
-          ? courseRecord.groups.find((g) => g.id === groupId) ?? null
-          : null;
-      if (
-        courseRecord.type !== "online" &&
-        courseRecord.groups.length > 0 &&
-        !selectedGroup
-      ) {
+      // فقط گروه‌های فعال (غیر بایگانی) قابل انتخاب‌اند؛ اگر همه‌ی گروه‌ها
+      // بایگانی شده باشند، ثبت‌نام جدید در دوره ممکن نیست.
+      const courseHasGroups = courseRecord.type !== "online" && courseRecord.groups.length > 0;
+      if (courseHasGroups && activeGroups.length === 0) {
         return NextResponse.json(
           {
             error:
-              "برای این دوره‌ی گروه‌دار، گروه زمانی مورد نظر خود را انتخاب کنید.",
+              "گروه‌های زمان‌بندی این دوره بایگانی شده‌اند؛ ثبت‌نام جدید در آن ممکن نیست.",
+            groupArchived: true,
+          },
+          { status: 403 }
+        );
+      }
+      const selectedGroup =
+        courseHasGroups
+          ? activeGroups.find((g) => g.id === groupId) ?? null
+          : null;
+      if (courseHasGroups && !selectedGroup) {
+        return NextResponse.json(
+          {
+            error:
+              groupId && courseRecord.groups.some((g) => g.id === groupId)
+                ? "گروه زمانی انتخاب‌شده بایگانی شده است؛ گروه دیگری انتخاب کنید."
+                : "برای این دوره‌ی گروه‌دار، گروه زمانی مورد نظر خود را انتخاب کنید.",
+            ...(groupId && courseRecord.groups.some((g) => g.id === groupId)
+              ? { groupArchived: true }
+              : {}),
           },
           { status: 400 }
         );

@@ -328,7 +328,7 @@ export function PanelLogin({
           void submitRegistration();
         }
       }}
-      className="gradient-border relative w-full max-w-md rounded-[1.75rem] bg-card/85 p-7 shadow-2xl shadow-black/10 backdrop-blur-xl dark:bg-[#08110e]/80 dark:shadow-black/30 md:p-9"
+      className="gradient-border relative w-full max-w-md rounded-[1.75rem] bg-card/85 p-7 shadow-2xl shadow-black/10 backdrop-blur-xl  md:p-9"
       noValidate
     >
       <div className="pointer-events-none absolute -top-20 left-1/2 size-44 -translate-x-1/2 rounded-full bg-teal-400/10 blur-[80px]" />
@@ -345,8 +345,8 @@ export function PanelLogin({
             className="size-11 shrink-0 rounded-2xl border border-foreground/10 bg-background object-cover shadow-lg"
           />
         ) : (
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-lg shadow-teal-500/25">
-            <GraduationCap className="size-6 text-teal-950" strokeWidth={2.2} />
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-600">
+            <GraduationCap className="size-6 text-panel-btn-fg" strokeWidth={2.2} />
           </span>
         )}
         <div className="min-w-0">
@@ -517,7 +517,7 @@ export function PanelLogin({
                     disabled={
                       verifying || code.replace(/\D/g, "").length !== 6
                     }
-                    className="h-11 flex-1 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-4 text-sm font-black text-teal-950 shadow-lg shadow-teal-500/25 transition-all hover:scale-[1.01] disabled:opacity-60"
+                    className="h-11 flex-1 rounded-xl bg-panel-btn px-4 text-sm font-black text-panel-btn-fg transition-all disabled:opacity-60"
                   >
                     {verifying ? (
                       <>
@@ -569,7 +569,7 @@ export function PanelLogin({
               <Button
                 type="submit"
                 disabled={sending}
-                className="h-13 mt-2 w-full rounded-2xl bg-gradient-to-l from-teal-400 to-emerald-500 py-3.5 text-base font-black text-teal-950 shadow-xl shadow-teal-500/30 transition-all hover:scale-[1.01] hover:shadow-teal-400/40 disabled:opacity-60"
+                className="h-13 mt-2 w-full rounded-2xl bg-panel-btn py-3.5 text-base font-black text-panel-btn-fg transition-all disabled:opacity-60"
               >
                 {sending ? (
                   <>
@@ -700,7 +700,7 @@ export function PanelLogin({
             <Button
               type="submit"
               disabled={registering}
-              className="h-13 mt-2 w-full rounded-2xl bg-gradient-to-l from-teal-400 to-emerald-500 py-3.5 text-base font-black text-teal-950 shadow-xl shadow-teal-500/30 transition-all hover:scale-[1.01] hover:shadow-teal-400/40 disabled:opacity-60"
+              className="h-13 mt-2 w-full rounded-2xl bg-panel-btn py-3.5 text-base font-black text-panel-btn-fg transition-all disabled:opacity-60"
             >
               {registering ? (
                 <>

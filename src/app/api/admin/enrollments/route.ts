@@ -107,13 +107,23 @@ export async function POST(req: NextRequest) {
     }
     const promoteId = duplicate ? duplicate.id : null;
 
-    // — گروه/ظرفیت —
+    // — گروه/ظرفیت — فقط گروه‌های فعال (غیر بایگانی) گروه قابل انتخاب‌اند؛
+    // ثبت‌نام (حتی توسط مدیر) در گروه بایگانی‌شده ممکن نیست
+    const activeGroups = courseRecord.groups.filter((g) => !g.archived);
     let selectedGroup: { id: string; title: string } | null = null;
     if (courseRecord.type !== "online" && courseRecord.groups.length > 0) {
-      const group = courseRecord.groups.find((g) => g.id === groupId);
+      if (activeGroups.length === 0) {
+        return bad(
+          "گروه‌های زمان‌بندی این دوره بایگانی شده‌اند؛ ابتدا از «گروه‌های بایگانی‌شده» یکی را فعال کنید.",
+          409
+        );
+      }
+      const group = activeGroups.find((g) => g.id === groupId);
       if (!group) {
         return bad(
-          "برای این دوره‌ی گروه‌دار، گروه زمانی مورد نظر را انتخاب کنید."
+          groupId
+            ? "گروه زمانی انتخاب‌شده بایگانی شده است؛ گروه فعالی انتخاب کنید."
+            : "برای این دوره‌ی گروه‌دار، گروه زمانی مورد نظر را انتخاب کنید."
         );
       }
       const groupEnrolled = await countActiveGroupEnrollments(group.id);

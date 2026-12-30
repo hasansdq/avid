@@ -85,3 +85,7 @@ db/backups
 public/uploads/assignments/
 
 /public/uploads/stream-chat/
+
+# ZCode Sites stage + deploy tooling
+.zcode-site/
+.zcode-site.json

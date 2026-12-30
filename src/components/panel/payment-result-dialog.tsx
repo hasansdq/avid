@@ -87,7 +87,7 @@ export function PaymentResultDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         showCloseButton={false}
-        className="max-w-md gap-0 overflow-hidden rounded-[1.75rem] border-border bg-card/95 p-0 backdrop-blur-xl dark:bg-[#08110e]/95 [&>button]:z-10"
+        className="max-w-md gap-0 overflow-hidden rounded-[1.75rem] border-border bg-card/95 p-0 backdrop-blur-xl [&>button]:z-10"
       >
         {outcome === "success" ? (
           <SuccessView enrollments={enrollments} onClose={() => setOpen(false)} />
@@ -138,7 +138,7 @@ function SuccessView({
             className="absolute inset-0 rounded-3xl bg-emerald-400"
             aria-hidden
           />
-          <Check className="relative size-10 text-teal-950" strokeWidth={3} />
+          <Check className="relative size-10 text-panel-btn-fg" strokeWidth={3} />
         </motion.span>
       </div>
 
@@ -205,7 +205,7 @@ function SuccessView({
                   )}
                 >
                   {e.paymentStatus === "paid" ? (
-                    <Check className="size-4.5 text-teal-950" strokeWidth={3} />
+                    <Check className="size-4.5 text-panel-btn-fg" strokeWidth={3} />
                   ) : (
                     <Clock3 className="size-4 text-amber-600 dark:text-amber-300" />
                   )}
@@ -266,7 +266,7 @@ function SuccessView({
       <div className="relative flex flex-col gap-2 px-7 pb-7 pt-5 sm:flex-row">
         <Button
           onClick={onClose}
-          className="h-11 flex-1 rounded-2xl bg-gradient-to-l from-teal-400 to-emerald-500 text-sm font-black text-teal-950 shadow-xl shadow-teal-500/30 transition-all hover:scale-[1.01] hover:shadow-teal-400/40"
+          className="h-11 flex-1 rounded-2xl bg-panel-btn text-sm font-black text-panel-btn-fg transition-all"
         >
           <GraduationCap className="size-4.5" />
           مشاهده دوره‌های من
@@ -306,7 +306,7 @@ function PendingView({ onClose }: { onClose: () => void }) {
       </DialogDescription>
       <Button
         onClick={onClose}
-        className="relative mt-6 h-11 w-full rounded-2xl bg-gradient-to-l from-amber-400 to-orange-500 text-sm font-black text-amber-950 shadow-xl shadow-amber-500/30 transition-all hover:scale-[1.01]"
+        className="relative mt-6 h-11 w-full rounded-2xl bg-gradient-to-l from-amber-400 to-orange-500 text-sm font-black text-amber-950 shadow-xl shadow-amber-500/30 transition-all"
       >
         متوجه شدم
       </Button>
@@ -351,7 +351,7 @@ function FailedView({
       <div className="relative mt-6 flex w-full flex-col gap-2 sm:flex-row">
         <Button
           asChild
-          className="h-11 flex-1 rounded-2xl bg-gradient-to-l from-teal-400 to-emerald-500 text-sm font-black text-teal-950 shadow-xl shadow-teal-500/30 transition-all hover:scale-[1.01]"
+          className="h-11 flex-1 rounded-2xl bg-panel-btn text-sm font-black text-panel-btn-fg transition-all"
         >
           <Link href="/register">
             <RotateCcw className="size-4.5" />

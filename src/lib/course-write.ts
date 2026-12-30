@@ -29,9 +29,12 @@ export async function syncGroups(courseId: string, incoming: CourseGroupInput[])
   );
   const existingIds = new Set(existing.map((g) => g.id));
 
-  // — حذف گروه‌های حذف‌شده (با محافظِ فراگیر) —
+  // — حذف گروه‌های حذف‌شده (با محافظِ فراگیر و گروه‌های بایگانی‌شده) —
   for (const group of existing) {
     if (incomingIds.has(group.id)) continue;
+    // گروه بایگانی‌شده با ذخیره‌ی فرم استاد حذف نمی‌شود (مدیر از «گروه‌های
+    // بایگانی‌شده» پنل مدیریت فعال/حذفش می‌کند)
+    if (group.archived) continue;
     // فقط «فراگیران» جا اشغال می‌کنند؛ پیش‌ثبت‌نامِ پرداخت‌نشده مانع حذف
     // گروه نیست (با حذف گروه، پیوندش خنثی می‌شود و در تلاش بعدی، گروه تازه
     // انتخاب می‌شود)

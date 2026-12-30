@@ -135,7 +135,7 @@ interface TeacherFinanceData {
 
 /** کارت شیشه‌ای هماهنگ با بقیه‌ی پنل (کپی محلی از استایل داشبورد) */
 const CARD =
-  "rounded-2xl border border-foreground/[0.08] bg-card/85 p-4 shadow-xl shadow-black/[0.04] backdrop-blur-xl sm:p-6 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+  "rounded-[20px] border border-border bg-card p-4 sm:p-6";
 
 /** مبلغ تومانی با جداکننده‌ی هزارگان فارسی */
 function faAmount(n: number): string {
@@ -285,19 +285,6 @@ export function TeacherFinanceSection() {
 
   return (
     <section aria-label="مالی و درآمد (استاد)" className="space-y-4 sm:space-y-6">
-      {/* سربرگ */}
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 sm:mb-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="flex items-center gap-2 text-base font-black text-foreground sm:text-lg">
-            <Wallet className="size-5 text-amber-600 dark:text-amber-300" />
-            مالی و درآمد
-          </h2>
-          <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-            {data ? `${faDigits(data.sales.length)} فروش` : "…"}
-          </span>
-        </div>
-      </div>
-
       {denied ? (
         <DeniedNotice />
       ) : !data ? (
@@ -591,7 +578,7 @@ function ShabaCard({
               type="button"
               onClick={() => void save()}
               disabled={saving}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-4 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/20 transition-all hover:scale-[1.01] disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-panel-btn px-4 text-xs font-black text-panel-btn-fg transition-all disabled:opacity-60"
             >
               {saving ? (
                 <Loader2 className="size-4 animate-spin" />

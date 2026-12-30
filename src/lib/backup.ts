@@ -391,7 +391,9 @@ const RELATIONS: RelationEdge[] = [
   { parent: "exam", child: "examAttempt", field: "examId", action: "cascade", nullable: false },
   { parent: "examAttempt", child: "examAnswerFile", field: "attemptId", action: "cascade", nullable: false },
   { parent: "user", child: "examAttempt", field: "userId", action: "cascade", nullable: false },
-  { parent: "user", child: "certificate", field: "userId", action: "cascade", nullable: false },
+  // کاربر گواهینامه اختیاری است (گواهینامه‌ی بدون کاربر = بایگانی/چاپ دستی)؛
+  // حذف کاربر یا بازیابی بکاپ بدون کاربران، گواهینامه را نگه می‌دارد (SetNull).
+  { parent: "user", child: "certificate", field: "userId", action: "setnull", nullable: true },
   { parent: "course", child: "certificate", field: "courseId", action: "setnull", nullable: true },
   { parent: "user", child: "enrollment", field: "userId", action: "setnull", nullable: true },
   { parent: "courseGroup", child: "enrollment", field: "groupId", action: "setnull", nullable: true },

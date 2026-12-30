@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch, toastApiError } from "@/components/admin/api";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { btnGradient } from "@/components/admin/shared/styles";
 import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
@@ -55,7 +56,7 @@ interface MobileNavState {
 const SLOT_TITLES: Record<string, string> = {
   home: "خانه",
   account: "حساب کاربری",
-  call: "تماس با پشتیبانی",
+  call: "تماس با ما",
   samples: "نمونه سوال",
   videos: "ویدئوها",
 };
@@ -540,6 +541,18 @@ export function MobileNavModule() {
                         )}
                         آپلود SVG
                       </Button>
+                      <GalleryPickerButton
+                        onPick={(file) => {
+                          updateItem(item.slot, { icon: file.url });
+                          toast.success("آیکون از گالری درج شد.", {
+                            description: "برای اعمال در سایت، تغییرات را ذخیره کنید.",
+                          });
+                        }}
+                        categories={["image"]}
+                        label="از گالری"
+                        className="h-10 rounded-xl px-4 text-xs font-bold"
+                        disabled={uploadingSlot === item.slot}
+                      />
                       {mobileNavIconIsUrl(item.icon) ? (
                         <Badge
                           variant="outline"

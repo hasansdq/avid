@@ -13,9 +13,8 @@ import {
 } from "@/lib/exam-shuffle";
 
 import {
-  attemptDeadlineMs,
+  sheetTiming,
   buildAttemptMeta,
-  EXAM_SUBMIT_GRACE_MS,
   finalizeExpiredAttempt,
   effectiveAttemptMeta,
 } from "@/lib/exam-attempt";
@@ -63,7 +62,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     // ————— ادامه‌ی پاسخ‌برگه‌ی فعال —————
-    // برگه‌ی فعال همیشه قابل ادامه است؛ حتی اگر انتشار آزمون قطع شده،
+    // برگه‌ی فعال تا مهلت خودش قابل ادامه است؛ حتی اگر انتشار آزمون قطع شده،
     // بازه‌ی ورود بسته یا عضویت دوره/کلاس برداشته شده باشد — کاربر برگه را
     // به‌طور قانونی باز کرده و باید فرصت تمام کردنش را داشته باشد.
     // سوالات و تنظیمات از اسنپ‌شات خودِ برگه خوانده می‌شود (برگه‌های قدیمی
@@ -195,6 +194,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         // بازه‌ی ورود بسته شده و نوبت جدیدی در جریان نیست — داخل تراکنش هم
         // چک می‌شود تا شرایط مسابقه‌ای (race) دور نزند
         if (latest.startsAt && latest.startsAt.getTime() > Date.now()) throw new Error("ENTRY_WINDOW_CLOSED");
+        if (latest.mandatory && !latest.endsAt) throw new Error("MISSING_MANDATORY_END");
         if (latest.endsAt && latest.endsAt.getTime() <= Date.now())
           throw new Error("ENTRY_WINDOW_CLOSED");
         const count = await tx.examAttempt.count({ where });
@@ -219,12 +219,16 @@ export async function POST(req: NextRequest, { params }: Params) {
     // ————— مرز زمانی قطعی سرور —————
     // برگه‌ی فعالِ منقضی (پایان زمان + مهلت گذشته) دیگر قابل ادامه نیست؛
     // خودکار بسته می‌شود تا کاربر برای نوبت بعد آزاد شود. تایمر مدت آزمون
-    // از بازه‌ی ورود (startsAt/endsAt) جدا است و پایان بازه راه برگه را نمی‌بندد.
+    // فقط برای آزمون اختیاری از بازه‌ی ورود جدا است؛ در آزمون اجباری پایان بازه قطعی است.
     const attemptMeta = effectiveAttemptMeta(attempt);
     const snapshot = readExamSnapshot(attempt.examSnapshot);
-    const deadlineMs = attemptDeadlineMs(attempt, exam.durationMinutes);
-    if (deadlineMs !== null && Date.now() > deadlineMs + EXAM_SUBMIT_GRACE_MS) {
+    const timing = sheetTiming(attempt, exam);
+    const { deadlineMs } = timing;
+    if (deadlineMs !== null && timing.expired(Date.now())) {
       await finalizeExpiredAttempt(attempt.id, deadlineMs);
+      if (!await db.examAttempt.findFirst({ where: { id: attempt.id, finishedAt: { not: null } }, select: { id: true } })) {
+        return NextResponse.json({ error: "زمان آزمون تمام شده است؛ ثبت پاسخ‌های ذخیره‌شده انجام نشد. دوباره تلاش کنید." }, { status: 503 });
+      }
       return NextResponse.json(
         {
           error:
@@ -354,6 +358,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       {
         attemptId: attempt.id,
         startedAt: attempt.startedAt,
+        deadlineMs,
+        mandatoryEndMs: timing.mandatoryEndMs,
         answerFiles,
         uploadLimits,
         // پاسخ‌های ذخیره‌شده‌ی خودکار — برای بازیابی هنگام ادامه
@@ -386,7 +392,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    // بازه‌ی ورود بسته شده — نوبت جدید ممکن نیست؛ پاسخ‌برگه‌ی فعال قابل ادامه است
+    // بازه‌ی ورود بسته شده — نوبت جدید ممکن نیست.
+    if ((error as Error)?.message === "MISSING_MANDATORY_END") {
+      return NextResponse.json({ error: "برای این آزمون اجباری هنوز زمان پایان تعیین نشده است." }, { status: 409 });
+    }
     if ((error as Error)?.message === "ENTRY_WINDOW_CLOSED") {
       return NextResponse.json(
         {

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/user-auth";
+import { parseJsonField } from "@/lib/exam";
+import { finalizeExpiredAttempt, sheetTiming } from "@/lib/exam-attempt";
+import { hasEffectiveAnswer } from "@/lib/exam-deadline";
 
 /**
  * GET /api/panel/exams — آزمون‌های قابل مشاهده برای کاربر وارد‌شده:
@@ -130,7 +133,27 @@ export async function GET(req: NextRequest) {
 
     // سوابق شرکت این کاربر در همین آزمون‌ها (برای نمایش نمره)
     // همه‌ی نوبت‌ها برای محدودیت شرکت؛ فقط پاسخ‌برگه‌های ثبت‌شده در بخش نمره نمایش داده می‌شوند.
-    const examIds = [...exams.map((e) => e.id), ...historyExams.map((e) => e.id)];
+    // زمان قطعی سرور — پیش از هر چیز: مبنای تایمر معکوس و قانون آزمون اجباری
+    const serverNowMs = Date.now();
+
+    const examById = new Map([...exams, ...historyExams].map((e) => [e.id, e] as const));
+    const examIds = [...examById.keys()];
+    // فقط برگه‌های باز را بخوان؛ محتوای فایل‌ها به فهرست ارسال نمی‌شود.
+    if (examIds.length > 0) {
+      const sheets = await db.examAttempt.findMany({
+        where: { userId: session.id, examId: { in: examIds }, finishedAt: null },
+        select: { id: true, examId: true, startedAt: true, meta: true, examSnapshot: true },
+      });
+      for (const sheet of sheets) {
+        const exam = examById.get(sheet.examId);
+        if (!exam) continue;
+        const timing = sheetTiming(sheet, exam);
+        if (timing.deadlineMs !== null && timing.expired(serverNowMs)) {
+          await finalizeExpiredAttempt(sheet.id, timing.deadlineMs);
+        }
+      }
+    }
+
     const attempts =
       examIds.length > 0
         ? await db.examAttempt.findMany({
@@ -147,12 +170,11 @@ export async function GET(req: NextRequest) {
               totalPoints: true,
               hasEssay: true,
               finishedAt: true,
+              answers: true,
+              _count: { select: { answerFiles: true } },
             },
           })
         : [];
-
-    // زمان قطعی سرور — برای تایمر معکوس مقاوم در برابر اختلاف ساعت دستگاه
-    const serverNowMs = Date.now();
 
     const serializeExam = (
       e: (typeof exams)[number] & { courseLinks?: unknown[] },
@@ -179,14 +201,25 @@ export async function GET(req: NextRequest) {
       const notYetOpen =
         e.startsAt !== null && new Date(e.startsAt).getTime() > serverNowMs;
       // بازه‌ی ورود — پایان بازه رسیده و ورود «نوبت جدید» بسته است
-      // (پاسخ‌برگه‌ی فعال همیشه قابل ادامه است)
+      // (فقط برگه‌ای که هنوز منقضی نشده قابل ادامه است)
       const entryClosed =
-        e.endsAt !== null && new Date(e.endsAt).getTime() <= serverNowMs;
+        (e.mandatory && !e.endsAt) || (e.endsAt !== null && new Date(e.endsAt).getTime() <= serverNowMs);
       const examAttempts = attempts.filter((a) => a.examId === e.id);
       const finishedCount = examAttempts.filter(
         (a) => a.finishedAt !== null
       ).length;
       const hasActive = examAttempts.some((a) => a.finishedAt === null);
+      // ————— آزمون اجباری —————
+      // بازه بسته شده و کاربر آزمون را «نگذرانده» است: هیچ پاسخ‌برگه‌ی
+      // ثبت‌شده‌ای با حداقل یک پاسخ ندارد → به‌جای نمره «مهلت پایان یافت»
+      // نمایش داده می‌شود (پاسخ‌برگه‌های بازِ آزمون اجباری بالاتر بسته و
+      // تصحیح شده‌اند؛ پس فقط برگه‌های ثبت‌شده معیارند).
+      const mandatoryMissed =
+        e.mandatory === true &&
+        !!e.endsAt && entryClosed && !hasActive &&
+        !examAttempts.some(
+          (a) => a.finishedAt !== null && hasEffectiveAnswer(parseJsonField(a.answers, {}), a._count.answerFiles)
+        );
       return {
         id: e.id,
         title: e.title,
@@ -205,6 +238,11 @@ export async function GET(req: NextRequest) {
         entryClosed,
         attemptCount: examAttempts.length,
         activeAttempt: hasActive,
+        // آزمون اجباری — گذراندن آزمون در بازه‌ی مشخص‌شده الزامی است
+        mandatory: e.mandatory === true,
+        // true یعنی بازه بسته شده و کاربر بدون پاسخِ مؤثر مانده — به‌جای نمره
+        // «مهلت پایان یافت» نمایش داده می‌شود
+        mandatoryDeadlineMissed: mandatoryMissed,
         // آزمون «فقط سوابق»: شروع نوبت جدید ممکن نیست — صرفاً سوابق کاربر نمایش داده می‌شود
         historyOnly,
         published: e.published,
@@ -217,9 +255,9 @@ export async function GET(req: NextRequest) {
             finishedCount < e.maxAttempts &&
             examAttempts.length < e.maxAttempts
         ),
-        myAttempts: examAttempts.filter(
-          (a) => a.finishedAt !== null
-        ),
+        myAttempts: examAttempts
+          .filter((a) => a.finishedAt !== null)
+          .map(({ answers: _answers, _count: _files, ...rest }) => rest),
       };
     };
 

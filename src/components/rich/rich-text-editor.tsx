@@ -81,6 +81,7 @@ import {
   Minimize2,
   GripHorizontal,
   ImagePlus,
+  Images as ImagesIcon,
   Sigma,
   Check,
   ChevronDown,
@@ -143,6 +144,7 @@ import {
 import { cleanPastedHtml } from "@/lib/rich/word-paste";
 import { uploadWithProgress } from "@/lib/upload-client";
 import { useUploadUrl } from "@/components/admin/shared/upload-url-context";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
 import { cn } from "@/lib/utils";
 
@@ -1198,6 +1200,28 @@ export function RichTextEditor({
           if (f) void uploadImage(f);
         }}
       />
+
+      {/* درج تصویر از گالری فایل‌های سایت — فقط برای مدیر کل */}
+      {uploadUrl === "/api/admin/upload" ? (
+        <GalleryPickerButton
+          onPick={(file) => {
+            chain()
+              .setImage({
+                src: file.url,
+                alt: file.originalName || file.name || "تصویر",
+              })
+              .run();
+            toast.success("تصویر از گالری درج شد");
+          }}
+          categories={["image"]}
+          label=""
+          size="icon"
+          title="درج تصویر از گالری فایل‌های سایت"
+          icon={ImagesIcon}
+          className="size-8 rounded-lg p-0"
+          disabled={uploadingImage}
+        />
+      ) : null}
 
       <ToolBtn title="پاک‌سازی قالب‌بندی متن" onClick={() => chain().clearNodes().unsetAllMarks().run()}>
         <Eraser className="size-4" />

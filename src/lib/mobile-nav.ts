@@ -87,7 +87,7 @@ export function defaultMobileNavItems(
     },
     {
       slot: "call",
-      label: "تماس با پشتیبانی",
+      label: "تماس با ما",
       href: tel ? `tel:${tel}` : "",
       icon: "PhoneCall",
       sortOrder: 2,

@@ -105,7 +105,7 @@ const STATUS_META: Record<
 };
 
 const CARD =
-  "rounded-2xl border border-foreground/[0.08] bg-card/85 p-4 shadow-xl shadow-black/[0.04] backdrop-blur-xl sm:p-6 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+  "rounded-[20px] border border-border bg-card p-4 sm:p-6";
 
 export function PanelAssignmentsSection() {
   const [classes, setClasses] = React.useState<AssignmentClass[] | null>(null);
@@ -451,7 +451,7 @@ export function PanelAssignmentsSection() {
                           <Button
                             onClick={() => void handleSubmit(a)}
                             disabled={submitting === a.id}
-                            className="h-9 rounded-xl bg-gradient-to-l from-cyan-500 to-teal-600 px-5 text-xs font-black text-white hover:opacity-90"
+                            className="h-9 rounded-xl bg-panel-btn px-5 text-xs font-black text-panel-btn-fg hover:opacity-90"
                           >
                             {submitting === a.id ? (
                               <Loader2 className="size-4 animate-spin" />

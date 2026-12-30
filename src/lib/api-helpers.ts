@@ -80,6 +80,11 @@ export interface CourseGroupInput {
   schedule: string;
   capacity: number;
   sortOrder: number;
+  /**
+   * بایگانی گروه — فقط برای گروه‌های موجود (دارای id) معنا دارد؛ گروه
+   * بایگانی‌شده از فرم ثبت‌نام حذف می‌شود ولی ثبت‌نام‌هایش می‌مانند.
+   */
+  archived?: boolean;
 }
 
 /**
@@ -150,6 +155,8 @@ function parseGroups(
   if (raw.length > 20) return "حداکثر ۲۰ گروه برای هر دوره می‌توان تعریف کرد.";
 
   const groups: CourseGroupInput[] = [];
+  /** ترتیب گروه‌های فعال — گروه‌های بایگانی‌شده در شماره‌گذاری ترتیب نمی‌آیند */
+  let activeOrder = 0;
   for (let i = 0; i < raw.length; i++) {
     const g = raw[i];
     if (typeof g !== "object" || g === null) return "ساختار گروه‌های دوره نامعتبر است.";
@@ -162,12 +169,15 @@ function parseGroups(
         : null;
     if (title.length < 1 || title.length > 60)
       return `عنوان گروه ${faGroupNo(i)} باید ۱ تا ۶۰ نویسه باشد.`;
+    // بایگانی فقط برای گروهِ موجود پذیرفته می‌شود (گروهِ تازه‌ساخت بایگانی نمی‌شود)
+    const archived = !!id && (g as Record<string, unknown>).archived === true;
     groups.push({
       ...(id ? { id } : {}),
       title,
       schedule: schedule.slice(0, 120),
       capacity,
-      sortOrder: i,
+      sortOrder: archived ? i : activeOrder++,
+      ...(archived ? { archived: true } : {}),
     });
   }
   return groups;

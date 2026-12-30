@@ -15,8 +15,7 @@ import {
 } from "@/lib/exam-shuffle";
 
 import {
-  attemptDeadlineMs,
-  EXAM_SUBMIT_GRACE_MS,
+  sheetTiming,
   finalizeExpiredAttempt,
   effectiveAttemptMeta,
 } from "@/lib/exam-attempt";
@@ -60,7 +59,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     const exam = await db.exam
-      .findUnique({ where: { id }, select: { id: true, published: true, maxAttempts: true, shuffleOptions: true, showReviewResult: true, durationMinutes: true } })
+      .findUnique({ where: { id }, select: { id: true, published: true, maxAttempts: true, shuffleOptions: true, showReviewResult: true, durationMinutes: true, mandatory: true, endsAt: true } })
       .catch(() => null);
     if (!exam) {
       return NextResponse.json(
@@ -89,10 +88,13 @@ export async function POST(req: NextRequest, { params }: Params) {
     // مدت از اسنپ‌شات لحظه‌ی شروع همین برگه محاسبه می‌شود؛ پس از پایان زمان
     // + مهلت شبکه/بیدارشدن دستگاه، ثبت رد می‌شود و برگه با پاسخ‌های ذخیره‌شده
     // (معمولاً خالی) خودکار بسته می‌شود — ثبتِ دیرهنگام دیگر ممکن نیست.
-    const deadlineMs = attemptDeadlineMs(attempt, exam.durationMinutes);
-    const nowMs = Date.now();
-    if (deadlineMs !== null && nowMs > deadlineMs + EXAM_SUBMIT_GRACE_MS) {
+    const timing = sheetTiming(attempt, exam);
+    const { deadlineMs } = timing;
+    if (deadlineMs !== null && timing.expired(Date.now())) {
       await finalizeExpiredAttempt(attempt.id, deadlineMs);
+      if (!await db.examAttempt.findFirst({ where: { id: attempt.id, finishedAt: { not: null } }, select: { id: true } })) {
+        return NextResponse.json({ error: "زمان آزمون تمام شده است؛ ثبت پاسخ‌های ذخیره‌شده انجام نشد. دوباره تلاش کنید." }, { status: 503 });
+      }
       return NextResponse.json(
         {
           error:
@@ -156,17 +158,14 @@ export async function POST(req: NextRequest, { params }: Params) {
       answer: parseJsonField<QuestionAnswer>(q.answer, {}),
     }));
 
-    // تاریخ پایان — اگر ثبت کمی پس از پایان زمان رسیده (داخل مهلت)،
-    // روی خودِ مرز زمانی ثبت می‌شود نه لحظه‌ی دیررس
-    const finishedAt =
-      deadlineMs !== null && nowMs > deadlineMs
-        ? new Date(deadlineMs)
-        : new Date();
     const finalized = await db.$transaction(async (tx) => {
       // Lock the exam before checking already completed attempts (including legacy abandoned sheets).
       await tx.$executeRaw`UPDATE "Exam" SET "id" = "id" WHERE "id" = ${exam.id}`;
       const current = await tx.exam.findUnique({ where: { id: exam.id }, select: { maxAttempts: true } });
       if (!current || await tx.examAttempt.count({ where: { examId: exam.id, userId: session.id, finishedAt: { not: null } } }) >= current.maxAttempts) return null;
+      const nowMs = Date.now();
+      if (timing.expired(nowMs)) return "expired" as const;
+      const finishedAt = new Date(deadlineMs === null ? nowMs : Math.min(nowMs, deadlineMs));
       const locked = await tx.examAttempt.updateMany({ where: { id: attempt.id, userId: session.id, finishedAt: null }, data: { finishedAt } });
       if (!locked.count) return null;
       const files = await tx.examAnswerFile.findMany({ where: { attemptId: attempt.id }, select: answerFileSelect });
@@ -182,6 +181,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       const count = await tx.examAttempt.count({ where: { userId: session.id, examId: exam.id, finishedAt: { not: null } } });
       return { grade, updated, files, showCorrectAnswers: count >= current.maxAttempts };
     });
+    if (finalized === "expired") {
+      if (deadlineMs !== null) await finalizeExpiredAttempt(attempt.id, deadlineMs);
+      return NextResponse.json({ error: "زمان آزمون به پایان رسیده است؛ پاسخ‌های دیرهنگام پذیرفته نمی‌شوند." }, { status: 403 });
+    }
     if (!finalized) return NextResponse.json({ error: "پاسخ‌برگه قبلاً ثبت شده یا سقف دفعات شرکت تکمیل شده است." }, { status: 409 });
     const { grade, updated, files, showCorrectAnswers } = finalized;
 
@@ -223,7 +226,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         autoMax: grade.autoMax,
         totalPoints: grade.totalPoints,
         hasEssay: grade.hasEssay,
-        finishedAt,
+        finishedAt: updated.finishedAt,
         showCorrectAnswers: showReview && showCorrectAnswers,
         showReviewResult: showReview,
         review,

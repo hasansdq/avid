@@ -27,6 +27,7 @@ services:
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
       ADMIN_FORCE_RESET: ${ADMIN_FORCE_RESET:-0}
       BACKUP_DIR: /app/backups
+      BACKUP_KEEP: ${BACKUP_KEEP:-1}
     volumes:
       - avid_db:/app/data
       - avid_backups:/app/backups

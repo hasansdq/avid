@@ -17,10 +17,10 @@ import { signCertFileUrl, stripCertSig } from "@/lib/cert-files";
  * DELETE /api/admin/certificates/[id] — حذف گواهینامه (فایل آپلودشده هم از دیسک پاک می‌شود)
  *
  * PATCH بدنه: { code?, courseId?, note?, grade?, fileUrl? } — فقط فیلدهای ارسالی تغییر می‌کنند.
- *  · code: کد رهگیری دستی (حروف انگلیسی/رقم/خط تیره، ۳ تا ۴۰ نویسه، یکتا).
+ *  · code: شماره گواهینامه‌ی دستی (حروف انگلیسی/رقم/خط تیره، ۳ تا ۴۰ نویسه، یکتا).
  *  · courseId: دوره‌ی گواهینامه (اختیاری) — رشته‌ی خالی یا null یعنی «بدون دوره»؛
- *    عنوان دوره هم به‌روز می‌شود. اعتبارسنجی ثبت‌نام و تکراری‌بودن فقط هنگام
- *    تخصیص دوره‌ی جدید انجام می‌شود.
+ *    عنوان دوره هم به‌روز می‌شود. اعتبارسنجی ثبت‌نام و تکراری‌بودن فقط برای
+ *    گواهینامه‌های دارای کاربر و هنگام تخصیص دوره‌ی جدید انجام می‌شود.
  *  · fileUrl: فایل آپلودشده یا لینک مستقیم فایل (https://… / مسیر نسبی).
  */
 
@@ -71,12 +71,12 @@ export async function PATCH(
       courseTitle?: string;
     } = {};
 
-    // — کد رهگیری (ویرایش دستی) — قالب و یکتایی (به‌جز خود همین گواهینامه) —
+    // — شماره گواهینامه (ویرایش دستی) — قالب و یکتایی (به‌جز خود همین گواهینامه) —
     if ("code" in body) {
       const code = str(body.code);
       if (!CERT_MANUAL_CODE_RE.test(code)) {
         return bad(
-          "کد رهگیری باید ۳ تا ۴۰ نویسه از حروف انگلیسی، رقم و خط تیره باشد (مثلاً AVD-3F9A2B1C)."
+          "شماره گواهینامه باید ۳ تا ۴۰ نویسه از حروف انگلیسی، رقم و خط تیره باشد (مثلاً AVD-3F9A2B1C)."
         );
       }
       if (code !== existing.code) {
@@ -86,7 +86,7 @@ export async function PATCH(
         });
         if (clash) {
           return bad(
-            `کد رهگیری «${code}» قبلاً برای گواهینامه‌ی دیگری استفاده شده است.`
+            `شماره گواهینامه «${code}» قبلاً برای گواهینامه‌ی دیگری استفاده شده است.`
           );
         }
         data.code = code;
@@ -108,30 +108,33 @@ export async function PATCH(
         if (!course) return bad("دوره یافت نشد.", 404);
 
         if (courseId !== existing.courseId) {
-          // تخصیص دوره‌ی جدید — همان قواعد صدور: ثبت‌نام + نبود تکراری
-          const attended = await db.enrollment.findFirst({
-            where: {
-              userId: existing.userId,
-              course: course.title,
-              learnerList: true,
+          // تخصیص دوره‌ی جدید — همان قواعد صدور، فقط برای گواهینامه‌های دارای کاربر:
+          // ثبت‌نام کاربر در دوره + نبود تکراری (گواهینامه‌ی بدون کاربر = بایگانی آزاد)
+          if (existing.userId) {
+            const attended = await db.enrollment.findFirst({
+              where: {
+                userId: existing.userId,
+                course: course.title,
+                learnerList: true,
           status: { not: "archived" },
-            },
-            select: { id: true },
-          });
-          if (!attended) {
-            return bad(
-              "این کاربر در این دوره ثبت‌نام نکرده است؛ گواهینامه فقط برای دوره‌ای که کاربر در آن شرکت کرده صادر می‌شود."
-            );
-          }
-          const dup = await db.certificate.findFirst({
-            where: { userId: existing.userId, courseId: course.id, id: { not: id } },
-            select: { id: true, code: true },
-          });
-          if (dup) {
-            return bad(
-              `برای این کاربر در این دوره قبلاً گواهینامه صادر شده است (کد ${dup.code}).`,
-              409
-            );
+              },
+              select: { id: true },
+            });
+            if (!attended) {
+              return bad(
+                "این کاربر در این دوره ثبت‌نام نکرده است؛ گواهینامه فقط برای دوره‌ای که کاربر در آن شرکت کرده صادر می‌شود."
+              );
+            }
+            const dup = await db.certificate.findFirst({
+              where: { userId: existing.userId, courseId: course.id, id: { not: id } },
+              select: { id: true, code: true },
+            });
+            if (dup) {
+              return bad(
+                `برای این کاربر در این دوره قبلاً گواهینامه صادر شده است (شماره ${dup.code}).`,
+                409
+              );
+            }
           }
         }
         data.courseId = course.id;

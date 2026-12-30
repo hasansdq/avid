@@ -12,7 +12,7 @@ type Params = { params: Promise<{ id: string }> };
  * همان سوالات ساخته می‌شود: ردیف آزمون جدید (isBankCopy=true) + کپی کامل
  * سوالات — با پاسخ‌برگه‌های خالی، یعنی شرکت‌کنندگان می‌توانند از نو شروع کنند.
  *
- * body: { classId?: string } — کلاس هدف برگزاری (همان کلاس یا کلاس دیگر)؛
+ * body: { classId?: string, endsAt?: string } — کلاس هدف برگزاری (همان کلاس یا کلاس دیگر)؛
  * خالی/دسته‌نشده یعنی برگزاری برای همه‌ی کاربران (آزمون آزاد).
  */
 export async function POST(req: NextRequest, { params }: Params) {
@@ -31,8 +31,13 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const body = (await req.json().catch(() => null)) as {
       classId?: unknown;
+      endsAt?: unknown;
     } | null;
     const classId = str(body?.classId).trim();
+    const endsAt = origin.mandatory ? new Date(str(body?.endsAt)) : null;
+    if (endsAt && (!Number.isFinite(endsAt.getTime()) || endsAt.getTime() <= Date.now())) {
+      return bad("برای برگزاری دوبارهٔ آزمون اجباری، یک زمان پایان در آینده تعیین کنید.");
+    }
 
     // هدف کلاس باید واقعی باشد؛ خالی = برگزاری آزاد برای همه‌ی کاربران
     let targetClassId: string | null = null;
@@ -61,10 +66,11 @@ export async function POST(req: NextRequest, { params }: Params) {
           showReviewResult: origin.showReviewResult,
           published: true, // برگزاری تازه آماده‌ی شرکت است
           startsAt: null, // برگزاری تازه بی‌درنگ شروع می‌شود؛ زمان‌بندی جدید در ویرایش قابل تنظیم است
-          endsAt: null, // بازه‌ی ورود تازه در ویرایش قابل تنظیم است
+          endsAt,
           // تنظیمات هر سوال و مرور مجدد از آزمون بانکی کپی می‌شوند
           minSecondsPerQuestion: origin.minSecondsPerQuestion,
           allowReviewRestart: origin.allowReviewRestart,
+          mandatory: origin.mandatory,
           sortOrder: origin.sortOrder,
           isBankCopy: true,
           bankOriginId: origin.id,

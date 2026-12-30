@@ -1,8 +1,11 @@
 // Private, server-created snapshot. Never return the stored JSON to exam takers.
+import { EXAM_SUBMIT_GRACE_MS } from "./exam-deadline";
 import type { ExamQuestion } from "@prisma/client";
 
 export type ExamSnapshot = {
   durationMinutes: number;
+  /** null = optional; missing on pre-v15 snapshots. */
+  mandatoryEndMs?: number | null;
   allowBack: boolean;
   shuffleQuestions: boolean;
   shuffleOptions: boolean;
@@ -22,12 +25,13 @@ export function readExamSnapshot(value: string | null | undefined): ExamSnapshot
 }
 
 export function makeExamSnapshot(
-  exam: Omit<ExamSnapshot, "questions">,
+  exam: Omit<ExamSnapshot, "questions"> & { mandatory?: boolean; endsAt?: Date | null },
   questions: ExamQuestion[],
   legacy = false,
 ): ExamSnapshot {
   return {
     durationMinutes: exam.durationMinutes,
+    mandatoryEndMs: exam.mandatory && exam.endsAt ? exam.endsAt.getTime() : null,
     allowBack: exam.allowBack,
     shuffleQuestions: !legacy && exam.shuffleQuestions,
     shuffleOptions: !legacy && exam.shuffleOptions,
@@ -38,8 +42,7 @@ export function makeExamSnapshot(
   };
 }
 
-// Allow a short transport grace period for automatic submission, not extra advertised time.
-export const EXAM_SUBMIT_GRACE_MS = 30_000;
+export { EXAM_SUBMIT_GRACE_MS };
 export function isExamExpired(startedAt: Date, durationMinutes: number, now = Date.now(), graceMs = EXAM_SUBMIT_GRACE_MS) {
   return durationMinutes > 0 && now > startedAt.getTime() + durationMinutes * 60_000 + graceMs;
 }

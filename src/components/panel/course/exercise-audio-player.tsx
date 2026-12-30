@@ -93,7 +93,7 @@ export function ExerciseAudioPlayer({
         onClick={toggle}
         disabled={failed}
         aria-label={playing ? "توقف پخش" : "پخش فایل صوتی"}
-        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-lg shadow-teal-500/25 transition-transform hover:scale-105 active:scale-95 disabled:opacity-40 dark:from-teal-400 dark:to-emerald-500"
+        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-500 to-emerald-600 text-white transition-transform hover:scale-105 active:scale-95 disabled:opacity-40 dark:from-teal-400 dark:to-emerald-500"
       >
         {playing ? <Pause className="size-5" /> : <Play className="size-5 -scale-x-100" />}
       </button>

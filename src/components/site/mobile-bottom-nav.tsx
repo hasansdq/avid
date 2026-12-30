@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
  *    منو، فرورفتگی همیشه دایره‌ای می‌ماند.
  *  • دکمه‌ی مرکزی برجسته: آیتمی که در «جایگاه وسط» (sortOrder=2) قرار دارد
  *    به‌صورت دایره‌ی گرادیانی در فرورفتگی و کمی بالاتر از سطح منو رندر
- *    می‌شود — به‌طور پیش‌فرض «تماس با پشتیبانی» با آیکون تماس تلفنی و
+ *    می‌شود — به‌طور پیش‌فرض «تماس با ما» با آیکون تماس تلفنی و
  *    لینک استاندارد tel: است. همه‌ی دکمه‌ها (حتی دکمه‌ی وسط) از ماژول
  *    «تنظیمات منوی موبایل» قابل جابجایی و ویرایش‌اند: متن، لینک و آیکون
  *    (کلید رجیستری یا SVG آپلودی).
@@ -250,6 +250,12 @@ export function MobileBottomNav({ items }: { items: MobileNavItemData[] }) {
 
   if (isStreamRoom || isCoursePage) return null;
 
+  // — پنل کاربران: همین منو با ظاهر تختِ هم‌رنگ پنل (بدون منوی تکراری)؛
+  //   آیتم‌ها، مسیرها و شماره‌ی تماس همان تنظیمات فعلی منوی موبایل است —
+  if (pathname === "/panel") {
+    return <PanelBottomBar items={sorted.filter((i) => i.href.trim() !== "")} />;
+  }
+
   const d = barPath(width, notched);
   const mask = shapeMask(d, width);
 
@@ -363,6 +369,107 @@ export function MobileBottomNav({ items }: { items: MobileNavItemData[] }) {
           {/* ————— دکمه‌ی برجسته‌ی وسط — در فرورفتگی، کمی بالاتر از سطح منو ————— */}
           {centerItem ? renderCenter(centerItem) : null}
         </div>
+      </div>
+    </nav>
+  );
+}
+
+/**
+ * PanelBottomBar — نوار پایین تختِ صفحه‌ی پنل کاربران (/panel).
+ *
+ * همان آیتم‌های منوی موبایل (متن، مسیر، آیکون و شماره‌ی تماس از تنظیمات فعلی)
+ * با ظاهر هم‌رنگ تم پنل: حاشیه‌ی ۱ پیکسل، زمینه‌ی کارت، ارتفاع ۶۴px و احترام به
+ * فضای امن پایین (iOS). آیتمِ مسیر فعال (/panel) با رنگ برند پنل برجسته می‌شود.
+ * این شاخه در خودِ MobileBottomNav رندر می‌شود تا منوی تکراری ساخته نشود.
+ */
+function PanelBottomBar({ items }: { items: MobileNavItemData[] }) {
+  const pathname = usePathname();
+
+  return (
+    <nav
+      aria-label="منوی موبایل"
+      className="fixed inset-x-0 bottom-0 z-[46] border-t border-border bg-card/95 backdrop-blur-md md:hidden"
+    >
+      <div
+        className="mx-auto flex w-full max-w-md items-stretch px-2 pt-1.5"
+        style={{
+          height: "calc(64px + env(safe-area-inset-bottom, 0px))",
+          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.375rem)",
+        }}
+      >
+        {items.map((item) => {
+          const kind = mobileNavHrefKind(item.href);
+          const active =
+            kind === "internal" &&
+            (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
+          const className = cn(
+            "group flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            !active && "transition-colors"
+          );
+          const inner = (
+            <>
+              <span
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-full transition-colors duration-300",
+                  active && "bg-panel-btn/15"
+                )}
+              >
+                <NavIcon
+                  icon={item.icon}
+                  className={cn(
+                    "size-5 transition-colors duration-300",
+                    mobileNavIconIsUrl(item.icon)
+                      ? active
+                        ? "opacity-100"
+                        : "opacity-75 group-hover:opacity-100"
+                      : active
+                        ? "text-panel-brand"
+                        : "text-muted-foreground group-hover:text-foreground"
+                  )}
+                  strokeWidth={active ? 2.4 : 2}
+                />
+              </span>
+              <span
+                className={cn(
+                  "w-full truncate text-center text-[0.6rem] leading-4 transition-colors duration-300",
+                  active
+                    ? "font-black text-panel-brand"
+                    : "font-semibold text-muted-foreground"
+                )}
+              >
+                {item.label}
+              </span>
+            </>
+          );
+
+          if (kind === "tel" || kind === "external") {
+            return (
+              <a
+                key={item.slot}
+                href={item.href}
+                aria-label={item.label}
+                title={item.label}
+                {...(kind === "external"
+                  ? { target: "_blank", rel: "noreferrer" }
+                  : {})}
+                className={className}
+              >
+                {inner}
+              </a>
+            );
+          }
+          return (
+            <Link
+              key={item.slot}
+              href={item.href}
+              aria-label={item.label}
+              aria-current={active ? "page" : undefined}
+              className={className}
+            >
+              {inner}
+            </Link>
+          );
+        })}
       </div>
     </nav>
   );

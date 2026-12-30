@@ -100,7 +100,7 @@ import { useKeepAwake } from "@/lib/keep-awake";
 
 /** کارت شیشه‌ای هماهنگ با بقیه‌ی پنل */
 const CARD =
-  "rounded-2xl border border-foreground/[0.08] bg-card/85 p-4 shadow-xl shadow-black/[0.04] backdrop-blur-xl sm:p-6 dark:border-white/[0.08] dark:bg-[#08110e]/70 dark:shadow-black/20";
+  "rounded-[20px] border border-border bg-card p-4 sm:p-6";
 
 /** به‌هم‌ریختن قطعی (برای سوال مرتب‌کردنی) — بر اساس شناسه‌ی سوال */
 function seededShuffle(length: number, seed: string): number[] {
@@ -459,16 +459,6 @@ export function ExamsSection() {
 
   return (
     <section aria-label="آزمون‌ها">
-      <div className="mb-3 flex items-center justify-between gap-2 sm:mb-4">
-        <h2 className="flex items-center gap-2 text-base font-black text-foreground sm:text-lg">
-          <ClipboardCheck className="size-5 text-teal-600 dark:text-teal-300" />
-          آزمون‌ها
-        </h2>
-        <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.6rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-          {faDigits(exams?.length ?? 0)} آزمون
-        </span>
-      </div>
-
       {loading ? (
         <div className={cn(CARD, "flex items-center gap-3 py-8")}>
           <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -619,7 +609,7 @@ export function ExamsSection() {
               type="button"
               disabled={starting}
               onClick={() => void startPasswordExam()}
-              className="rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 font-black text-teal-950 shadow-lg shadow-teal-500/25 hover:shadow-teal-400/40"
+              className="rounded-xl bg-panel-btn font-black text-panel-btn-fg"
             >
               {starting ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -809,15 +799,11 @@ function ExamCard({
             {faDigits(exam.durationMinutes)} دقیقه
           </span>
         ) : null}
-        {exam.allowBack === false ? (
-          <span
-            className="flex items-center gap-1.5 text-amber-600 dark:text-amber-300"
-            title="در این آزمون امکان بازگشت به سوالات قبلی وجود ندارد"
-          >
-            <Ban className="size-3.5" />
-            بدون بازگشت به سوال قبلی
-          </span>
-        ) : null}
+        {/* تعداد نوبت شرکت — با همان فونت و رنگ تعداد سوال */}
+        <span className="flex items-center gap-1.5">
+          <Repeat className="size-3.5" />
+          {faDigits(exam.attemptCount)} از {faDigits(exam.maxAttempts)} نوبت شرکت
+        </span>
         {/* پایان بازه‌ی ورود — پیش از بسته شدن، به کاربر اعلام می‌شود */}
         {exam.endsAt && !exam.entryClosed ? (
           <span
@@ -830,8 +816,20 @@ function ExamCard({
         ) : null}
       </div>
 
-      {/* آخرین نتیجه — نمره با فونت درشت و رنگ متمایز */}
-      {last ? (
+      {/* آخرین نتیجه — نمره با فونت درشت و رنگ متمایز؛ در آزمون اجباریِ
+          مهلت‌گذشته‌ای که کاربر پاسخِ مؤثری نداشته، به‌جای نمره
+          «مهلت پایان یافت» نمایش داده می‌شود */}
+      {exam.mandatoryDeadlineMissed ? (
+        <div
+          className="flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/[0.05] px-3 py-2 dark:border-amber-400/20 dark:bg-amber-400/[0.04]"
+          role="note"
+        >
+          <CalendarClock className="size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+          <span className="text-xs font-black leading-5 text-amber-700 dark:text-amber-300">
+            مهلت پایان یافت
+          </span>
+        </div>
+      ) : last ? (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/25 bg-teal-500/[0.05] px-3 py-2 dark:border-teal-400/20 dark:bg-teal-400/[0.04]">
           <Award className="size-5 text-teal-600 dark:text-teal-300" />
           <span className="flex items-baseline gap-1.5">
@@ -875,11 +873,6 @@ function ExamCard({
         </div>
       ) : null}
 
-      <p className="text-xs font-bold text-muted-foreground">
-        {faDigits(exam.attemptCount)} از {faDigits(exam.maxAttempts)} نوبت شرکت
-        {!past && (exhausted && !entryLocked ? " — تعداد دفعات مجاز به پایان رسیده است." : exam.activeAttempt ? " — پاسخ‌برگه‌ی فعال دارید؛ پاسخ‌های ذخیره‌شده با «ادامه آزمون» بازیابی می‌شود." : "")}
-      </p>
-
       {/* ————— کارت گذشته: راهنمای وضعیت به‌جای دکمه‌ی اقدام ————— */}
       {past ? (
         <div
@@ -888,9 +881,7 @@ function ExamCard({
         >
           <History className="size-3.5 shrink-0" />
           {exam.historyOnly
-            ? exam.published === false
-              ? "انتشار این آزمون توسط مدیر قطع شده است؛ سوابق شرکت شما محفوظ است."
-              : "دسترسی شما به این آزمون پایان یافته است؛ سوابق شرکت شما محفوظ است."
+            ? "دسترسی شما به این آزمون پایان یافته است؛ سوابق شرکت شما محفوظ است."
             : exam.activeAttempt
               ? "بازه‌ی ورود به پایان رسیده اما پاسخ‌برگه‌ی فعال شما باز است و می‌توانید آن را کامل کنید."
               : exam.entryClosed
@@ -924,7 +915,7 @@ function ExamCard({
             type="button"
             disabled={starting || exhausted || exam.questionCount === 0}
             onClick={() => onLocked(exam)}
-            className="h-10 flex-1 rounded-xl bg-gradient-to-l from-amber-400 to-amber-600 text-xs font-black text-amber-950 shadow-lg shadow-amber-500/20 hover:shadow-amber-400/30"
+            className="h-10 flex-1 rounded-xl bg-panel-btn text-xs font-black text-panel-btn-fg"
           >
             <KeyRound className="size-4" />
             {exhausted ? "سقف دفعات تکمیل شده" : "ورود با رمز"}
@@ -934,7 +925,7 @@ function ExamCard({
             type="button"
             disabled={starting || exhausted || exam.questionCount === 0}
             onClick={() => onStart(exam)}
-            className="h-10 flex-1 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/25 hover:shadow-teal-400/40"
+            className="h-10 flex-1 rounded-xl bg-panel-btn text-xs font-black text-panel-btn-fg"
           >
             <ClipboardCheck className="size-4" />
             {exhausted ? "سقف دفعات تکمیل شده" : exam.activeAttempt ? "ادامه آزمون" : exam.myAttempts.length > 0 ? "شرکت مجدد" : "شروع آزمون"}
@@ -1148,8 +1139,8 @@ export function ExamPlayer({
     saveTimer.current = setTimeout(() => {
       saveTimer.current = null;
       void persistAnswers();
-    }, 1500);
-  }, [persistAnswers]);
+    }, start.mandatoryEndMs != null ? 350 : 1500);
+  }, [persistAnswers, start.mandatoryEndMs]);
 
   /** ذخیره‌ی فوری — هنگام جابه‌جایی بین سوالات یا خروج از پلیر */
   const flushSave = React.useCallback(() => {
@@ -1224,6 +1215,7 @@ export function ExamPlayer({
   }, [hasRestored]);
 
   const [submitting, setSubmitting] = React.useState(false);
+  const autoSubmitFired = React.useRef(false);
   const submitLock = React.useRef(false);
   React.useEffect(() => {
     if (phase === "result") return;
@@ -1311,6 +1303,11 @@ export function ExamPlayer({
         error?: string;
       } | null;
       if (!res.ok) {
+        if (autoSubmitFired.current && (res.status === 403 || res.status === 409)) {
+          toast.warning(data?.error ?? "زمان آزمون تمام شده است. وضعیت برگه را در فهرست آزمون‌ها بررسی کنید.");
+          onClose();
+          return;
+        }
         throw new Error(data?.error ?? "خطا در ثبت پاسخ‌ها.");
       }
       setResult(data as unknown as PanelExamResult);
@@ -1328,7 +1325,7 @@ export function ExamPlayer({
       submitLock.current = false;
       setSubmitting(false);
     }
-  }, [exam.id, start.attemptId, submitting, onFinished, draftKey]);
+  }, [exam.id, start.attemptId, submitting, onFinished, onClose, draftKey]);
 
   // شمارش معکوس (در صورت محدودیت زمانی) + ثبت خودکار در پایان.
   // ساعت مقاوم: اختلاف سرور/دستگاه یک‌بار محاسبه می‌شود تا ساعت کجِ دستگاه
@@ -1337,11 +1334,12 @@ export function ExamPlayer({
     typeof start.serverNowMs === "number" ? start.serverNowMs - Date.now() : 0
   );
   React.useEffect(() => {
-    if (exam.durationMinutes <= 0) return;
-    const deadline =
-      new Date(start.startedAt).getTime() +
-      exam.durationMinutes * 60000 +
-      3000;
+    const end = start.deadlineMs === undefined
+      ? (exam.durationMinutes > 0 ? new Date(start.startedAt).getTime() + exam.durationMinutes * 60_000 : null)
+      : start.deadlineMs;
+    if (end === null) return;
+    // مهلت ارسال شبکه نباید به پایان قطعی آزمون اجباری اضافه شود.
+    const deadline = start.mandatoryEndMs == null ? end + 3000 : Math.min(end + 3000, start.mandatoryEndMs);
     const tick = () => {
       const left = Math.max(
         0,
@@ -1352,11 +1350,16 @@ export function ExamPlayer({
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [exam.durationMinutes, start.startedAt]);
+  }, [exam.durationMinutes, start.startedAt, start.deadlineMs, start.mandatoryEndMs]);
 
   React.useEffect(() => {
-    if (secondsLeft === 0 && phase === "exam" && !uploadBusy) {
-      toast.warning("زمان آزمون تمام شد؛ پاسخ‌ها به‌صورت خودکار ثبت شد.");
+    if (start.mandatoryEndMs != null && secondsLeft === 2 && phase === "exam") flushSave();
+  }, [start.mandatoryEndMs, secondsLeft, phase, flushSave]);
+
+  React.useEffect(() => {
+    if (secondsLeft === 0 && phase === "exam" && !uploadBusy && !autoSubmitFired.current) {
+      autoSubmitFired.current = true;
+      toast.warning("زمان آزمون تمام شد؛ در حال بررسی وضعیت پاسخ‌برگه…");
       void submit();
     }
   }, [secondsLeft, phase, submit, uploadBusy]);
@@ -1409,8 +1412,8 @@ export function ExamPlayer({
       {/* ————— نوار بالای پلیر ————— */}
       <header className="sticky top-0 z-10 border-b border-foreground/[0.08] bg-background/95 px-4 py-3 backdrop-blur-md dark:border-white/[0.08]">
         <div className="mx-auto flex max-w-3xl items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-lg shadow-teal-500/25">
-            <ClipboardCheck className="size-5 text-teal-950" strokeWidth={2.2} />
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600">
+            <ClipboardCheck className="size-5 text-panel-btn-fg" strokeWidth={2.2} />
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-black text-foreground">
@@ -1524,7 +1527,7 @@ export function ExamPlayer({
                     className={cn(
                       "flex size-8 items-center justify-center rounded-lg text-xs font-black tabular-nums transition-all",
                       i === current
-                        ? "bg-gradient-to-br from-teal-400 to-emerald-600 text-teal-950 shadow-md shadow-teal-500/25"
+                        ? "bg-gradient-to-br from-teal-400 to-emerald-600 text-panel-btn-fg"
                         : isAnswered(question)
                           ? "bg-teal-500/15 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300"
                           : "bg-foreground/[0.05] text-muted-foreground dark:bg-white/[0.05]",
@@ -1599,7 +1602,7 @@ export function ExamPlayer({
                     // ذخیره‌ی پاسخ‌ها هنگام رفتن به سوال بعدی — پیش‌نیاز ادامه‌ی آزمون
                     goTo(Math.min(questions.length - 1, current + 1));
                   }}
-                  className="rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 font-black text-teal-950 shadow-lg shadow-teal-500/25 hover:shadow-teal-400/40"
+                  className="rounded-xl bg-panel-btn font-black text-panel-btn-fg"
                 >
                   {/* شمارش معکوس حداقل‌زمان روی خود دکمه‌ی بعدی */}
                   {minSeconds > 0 && qLockLeft > 0 ? (
@@ -1622,7 +1625,7 @@ export function ExamPlayer({
                     setReviewMode(true);
                     goTo(0);
                   }}
-                  className="rounded-xl bg-gradient-to-l from-violet-400 to-violet-600 font-black text-violet-950 shadow-lg shadow-violet-500/25 hover:shadow-violet-400/40"
+                  className="rounded-xl bg-panel-btn font-black text-panel-btn-fg"
                 >
                   <Repeat className="size-4" />
                   مرور دوباره از سوال اول
@@ -1632,7 +1635,7 @@ export function ExamPlayer({
                 type="button"
                 disabled={uploadBusy}
                 onClick={() => setConfirmOpen(true)}
-                className="ms-auto rounded-xl bg-gradient-to-l from-violet-400 to-violet-600 font-black text-violet-950 shadow-lg shadow-violet-500/25 hover:shadow-violet-400/40"
+                className="ms-auto rounded-xl bg-panel-btn font-black text-panel-btn-fg"
               >
                 <ClipboardCheck className="size-4" />
                 ثبت نهایی پاسخ‌ها
@@ -1688,7 +1691,7 @@ export function ExamPlayer({
               type="button"
               disabled={submitting}
               onClick={() => void submit()}
-              className="rounded-xl bg-gradient-to-l from-violet-400 to-violet-600 font-black text-violet-950 shadow-lg shadow-violet-500/25"
+              className="rounded-xl bg-panel-btn font-black text-panel-btn-fg"
             >
               {submitting ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -1801,7 +1804,7 @@ function QuestionView({
                   )}
                 >
                   {active ? (
-                    <CheckCircle2 className="size-3 text-teal-950" />
+                    <CheckCircle2 className="size-3 text-panel-btn-fg" />
                   ) : null}
                 </span>
                 <span className="min-w-0 flex-1">

@@ -7,9 +7,14 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * همگام‌سازی گروه‌های زمان‌بندی دوره —
- *  • گروه‌های دارای id → به‌روزرسانی درجا (جای ثبت‌نام‌ها حفظ می‌شود)
+ *  • گروه‌های دارای id → به‌روزرسانی درجا (جای ثبت‌نام‌ها حفظ می‌شود)؛
+ *    پرچم «بایگانی» هم همین‌جا ثبت/برداشته می‌شود
  *  • گروه‌های بدون id → ایجاد جدید
  *  • گروه‌های حذف‌شده از فرم → فقط در صورت نداشتن ثبت‌نام فعال حذف می‌شوند
+ *  • گروه‌های بایگانی‌شده‌ای که در فرم نیستند → دست‌نخورده می‌مانند
+ *    (پنجره‌ی ویرایش دوره گروه‌های بایگانی‌شده را نشان نمی‌دهد و حذفشان
+ *    از فرم به معنای حذف واقعی نیست؛ فعال‌سازی دوباره از «گروه‌های
+ *    بایگانی‌شده» انجام می‌شود)
  */
 async function syncGroups(courseId: string, incoming: CourseGroupInput[]) {
   const existing = await db.courseGroup.findMany({
@@ -21,9 +26,11 @@ async function syncGroups(courseId: string, incoming: CourseGroupInput[]) {
   );
   const existingIds = new Set(existing.map((g) => g.id));
 
-  // — حذف گروه‌های حذف‌شده (با محافظِ ثبت‌نام فعال) —
+  // — حذف گروه‌های حذف‌شده (با محافظِ ثبت‌نام فعال و گروه‌های بایگانی‌شده) —
   for (const group of existing) {
     if (incomingIds.has(group.id)) continue;
+    // گروه بایگانی‌شده در فرم نیست ولی باید بماند (فقط از دید پنجره‌ی ویرایش خارج شده است)
+    if (group.archived) continue;
     const active = await db.enrollment.count({
       where: { groupId: group.id, status: { not: "archived" } },
     });
@@ -36,7 +43,7 @@ async function syncGroups(courseId: string, incoming: CourseGroupInput[]) {
     await db.courseGroup.delete({ where: { id: group.id } });
   }
 
-  // — به‌روزرسانی گروه‌های موجود —
+  // — به‌روزرسانی گروه‌های موجود (عنوان/زمان‌بندی/ظرفیت/ترتیب + بایگانی) —
   for (const g of incoming) {
     if (!g.id || !existingIds.has(g.id)) continue;
     await db.courseGroup.update({
@@ -46,6 +53,8 @@ async function syncGroups(courseId: string, incoming: CourseGroupInput[]) {
         schedule: g.schedule,
         capacity: g.capacity,
         sortOrder: g.sortOrder,
+        // حضور گروه در فرمِ ویرایش = فعال؛ archived:true یعنی بایگانی از همین فرم
+        archived: g.archived === true,
       },
     });
   }
@@ -60,6 +69,7 @@ async function syncGroups(courseId: string, incoming: CourseGroupInput[]) {
         schedule: g.schedule,
         capacity: g.capacity,
         sortOrder: g.sortOrder,
+        archived: g.archived === true,
       },
     });
   }

@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
     for (const a of unfinished) {
       const examRow = exams.find((e) => e.id === a.examId);
       if (!examRow) continue;
-      if (!isAttemptExpired(a, examRow.durationMinutes, nowMs)) {
+      if (!isAttemptExpired(a, examRow, nowMs)) {
         activeMap.set(a.examId, (activeMap.get(a.examId) ?? 0) + 1);
       }
     }
@@ -104,6 +104,7 @@ export async function POST(req: NextRequest) {
           endsAt: data.endsAt,
           minSecondsPerQuestion: data.minSecondsPerQuestion,
           allowReviewRestart: data.allowReviewRestart,
+          mandatory: data.mandatory,
           published: data.published,
         },
       });

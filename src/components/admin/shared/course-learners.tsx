@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Archive,
   ArrowRight,
   Banknote,
   CalendarClock,
@@ -93,6 +94,8 @@ interface LearnerGroupInfo {
   schedule: string;
   capacity: number;
   enrolledCount: number;
+  /** بایگانی‌شده — فقط برای نمایش فراگرانش؛ افزودن فراگیر جدید به آن ممکن نیست */
+  archived?: boolean;
 }
 
 interface LearnersData {
@@ -257,9 +260,17 @@ const METHOD_LABELS: Record<string, string> = {
 
 export function CourseLearnersPage({
   course,
+  focusGroupId = null,
   onBack,
 }: {
   course: CourseWithUsage;
+  /**
+   * گروهِ کانونی — وقتی از «گروه‌های بایگانی‌شده» گزینه‌ی «مدیریت فراگیران»
+   * انتخاب می‌شود، فقط فراگیران همین گروه نمایش داده می‌شوند (حذف از لیست،
+   * وضعیت پرداخت و اقساط همچنان قابل ویرایش است). با «نمایش همه‌ی گروه‌ها»
+   * فیلتر برداشته می‌شود.
+   */
+  focusGroupId?: string | null;
   onBack: () => void;
 }) {
   const [data, setData] = useState<LearnersData | null>(null);
@@ -268,6 +279,8 @@ export function CourseLearnersPage({
   const [installmentsOf, setInstallmentsOf] =
     useState<EnrollmentWithInstallments | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  /** فیلتر گروه — از focusGroupId شروع می‌شود و توسط کاربر قابل رفع است */
+  const [focusGroup, setFocusGroup] = useState<string | null>(focusGroupId);
 
   const load = useCallback(async () => {
     try {
@@ -288,7 +301,11 @@ export function CourseLearnersPage({
     load();
   }, [load]);
 
-  const learners = useMemo(() => data?.learners ?? [], [data]);
+  const learners = useMemo(() => {
+    const all = data?.learners ?? [];
+    // فیلتر گروهِ کانونی (از «گروه‌های بایگانی‌شده») — فقط فراگیران همان گروه
+    return focusGroup ? all.filter((e) => e.groupId === focusGroup) : all;
+  }, [data, focusGroup]);
   const pending = useMemo(() => data?.pending ?? [], [data]);
 
   /** افزودن/حذف دستی به/از «لیست فراگیران» — PUT /api/admin/enrollments/[id] */
@@ -371,8 +388,16 @@ export function CourseLearnersPage({
   const TypeIcon = type.icon;
 
   const capacityInfo = data?.course;
+  // گروه‌های فعال (غیر بایگانی) — ستون «گروه» و ظرفیت بر همین اساس است؛
+  // گروه‌های بایگانی‌شده همچنان با نشان خودشان در ردیف فراگیر دیده می‌شوند
+  const activeGroups = (capacityInfo?.groups ?? []).filter((g) => !g.archived);
+  const archivedGroups = (capacityInfo?.groups ?? []).filter((g) => g.archived);
   const grouped =
-    capacityInfo && capacityInfo.groups.length > 0 && course.type !== "online";
+    (capacityInfo?.groups.length ?? 0) > 0 && course.type !== "online";
+  const focusGroupInfo = focusGroup
+    ? (capacityInfo?.groups ?? []).find((g) => g.id === focusGroup) ?? null
+    : null;
+  const allLearnersCount = data?.learners.length ?? 0;
 
   return (
     <div className="space-y-6">
@@ -415,19 +440,29 @@ export function CourseLearnersPage({
         <Badge className="gap-1 rounded-full border-0 bg-teal-500/15 px-2.5 py-1 text-[0.65rem] font-black text-teal-700 dark:bg-teal-400/15 dark:text-teal-300">
           <Users className="size-3" />
           {faDigits(learners.length)} فراگیر
+          {focusGroup ? ` (از ${faDigits(allLearnersCount)})` : ""}
         </Badge>
         <Badge
           variant="outline"
           className="rounded-full border-foreground/15 bg-foreground/[0.04] px-2.5 py-1 text-[0.65rem] font-bold text-muted-foreground"
         >
           {grouped
-            ? `ظرفیت گروه‌ها: ${faDigits(
-                capacityInfo?.groups.reduce((s, g) => s + g.capacity, 0) ?? 0
+            ? `ظرفیت گروه‌های فعال: ${faDigits(
+                activeGroups.reduce((s, g) => s + g.capacity, 0)
               )} نفر`
             : capacityInfo && capacityInfo.capacity > 0
               ? `ظرفیت: ${faDigits(capacityInfo.capacity)} نفر`
               : "ظرفیت: بدون محدودیت"}
         </Badge>
+        {archivedGroups.length > 0 ? (
+          <Badge
+            className="gap-1 rounded-full border-0 bg-slate-500/15 px-2.5 py-1 text-[0.65rem] font-black text-slate-700 dark:bg-slate-400/15 dark:text-slate-200"
+            title={`${faDigits(archivedGroups.length)} گروه بایگانی‌شده: ${archivedGroups.map((g) => g.title).join("، ")}`}
+          >
+            <Archive className="size-3" />
+            {faDigits(archivedGroups.length)} گروه بایگانی‌شده
+          </Badge>
+        ) : null}
         {pending.length > 0 ? (
           <Badge className="gap-1 rounded-full border-0 bg-amber-500/15 px-2.5 py-1 text-[0.65rem] font-black text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
             <Hourglass className="size-3" />
@@ -436,15 +471,59 @@ export function CourseLearnersPage({
         ) : null}
       </div>
 
+      {/* — فیلتر گروهِ کانونی (از «گروه‌های بایگانی‌شده») — */}
+      {focusGroup ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-400/30 bg-slate-500/[0.06] px-3.5 py-2.5 dark:border-slate-400/25 dark:bg-slate-400/[0.08]">
+          <p className="flex items-center gap-1.5 text-xs font-bold leading-6 text-slate-700 dark:text-slate-200">
+            <Archive className="size-4 shrink-0" aria-hidden />
+            {focusGroupInfo?.archived ? "گروه بایگانی‌شده" : "گروه"}:{" "}
+            <span className="font-black">{focusGroupInfo?.title ?? "—"}</span>
+            <span className="font-semibold text-muted-foreground">
+              — فقط فراگیران این گروه نمایش داده می‌شوند (ویرایش پرداخت، وضعیت و
+              حذف از لیست ممکن است؛ افزودن فراگیر جدید به گروه بایگانی‌شده نیست).
+            </span>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setFocusGroup(null)}
+            className="h-9 rounded-xl px-3 text-xs font-bold"
+          >
+            نمایش همه‌ی گروه‌ها
+          </Button>
+        </div>
+      ) : null}
+
       {/* — جدول فراگیران — */}
       {loading && !data ? (
         <TableSkeleton rows={5} cols={6} />
       ) : learners.length === 0 ? (
         <EmptyState
           icon={Users}
-          title="هنوز فراگیری برای این دوره ثبت نشده است"
-          description="با دکمه‌ی «افزودن فراگیر» یک کاربر را به فراگیران این دوره بیفزایید؛ فراگیران دوره در پنل کاربری خود این دوره را می‌بینند و از ظرفیت آن می‌کاهند."
-        />
+          title={
+            focusGroup
+              ? "این گروه فراگیری ندارد"
+              : "هنوز فراگیری برای این دوره ثبت نشده است"
+          }
+          description={
+            focusGroup
+              ? "فراگیرانی در این گروه زمان‌بندی ثبت نشده‌اند (یا ثبت‌نام‌هایشان بایگانی شده است)."
+              : "با دکمه‌ی «افزودن فراگیر» یک کاربر را به فراگیران این دوره بیفزایید؛ فراگیران دوره در پنل کاربری خود این دوره را می‌بینند و از ظرفیت آن می‌کاهند."
+          }
+        >
+          {focusGroup ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setFocusGroup(null)}
+              className="rounded-xl"
+            >
+              نمایش همه‌ی گروه‌ها
+            </Button>
+          ) : null}
+        </EmptyState>
       ) : (
         <div className="glass overflow-hidden rounded-2xl">
           <div className="max-h-[60vh] overflow-y-auto">
@@ -981,9 +1060,16 @@ function AddLearnerDialog({
   const [saving, setSaving] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const groups = info?.groups ?? [];
+  // فقط گروه‌های فعال — افزودن فراگیر جدید به گروه بایگانی‌شده ممکن نیست
+  const groups = (info?.groups ?? []).filter((g) => !g.archived);
+  const hasArchivedGroups = (info?.groups ?? []).some((g) => g.archived);
   const needsGroup =
     course.type !== "online" && groups.length > 0;
+  // دوره‌ی گروه‌دارِ بدون گروه فعال (همه بایگانی‌شده) — افزودن فراگیر ممکن نیست
+  const allGroupsArchived =
+    course.type !== "online" &&
+    (info?.groups.length ?? 0) > 0 &&
+    groups.length === 0;
 
   // با باز شدن دیالوگ، فرم خالی و فهرست اولیه‌ی کاربران بارگذاری می‌شود
   useEffect(() => {
@@ -1022,6 +1108,12 @@ function AddLearnerDialog({
   async function save() {
     if (!selected) {
       toast.error("ابتدا کاربر مورد نظر را جست‌وجو و انتخاب کنید.");
+      return;
+    }
+    if (allGroupsArchived) {
+      toast.error(
+        "همه‌ی گروه‌های زمان‌بندی این دوره بایگانی شده‌اند؛ ابتدا از منوی عملیات دوره («گروه‌های بایگانی‌شده») یکی را فعال کنید."
+      );
       return;
     }
     if (needsGroup && !groupId) {
@@ -1164,8 +1256,15 @@ function AddLearnerDialog({
             )}
           </div>
 
-          {/* — گروه زمان‌بندی (دوره‌های گروه‌دار) — */}
-          {needsGroup ? (
+          {/* — گروه زمان‌بندی (دوره‌های گروه‌دار) — فقط گروه‌های فعال — */}
+          {allGroupsArchived ? (
+            <div className="flex items-start gap-2 rounded-xl border border-slate-400/30 bg-slate-500/[0.06] px-3 py-2.5 text-[0.7rem] font-semibold leading-5 text-slate-700 dark:border-slate-400/25 dark:bg-slate-400/[0.08] dark:text-slate-200">
+              <Archive className="mt-0.5 size-4 shrink-0" aria-hidden />
+              همه‌ی گروه‌های زمان‌بندی این دوره بایگانی شده‌اند؛ افزودن فراگیر
+              جدید ممکن نیست. ابتدا از منوی عملیات دوره («گروه‌های بایگانی‌شده»)
+              یکی از گروه‌ها را فعال کنید.
+            </div>
+          ) : needsGroup ? (
             <div className="space-y-2">
               <Label htmlFor="learner-group" className="text-xs font-black text-foreground/90">
                 گروه زمانی <span className="text-destructive">*</span>
@@ -1186,6 +1285,12 @@ function AddLearnerDialog({
                   ))}
                 </SelectContent>
               </Select>
+              {hasArchivedGroups ? (
+                <p className="text-[0.65rem] leading-5 text-muted-foreground">
+                  گروه‌های بایگانی‌شده‌ی این دوره در این فهرست نیستند؛ ثبت‌نام
+                  جدید در آن‌ها ممکن نیست.
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -1224,7 +1329,7 @@ function AddLearnerDialog({
         <DialogFooter className="flex-row-reverse gap-2 sm:justify-start">
           <Button
             onClick={() => void save()}
-            disabled={saving || !selected || (needsGroup && !groupId)}
+            disabled={saving || !selected || allGroupsArchived || (needsGroup && !groupId)}
             className="h-10 rounded-xl bg-gradient-to-l from-teal-400 to-emerald-500 px-6 text-xs font-black text-teal-950 shadow-lg shadow-teal-500/25 dark:from-teal-300 dark:to-emerald-400"
           >
             {saving ? (

@@ -2,11 +2,12 @@
 
 import { useRef, useState } from "react";
 import Image from "next/image";
-import { ImageIcon, Loader2, Upload, X } from "lucide-react";
+import { ImageIcon, Images, Loader2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { useUploadUrl } from "@/components/admin/shared/upload-url-context";
 import { uploadWithProgress } from "@/lib/upload-client";
 import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
@@ -56,6 +57,9 @@ export function ImageUrlField({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // آدرس آپلود از بافت — ادمین/استاد را از هم جدا می‌کند
   const uploadUrl = useUploadUrl();
+  // «درج از گالری» فقط برای مدیر کل — آرشیو فایل‌های سایت با نشست
+  // مدیریت قابل دسترس است (پنل استاد گالری نمی‌بیند)
+  const galleryEnabled = uploadUrl === "/api/admin/upload";
 
   const trimmed = value.trim();
   const failed = failedSrc !== null && failedSrc === trimmed;
@@ -90,6 +94,15 @@ export function ImageUrlField({
       setPct(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+  }
+
+  /** درج تصویر از گالری فایل‌های سایت — بدون بارگذاری مجدد */
+  function pickFromGallery(file: { url: string; originalName?: string; name?: string }) {
+    onChange(file.url);
+    setFailedSrc(null);
+    toast.success("تصویر از گالری درج شد", {
+      description: file.originalName || file.name || undefined,
+    });
   }
 
   return (
@@ -151,7 +164,7 @@ export function ImageUrlField({
               </Button>
             ) : null}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="outline"
@@ -167,6 +180,15 @@ export function ImageUrlField({
               )}
               بارگذاری از سیستم
             </Button>
+            {galleryEnabled ? (
+              <GalleryPickerButton
+                onPick={pickFromGallery}
+                categories={["image"]}
+                label="درج از گالری"
+                icon={Images}
+                disabled={uploading}
+              />
+            ) : null}
             <input
               ref={fileInputRef}
               type="file"
