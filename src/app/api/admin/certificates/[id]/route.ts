@@ -6,7 +6,7 @@ import { requireAdmin } from "@/lib/auth";
 import {
   bad,
   str,
-  float,
+  readCertificateGrade,
   CERT_MANUAL_CODE_RE,
   isValidCertFileUrl,
 } from "@/lib/api-helpers";
@@ -31,6 +31,7 @@ async function removeLocalFile(fileUrl: string): Promise<void> {
       fileUrl.trim()
     );
     if (!m) return; // فایل خارجی یا نامعتبر — دست نزنیم
+    if (await db.certificate.count({ where: { fileUrl } })) return;
     const abs = path.join(
       process.cwd(),
       "public",
@@ -55,7 +56,7 @@ export async function PATCH(
     const { id } = await params;
     const existing = await db.certificate.findUnique({
       where: { id },
-      select: { id: true, code: true, fileUrl: true, userId: true, courseId: true },
+      select: { id: true, code: true, fileUrl: true, userId: true, courseId: true, nationalId: true },
     });
     if (!existing) return bad("گواهینامه یافت نشد.", 404);
 
@@ -110,13 +111,20 @@ export async function PATCH(
         if (courseId !== existing.courseId) {
           // تخصیص دوره‌ی جدید — همان قواعد صدور، فقط برای گواهینامه‌های دارای کاربر:
           // ثبت‌نام کاربر در دوره + نبود تکراری (گواهینامه‌ی بدون کاربر = بایگانی آزاد)
+          if (existing.nationalId) {
+            const duplicate = await db.certificate.findFirst({
+              where: { nationalId: existing.nationalId, courseId, id: { not: id } },
+              select: { id: true },
+            });
+            if (duplicate) return bad("برای این کد ملی در این دوره قبلاً گواهینامه صادر شده است.", 409);
+          }
           if (existing.userId) {
             const attended = await db.enrollment.findFirst({
               where: {
                 userId: existing.userId,
                 course: course.title,
                 learnerList: true,
-          status: { not: "archived" },
+                status: { not: "archived" },
               },
               select: { id: true },
             });
@@ -148,16 +156,9 @@ export async function PATCH(
     }
 
     if ("grade" in body) {
-      const raw = body.grade;
-      if (raw === null || raw === undefined || String(raw).trim() === "") {
-        data.grade = null;
-      } else {
-        const grade = float(raw, -1);
-        if (grade < 0 || grade > 100) {
-          return bad("معدل باید عددی بین ۰ تا ۱۰۰ باشد.");
-        }
-        data.grade = Math.round(grade * 100) / 100;
-      }
+      const grade = readCertificateGrade(body.grade);
+      if (grade === undefined) return bad("معدل باید عددی بین ۰ تا ۱۰۰ باشد.");
+      data.grade = grade;
     }
 
     if ("fileUrl" in body) {

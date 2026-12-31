@@ -10,6 +10,7 @@ import { PwaBootstrap } from "@/components/pwa/pwa-bootstrap";
 import { InstallBanner } from "@/components/pwa/install-banner";
 import { db } from "@/lib/db";
 import { cssTextForKeys } from "@/lib/fonts";
+import { buildAppearanceCss, parseAppearanceJson } from "@/lib/appearance";
 import {
   defaultMobileNavItems,
   getMobileNavItems,
@@ -145,6 +146,12 @@ export default async function RootLayout({
     settings?.headerFont,
     settings?.footerFont,
   ]);
+  // «مدیریت ظاهر» — پیکربندی ذخیره‌شده به CSS متغیرمحور تبدیل و تزریق می‌شود
+  // (رنگ‌ها/دکمه‌ها/فرم‌ها/سایدبار با تفکیک حالت تیره‌روشن و موبایل/تبلت/دسکتاپ).
+  // سند خالی = ظاهر پیش‌فرض؛ در آن حالت هیچ استایلی تزریق نمی‌شود.
+  const appearanceCss = settings?.appearanceConfig
+    ? buildAppearanceCss(parseAppearanceJson(settings.appearanceConfig))
+    : "";
 
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning>
@@ -154,6 +161,13 @@ export default async function RootLayout({
         {/* نگهبان خودترمیمی هیدراتاسیون — درون‌خطی و مستقل از چانک‌های React */}
         <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: HYDRATION_WATCHDOG }} />
         <FontStylesheets cssTexts={cssTexts} />
+        {/* استایل «مدیریت ظاهر» — متغیرهای CSS با تفکیک حالت و دستگاه */}
+        {appearanceCss ? (
+          <style
+            id="avid-appearance"
+            dangerouslySetInnerHTML={{ __html: appearanceCss }}
+          />
+        ) : null}
         <ThemeProvider>
           {children}
           {/* منوی پایین موبایل به سبک Curved Bottom Navigation — متن، لینک، آیکون و

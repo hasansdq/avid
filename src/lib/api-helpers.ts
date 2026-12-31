@@ -12,6 +12,15 @@ import {
 } from "@/lib/html-sanitize";
 import { parseRichText } from "@/lib/rich/rich-html";
 import { normalizeZarinpalBadgeUrl } from "@/lib/trust-seals";
+import { faDigits } from "@/lib/fa";
+import {
+  buildScheduleText,
+  carryLegacyTime,
+  readDaysOfWeek,
+  normalizeTime,
+  parseDaysOfWeek,
+  parseStartDateInput,
+} from "@/lib/group-schedule";
 
 /* ---------------- ابزارهای تبدیل و اعتبارسنجی ---------------- */
 
@@ -76,7 +85,13 @@ const COURSE_TYPE_SET = new Set(["online", "inperson", "hybrid"]);
 export interface CourseGroupInput {
   /** شناسه‌ی گروه موجود (فقط هنگام ویرایش — برای به‌روزرسانی درجا) */
   id?: string | null;
+  /** کد گروه (عنوان نمایشی) — ۱ تا ۶۰ نویسه */
   title: string;
+  /**
+   * متن نمایشی زمان‌بندی — با presence فیلدهای ساخت‌یافته (پایین) از آن‌ها
+   * بازسازی می‌شود؛ وقتی فرم هیچ فیلد ساخت‌یافته‌ای نمی‌فرستد (پنل استاد)
+   * همین متن آزاد ذخیره می‌شود.
+   */
   schedule: string;
   capacity: number;
   sortOrder: number;
@@ -85,6 +100,12 @@ export interface CourseGroupInput {
    * بایگانی‌شده از فرم ثبت‌نام حذف می‌شود ولی ثبت‌نام‌هایش می‌مانند.
    */
   archived?: boolean;
+  /** تاریخ شروع گروه (نیمه‌شب UTC) — undefined = ارسال‌نشده (دست‌نخورده)؛ null = پاک‌شده */
+  startDate?: Date | null;
+  /** CSV روزهای کلاس (۰=شنبه … ۶=جمعه) — undefined = ارسال‌نشده */
+  daysOfWeek?: string;
+  /** ساعت کلاس HH:MM — undefined = ارسال‌نشده */
+  time?: string;
 }
 
 /**
@@ -143,7 +164,11 @@ export interface CourseInput {
 
 /**
  * اعتبارسنجی گروه‌های زمان‌بندی دوره‌ی حضوری —
- * هر گروه: عنوان (۱ تا ۶۰ نویسه)، زمان‌بندی (≤۱۲۰) و ظرفیت جداگانه.
+ * هر گروه: کد گروه (۱ تا ۶۰ نویسه)، ظرفیت جداگانه، و فیلدهای ساخت‌یافته‌ی
+ * زمان‌بندی (تاریخ شروع جلالی → میلادی، روزهای کلاس، ساعت کلاس) که اختیاری‌اند؛
+ * هرگاه یکی از آن‌ها ارسال شده باشد، متن نمایشی schedule از آن‌ها بازسازی
+ * می‌شود (بخش «ساعت …»ی متن قدیمی در نبود ساعت ساخت‌یافته حفظ می‌شود) و در
+ * غیر این صورت متن آزاد فرم ذخیره می‌شود (سازگار با پنل استاد).
  */
 function parseGroups(
   body: Record<string, unknown> | null,
@@ -152,7 +177,8 @@ function parseGroups(
   if (type === "online") return []; // آنلاین گروه ندارد؛ حضوری و ترکیبی (hybrid) گروه‌دار می‌شوند
   const raw = body?.groups;
   if (!Array.isArray(raw)) return []; // حضوری بدون گروه هم مجاز است (سازگاری)
-  if (raw.length > 20) return "حداکثر ۲۰ گروه برای هر دوره می‌توان تعریف کرد.";
+  if (raw.length > 500) return "تعداد گروه‌های دوره بیش از حد مجاز است.";
+  const ids = new Set<string>();
 
   const groups: CourseGroupInput[] = [];
   /** ترتیب گروه‌های فعال — گروه‌های بایگانی‌شده در شماره‌گذاری ترتیب نمی‌آیند */
@@ -160,31 +186,77 @@ function parseGroups(
   for (let i = 0; i < raw.length; i++) {
     const g = raw[i];
     if (typeof g !== "object" || g === null) return "ساختار گروه‌های دوره نامعتبر است.";
-    const title = str((g as Record<string, unknown>).title);
-    const schedule = str((g as Record<string, unknown>).schedule);
-    const capacity = int((g as Record<string, unknown>).capacity, 0);
-    const id =
-      typeof (g as Record<string, unknown>).id === "string"
-        ? ((g as Record<string, unknown>).id as string)
-        : null;
+    const rec = g as Record<string, unknown>;
+    const title = str(rec.title);
+    const legacySchedule = str(rec.schedule);
+    const capacity = int(rec.capacity, 0);
+    if (rec.capacity != null && (!/^\d+$/.test(String(rec.capacity)) || capacity > 500)) {
+      return "ظرفیت گروه باید عددی صحیح بین ۰ و ۵۰۰ باشد.";
+    }
+    const id = typeof rec.id === "string" ? rec.id : null;
+    if (id && ids.has(id)) return "یک گروه بیش از یک‌بار در فرم آمده است.";
+    if (id) ids.add(id);
     if (title.length < 1 || title.length > 60)
-      return `عنوان گروه ${faGroupNo(i)} باید ۱ تا ۶۰ نویسه باشد.`;
+      return `کد گروه ${faGroupNo(i)} باید ۱ تا ۶۰ نویسه باشد.`;
     // بایگانی فقط برای گروهِ موجود پذیرفته می‌شود (گروهِ تازه‌ساخت بایگانی نمی‌شود)
-    const archived = !!id && (g as Record<string, unknown>).archived === true;
+    const archived = !!id && rec.archived === true;
+
+    // — فیلدهای ساخت‌یافته‌ی زمان‌بندی (اختیاری؛ فقط وقتی فرم ارسال کرده باشد) —
+    let startDate: Date | null | undefined;
+    if (rec.startDate != null && rec.startDate !== "") {
+      const parsed = parseStartDateInput(rec.startDate);
+      if (!parsed) return `تاریخ شروع گروه ${faGroupNo(i)} معتبر نیست.`;
+      startDate = parsed;
+    } else if ("startDate" in rec) {
+      startDate = null; // ارسال‌شده ولی خالی = پاک‌شدن تاریخ
+    }
+    let daysOfWeek: string | undefined;
+    if (rec.daysOfWeek !== undefined && rec.daysOfWeek !== null) {
+      const days = readDaysOfWeek(rec.daysOfWeek);
+      if (days === null) return `روزهای گروه ${faGroupNo(i)} معتبر نیست.`;
+      daysOfWeek = days;
+    }
+    let time: string | undefined;
+    if (rec.time !== undefined && rec.time !== null) {
+      if (typeof rec.time !== "string") return "ساعت کلاس نامعتبر است.";
+      time = normalizeTime(rec.time);
+      if (rec.time && !time)
+        return `ساعت کلاس گروه ${faGroupNo(i)} معتبر نیست (مثلاً 16:00).`;
+    }
+
+    // — متن نمایشی: با فیلد ساخت‌یافته‌ی ارسال‌شده از آن‌ها ساخته می‌شود؛
+    // در نبود ساعت ساخت‌یافته، بخش «ساعت …»ی متن قبلی حفظ می‌شود —
+    const structuredProvided =
+      startDate !== undefined || daysOfWeek !== undefined || time !== undefined;
+    let schedule = legacySchedule.slice(0, 120);
+    if (structuredProvided && (startDate || daysOfWeek || time)) {
+      const effectiveTime =
+        time || carryLegacyTime(legacySchedule);
+      schedule = buildScheduleText(
+        startDate ?? null,
+        parseDaysOfWeek(daysOfWeek ?? ""),
+        effectiveTime
+      );
+    }
+
     groups.push({
       ...(id ? { id } : {}),
       title,
-      schedule: schedule.slice(0, 120),
+      schedule,
       capacity,
       sortOrder: archived ? i : activeOrder++,
       ...(archived ? { archived: true } : {}),
+      ...(startDate !== undefined ? { startDate } : {}),
+      ...(daysOfWeek !== undefined ? { daysOfWeek } : {}),
+      ...(time !== undefined ? { time } : {}),
     });
   }
+  if (activeOrder > 20) return "حداکثر ۲۰ گروه فعال برای هر دوره می‌توان تعریف کرد.";
   return groups;
 }
 
 function faGroupNo(i: number): string {
-  return String(i + 1);
+  return faDigits(String(i + 1));
 }
 
 /** مقادیر مجاز جنسیت مخاطبان دوره — mixed یعنی مختلط (همه مجاز) */
@@ -301,7 +373,7 @@ export function parseCourse(body: Record<string, unknown> | null): CourseInput |
   // ظرفیت دوره: برای دوره‌های گروه‌دارِ حضوری/ترکیبی = مجموع ظرفیت گروه‌ها
   const capacity =
     type !== "online" && groups.length > 0
-      ? groups.reduce((sum, g) => sum + g.capacity, 0)
+      ? groups.reduce((sum, g) => sum + (g.archived ? 0 : g.capacity), 0)
       : int(body.capacity, 0);
 
   // — تعداد سیستم‌های موجود آموزشگاه (نفر)؛ صفر = بدون محدودیت —
@@ -380,7 +452,17 @@ export function isValidCertFileUrl(url: string): boolean {
       return false;
     }
   }
-  return v.startsWith("/") && !v.startsWith("//");
+  return v.startsWith("/") && !v.startsWith("//") && !/[\x00-\x1f]/.test(v);
+}
+
+/** مقدار خالی مجاز است؛ مقدار نامعتبر نباید به صفر یا عدد دیگری تبدیل شود. */
+export function readCertificateGrade(value: unknown): number | null | undefined {
+  if (value == null || (typeof value === "string" && !value.trim())) return null;
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const raw = String(value).trim();
+  const n = Number(raw);
+  if (!/^\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(n) || n > 100) return undefined;
+  return Math.round(n * 100) / 100;
 }
 
 /* ---------------- کدهای تخفیف ---------------- */

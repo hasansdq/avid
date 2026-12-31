@@ -20,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -554,11 +553,6 @@ export function TeacherClassesSection() {
             <DialogTitle className="text-base">
               {editing ? `ویرایش کلاس «${editing.title}»` : "کلاس جدید"}
             </DialogTitle>
-            <DialogDescription>
-              {editing
-                ? "عنوان و توضیحات کلاس را ویرایش کنید."
-                : "لینک دعوت یکتا به‌صورت خودکار ساخته می‌شود و بعد از ایجاد قابل مشاهده، کپی و تغییر است."}
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (
@@ -639,10 +633,6 @@ export function TeacherClassesSection() {
             <DialogTitle className="text-base">
               لینک دعوت «{linkDialogClass?.title}»
             </DialogTitle>
-            <DialogDescription>
-              این لینک را با کاربران به اشتراک بگذارید — عضویت فقط از طریق آن
-              انجام می‌شود. با تغییر لینک، لینک قبلی بلافاصله بی‌اعتبار می‌شود.
-            </DialogDescription>
           </DialogHeader>
 
           {linkDialogClass ? (
@@ -660,10 +650,6 @@ export function TeacherClassesSection() {
                   </code>
                   <CopyLinkButton slug={linkDialogClass.inviteSlug} />
                 </div>
-                <p className="text-[0.7rem] leading-5 text-muted-foreground">
-                  کاربر با کلیک روی این لینک به صفحه‌ی ثبت‌نام کلاس می‌رسد و پس
-                  از تایید شماره موبایل، عضو کلاس می‌شود.
-                </p>
               </div>
 
               {/* تغییر شناسه‌ی لینک */}
@@ -753,11 +739,6 @@ export function TeacherClassesSection() {
             <DialogTitle className="text-base">
               اعضای کلاس «{membersClass?.title}»
             </DialogTitle>
-            <DialogDescription>
-              {membersClass
-                ? `${faDigits(membersClass._count.members)} نفر از طریق لینک دعوت عضو این کلاس شده‌اند.`
-                : "اعضای کلاس"}
-            </DialogDescription>
           </DialogHeader>
 
           {membersLoading ? (

@@ -17,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -464,11 +463,6 @@ export function UserPaymentsDialog({
             <Wallet className="size-4 text-teal-600 dark:text-teal-300" />
             پرداختی‌ها و اقساط
           </DialogTitle>
-          <DialogDescription className="leading-6">
-            {user
-              ? `وضعیت پرداخت‌ها و لیست اقساط «${displayName(user)}» — وضعیت پرداخت را به هر حالت دیگری تبدیل کنید؛ برای پرداخت‌های نقدی مبلغ و وضعیت را با «ویرایش پرداخت» دستی اصلاح کنید؛ برای ویرایش مبلغ و سررسید اقساط از «مدیریت اقساط» استفاده کنید.`
-              : "وضعیت پرداخت‌ها و اقساط کاربر"}
-          </DialogDescription>
         </DialogHeader>
 
         {user ? (

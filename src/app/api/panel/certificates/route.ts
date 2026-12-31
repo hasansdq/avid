@@ -37,6 +37,8 @@ export async function GET(req: NextRequest) {
         note: true,
         fileUrl: true,
         issuedAt: true,
+        holderName: true,
+        nationalId: true,
       },
     });
 
@@ -80,7 +82,7 @@ export async function GET(req: NextRequest) {
           fileUrl: signCertFileUrl(c.fileUrl),
           issuedAt: c.issuedAt.toISOString(),
           // نام فرد حاضر در کلاس (y) — فقط وقتی ثبت‌نام برای «شخص دیگر» بوده
-          attendeeName: attendeeByTitle.get(c.courseTitle) ?? null,
+          attendeeName: c.nationalId ? c.holderName || null : attendeeByTitle.get(c.courseTitle) ?? null,
         })),
       },
       { headers: { "Cache-Control": "no-store" } }

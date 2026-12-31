@@ -24,7 +24,7 @@
 import { randomBytes } from "crypto";
 import { db } from "../src/lib/db";
 
-const BASE = process.env.OTP_TEST_BASE ?? "http://localhost:3000";
+const BASE = process.env.OTP_TEST_BASE ?? "http://127.0.0.1:3000";
 const SHARED_IP = "85.133.200.77";
 /** seed هر اجرا — مبتنی بر زمان؛ دو اجرا هرگز بازه‌ی یکسان نمی‌گیرند */
 const SEED = Math.floor(Date.now() / 1000) % 9_000_000;

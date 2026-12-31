@@ -1,21 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  BadgeCheck,
-  Loader2,
-  Package,
-  Plus,
-  Trash2,
-  Type,
-  Upload,
-} from "lucide-react";
+import { BadgeCheck, Loader2, Package, Plus, Trash2, Type, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -24,33 +15,28 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
-import { EmptyState } from "@/components/admin/shared/empty-state";
-import { ModuleHeader } from "@/components/admin/shared/module-header";
-import { btnGradient } from "@/components/admin/shared/styles";
 import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
 import { uploadWithProgress } from "@/lib/upload-client";
 import { FontStylesheets } from "@/components/font-loader";
 import { fontStack } from "@/lib/fonts";
-import type { ModuleProps, InstalledFont } from "@/components/admin/types";
+import type { InstalledFont } from "@/components/admin/types";
 import { cn } from "@/lib/utils";
-
-/**
- * ماژول «فونت‌ها» — کتابخانه‌ی فونت‌های نصب‌شده سایت:
- *  • ۵ فونت فارسی از ابتدا نصب هستند (وزیرمتن، ایران‌سنس، ایران‌یکان، شبنم، لاله‌زار)
- *  • مدیر می‌تواند فونت جدید (woff/woff2/ttf/otf) نصب یا فونت دلخواه را حذف کند
- *  • انتخاب فونت هر بخش: اسلوگان ← «تنظیمات › هویت سایت» · هدر/فوتر ← «ویرایش هدر و فوتر»
- */
 
 const SAMPLE_TEXT = "یادگیری هر مهارتی، سرمایه‌ی شما در آینده است";
 
 /** محل استفاده‌ی هر کلید فونت در تنظیمات */
 const USAGE_LABELS: Record<string, string> = {
-  sloganFont: "اسلوگان صفحه‌ی اصلی",
+  sloganFont: "اسلوگان",
   headerFont: "هدر",
   footerFont: "فوتر",
 };
 
-export function FontsModule({ setActive }: ModuleProps) {
+/**
+ * کتابخانه‌ی فونت‌های سایت — نصب/حذف فونت.
+ * داخل باکس «فونت‌ها»ی ماژول مدیریت ظاهر استفاده می‌شود.
+ * نقش‌ها (اسلوگان/هدر/فوتر) در همان باکس و با FontPicker انتخاب می‌شوند.
+ */
+export function FontLibrary() {
   const [fonts, setFonts] = useState<InstalledFont[] | null>(null);
   const [usage, setUsage] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -59,7 +45,6 @@ export function FontsModule({ setActive }: ModuleProps) {
   const [installLabel, setInstallLabel] = useState("");
   const [installFile, setInstallFile] = useState<File | null>(null);
   const [installing, setInstalling] = useState(false);
-  /** درصد پیشرفت آپلود/نصب — null یعنی عملیاتی در جریان نیست */
   const [installPct, setInstallPct] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -91,7 +76,6 @@ export function FontsModule({ setActive }: ModuleProps) {
     load();
   }, [load]);
 
-  /** نصب فونت جدید با آپلود فایل */
   async function handleInstall() {
     if (installing) return;
     const label = installLabel.trim();
@@ -111,7 +95,6 @@ export function FontsModule({ setActive }: ModuleProps) {
     setInstalling(true);
     setInstallPct(0);
     try {
-      // نصب با پیشرفت از هلپر مشترک — پاسخ، رکورد فونت است (فقط وضعیت مهم است)
       const body = new FormData();
       body.append("file", installFile);
       body.append("label", label);
@@ -132,7 +115,6 @@ export function FontsModule({ setActive }: ModuleProps) {
     }
   }
 
-  /** حذف فونت نصب‌شده (فقط غیرپیش‌فرض) */
   async function handleDelete(font: InstalledFont) {
     try {
       await apiFetch(`/api/admin/fonts/${font.id}`, { method: "DELETE" });
@@ -150,24 +132,21 @@ export function FontsModule({ setActive }: ModuleProps) {
       .map(([field]) => USAGE_LABELS[field] ?? field);
 
   return (
-    <div className="space-y-6">
-      {/* همه‌ی فونت‌ها برای پیش‌نمایش زنده بارگذاری می‌شوند */}
+    <div className="space-y-4">
       {fonts ? (
         <FontStylesheets cssTexts={fonts.map((f) => f.cssText)} />
       ) : null}
 
-      <ModuleHeader
-        title="فونت‌های نصب‌شده"
-        description="کتابخانه‌ی فونت‌های فارسی سایت — فونت جدید نصب کنید یا فونت‌های دلخواه را حذف کنید. انتخاب فونت هر بخش در «هویت سایت» و «ویرایش هدر و فوتر» انجام می‌شود."
-      >
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button
           onClick={() => setDialogOpen(true)}
-          className={`rounded-xl ${btnGradient}`}
+          className="rounded-xl bg-[image:linear-gradient(to_left,var(--grad-from,#2dd4bf),var(--grad-to,#059669))] font-black text-teal-950 shadow-lg shadow-teal-500/25 hover:brightness-110"
+          size="sm"
         >
           <Plus className="size-4" />
           نصب فونت جدید
         </Button>
-      </ModuleHeader>
+      </div>
 
       {loading && !fonts ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -176,15 +155,9 @@ export function FontsModule({ setActive }: ModuleProps) {
           ))}
         </div>
       ) : !fonts || fonts.length === 0 ? (
-        <EmptyState
-          icon={Type}
-          title="فونتی نصب نشده است"
-          description="فونت‌های پیش‌فرض سایت به‌صورت خودکار نصب می‌شوند؛ برای تلاش مجدد دوباره امتحان کنید."
-        >
-          <Button variant="outline" size="sm" onClick={load}>
-            تلاش مجدد
-          </Button>
-        </EmptyState>
+        <p className="text-sm text-muted-foreground">
+          فونتی نصب نشده است — فونت‌های پیش‌فرض سایت خودکار نصب می‌شوند.
+        </p>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {fonts.map((font) => {
@@ -197,7 +170,7 @@ export function FontsModule({ setActive }: ModuleProps) {
               >
                 <header className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-lg shadow-teal-500/20">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[image:linear-gradient(to_bottom_right,var(--grad-from,#2dd4bf),var(--grad-to,#059669))] shadow-lg shadow-teal-500/20">
                       <Type className="size-5 text-teal-950" strokeWidth={2} />
                     </span>
                     <div className="min-w-0">
@@ -242,7 +215,6 @@ export function FontsModule({ setActive }: ModuleProps) {
                   </div>
                 </header>
 
-                {/* پیش‌نمایش زنده با خود فونت */}
                 <div className="mt-4 flex flex-1 flex-col justify-center rounded-xl border border-border bg-foreground/[0.02] p-4 dark:bg-white/[0.02]">
                   <span
                     className="block text-center text-xl font-black leading-relaxed text-foreground"
@@ -281,42 +253,11 @@ export function FontsModule({ setActive }: ModuleProps) {
         </div>
       )}
 
-      {/* راهنمای محل انتخاب فونت هر بخش */}
-      <div className="glass flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs leading-6 text-muted-foreground">
-          فونت <strong className="text-foreground">اسلوگان صفحه‌ی اصلی</strong> در
-          بخش «هویت سایت» و فونت‌های <strong className="text-foreground">هدر و فوتر</strong> در
-          بخش «ویرایش هدر و فوتر» انتخاب می‌شوند.
-        </p>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="rounded-xl text-xs font-bold"
-            onClick={() => setActive("settings")}
-          >
-            هویت سایت
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="rounded-xl text-xs font-bold"
-            onClick={() => setActive("headerFooter")}
-          >
-            ویرایش هدر و فوتر
-          </Button>
-        </div>
-      </div>
-
       {/* دیالوگ نصب فونت جدید */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent dir="rtl" className="rounded-2xl sm:max-w-md">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base">نصب فونت جدید</DialogTitle>
-            <DialogDescription>
-              فایل فونت (WOFF، WOFF2، TTF یا OTF — حداکثر ۸ مگابایت) و نام
-              نمایشی آن را وارد کنید؛ فونت بلافاصله در کتابخانه نصب می‌شود.
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
@@ -349,9 +290,7 @@ export function FontsModule({ setActive }: ModuleProps) {
                   <Upload className="size-7 text-muted-foreground" />
                 )}
                 <span className="text-xs font-bold text-foreground">
-                  {installFile
-                    ? installFile.name
-                    : "انتخاب فایل فونت از سیستم"}
+                  {installFile ? installFile.name : "انتخاب فایل فونت از سیستم"}
                 </span>
                 {installFile ? (
                   <span className="text-[0.65rem] text-muted-foreground">
@@ -387,7 +326,7 @@ export function FontsModule({ setActive }: ModuleProps) {
             <Button
               onClick={handleInstall}
               disabled={installing}
-              className={`rounded-xl ${btnGradient}`}
+              className="rounded-xl bg-[image:linear-gradient(to_left,var(--grad-from,#2dd4bf),var(--grad-to,#059669))] font-black text-teal-950 hover:brightness-110"
             >
               {installing ? (
                 <Loader2 className="size-4 animate-spin" />

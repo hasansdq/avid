@@ -25,7 +25,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -1151,11 +1150,6 @@ function AddLearnerDialog({
             <UserPlus className="size-4 text-teal-600 dark:text-teal-300" />
             افزودن فراگیر به دوره «{course.title}»
           </DialogTitle>
-          <DialogDescription className="leading-6">
-            کاربر را جست‌وجو و انتخاب کنید؛ ثبت‌نام با وضعیت «ثبت‌نام نهایی» و
-            عضویت در «لیست فراگیران» ایجاد می‌شود — دوره بلافاصله در پنل
-            کاربر دیده می‌شود و از ظرفیت می‌کاهد (حتی بدون پرداخت).
-          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -1319,10 +1313,6 @@ function AddLearnerDialog({
                 <SelectItem value="installment">اقساطی (طرح اقساط دوره ساخته می‌شود)</SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-[0.65rem] leading-5 text-muted-foreground">
-              وضعیت و مبلغ پرداخت را بعد از افزودن، از همان ردیف فراگیر مدیریت
-              کنید (ستون «وضعیت پرداخت» و دکمه‌ی «ویرایش پرداخت»).
-            </p>
           </div>
         </div>
 

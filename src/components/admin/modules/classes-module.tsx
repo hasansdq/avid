@@ -27,7 +27,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -980,11 +979,6 @@ export function ClassesModule() {
             <DialogTitle className="text-base">
               {editing ? `ویرایش کلاس «${editing.title}»` : "کلاس جدید"}
             </DialogTitle>
-            <DialogDescription>
-              {editing
-                ? "عنوان و توضیحات کلاس را ویرایش کنید."
-                : "لینک دعوت یکتا به‌صورت خودکار ساخته می‌شود و بعد از ایجاد قابل مشاهده، کپی و تغییر است."}
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (
@@ -1016,9 +1010,6 @@ export function ClassesModule() {
                   minHeight={130}
                   maxChars={400}
                 />
-                <p className="text-[0.7rem] leading-5 text-muted-foreground">
-                  حداکثر ۴۰۰ نویسه — برای کاربران در صفحه‌ی دعوت نمایش داده می‌شود.
-                </p>
               </div>
             </div>
           ) : null}
@@ -1054,10 +1045,6 @@ export function ClassesModule() {
             <DialogTitle className="text-base">
               لینک دعوت «{linkDialogClass?.title}»
             </DialogTitle>
-            <DialogDescription>
-              این لینک را با کاربران به اشتراک بگذارید — عضویت فقط از طریق آن
-              انجام می‌شود. با تغییر لینک، لینک قبلی بلافاصله بی‌اعتبار می‌شود.
-            </DialogDescription>
           </DialogHeader>
 
           {linkDialogClass ? (
@@ -1075,10 +1062,6 @@ export function ClassesModule() {
                   </code>
                   <CopyLinkButton slug={linkDialogClass.inviteSlug} />
                 </div>
-                <p className="text-[0.7rem] leading-5 text-muted-foreground">
-                  کاربر با کلیک روی این لینک به صفحه‌ی ثبت‌نام کلاس می‌رسد و پس از
-                  تایید شماره موبایل، عضو کلاس می‌شود.
-                </p>
               </div>
 
               {/* تغییر شناسه‌ی لینک */}
@@ -1156,11 +1139,6 @@ export function ClassesModule() {
             <DialogTitle className="text-base">
               اعضای کلاس «{membersClass?.title}»
             </DialogTitle>
-            <DialogDescription>
-              {membersClass
-                ? `${faDigits(membersClass._count.members)} نفر عضو این کلاس هستند (از طریق لینک دعوت یا افزودن مستقیم توسط مدیر).`
-                : "اعضای کلاس"}
-            </DialogDescription>
           </DialogHeader>
 
           {/* ————— افزودن عضو (تکی/گروهی) — فقط نقش مدیر ————— */}
@@ -1358,9 +1336,6 @@ export function ClassesModule() {
             <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-foreground/15 py-10 text-center">
               <Users className="size-6 text-muted-foreground" />
               <p className="text-sm font-bold text-foreground">هنوز عضوی ندارد</p>
-              <p className="max-w-xs text-xs leading-5 text-muted-foreground">
-                لینک دعوت را برای کاربران ارسال کنید تا با تکمیل فرم ثبت‌نام عضو شوند.
-              </p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -1437,9 +1412,6 @@ export function ClassesModule() {
             <DialogTitle className="text-base">
               تکالیف کلاس «{assignmentsClass?.title}»
             </DialogTitle>
-            <DialogDescription>
-              تکلیف بسازید (عنوان، توضیحات، مهلت تحویل و پیوست اختیاری)، ارسال‌های دانش‌آموزان را ببینید و وضعیت‌شان را مشخص کنید.
-            </DialogDescription>
           </DialogHeader>
 
           {/* ————— فرم ایجاد/ویرایش تکلیف ————— */}

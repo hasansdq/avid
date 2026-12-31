@@ -406,9 +406,6 @@ export function MobileNavModule() {
                         placeholder={SLOT_TITLES[item.slot]}
                         className="leading-7"
                       />
-                      <p className="text-[0.65rem] leading-4 text-muted-foreground">
-                        زیر آیکون دکمه نمایش داده می‌شود (حداکثر ۴۰ نویسه).
-                      </p>
                     </div>
 
                     {/* لینک / شماره‌ی تماس */}

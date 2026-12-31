@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -448,10 +447,6 @@ export function InstallmentsDialog({
           <DialogTitle className="text-base">
             اقساط دوره‌ی «{enrollmentTitle}»
           </DialogTitle>
-          <DialogDescription className="leading-6">
-            طرح اقساط این ثبت‌نام — تبدیل وضعیت هر قسط به وضعیت دیگر (پرداخت‌شده /
-            در انتظار / معوق)، ویرایش مبلغ و سررسید و افزودن قسط دستی.
-          </DialogDescription>
         </DialogHeader>
 
         {loading && !installments ? (
@@ -707,11 +702,6 @@ export function InstallmentsDialog({
               <CalendarPlus className="size-4 text-teal-600 dark:text-teal-300" />
               {editing ? `ویرایش قسط ${faDigits(editing.index)}` : "افزودن قسط"}
             </DialogTitle>
-            <DialogDescription className="leading-6">
-              {editing
-                ? "مبلغ، سررسید، وضعیت یا یادداشت این قسط را اصلاح کنید — وضعیت را به هر حالت دیگری تبدیل کنید."
-                : "مبلغ و سررسید قسط جدید را وارد کنید."}
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
@@ -744,10 +734,6 @@ export function InstallmentsDialog({
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-[0.65rem] leading-5 text-muted-foreground">
-                  هر وضعیتی را می‌توانید به وضعیت دیگر تبدیل کنید — مثلاً «پرداخت‌شده»
-                  به «در انتظار» یا «معوق».
-                </p>
               </div>
             ) : null}
             <div className="space-y-2">

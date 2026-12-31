@@ -25,6 +25,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { TableFeaturesContext } from "@/components/ui/table-resize";
 import {
   Sheet,
   SheetContent,
@@ -41,6 +42,9 @@ import {
 } from "@/components/admin/modules/registry";
 import type { ModuleKey } from "@/components/admin/types";
 import { LogoMark } from "@/components/admin/shared/logo-mark";
+import { apiFetch } from "@/components/admin/api";
+import { APPEARANCE_ICONS } from "@/components/admin/shared/appearance-icons";
+import type { AppearanceConfig } from "@/lib/appearance";
 import {
   DueSoonContent,
   useInstallmentsOverview,
@@ -54,18 +58,22 @@ function ModuleNavItem({
   icon: Icon,
   active,
   onSelect,
+  iconStyle,
 }: {
   moduleKey: ModuleKey;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; "data-nav-icon"?: string }>;
   active: boolean;
   onSelect: (key: ModuleKey) => void;
+  /** سبک آیکون از «مدیریت ظاهر» — روی دکمه ست می‌شود تا CSS منوها اعمال شود */
+  iconStyle?: string;
 }) {
   return (
     <button
       type="button"
       onClick={() => onSelect(moduleKey)}
       aria-current={active ? "page" : undefined}
+      data-nav-icon-style={iconStyle}
       className={cn(
         "group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active
@@ -77,6 +85,7 @@ function ModuleNavItem({
         <span className="absolute inset-y-1.5 start-0 w-0.5 rounded-full bg-primary" />
       ) : null}
       <Icon
+        data-nav-icon=""
         className={cn(
           "size-4.5 transition-colors",
           active ? "text-teal-600 dark:text-teal-300" : "group-hover:text-teal-600 dark:group-hover:text-teal-300"
@@ -94,13 +103,23 @@ const MODULES_BY_KEY = new Map<string, AdminModule>(
   MODULES.map((m) => [m.key, m])
 );
 
-/** کلیدهای ماژول‌هایی که داخل دسته‌ها قرار گرفته‌اند */
-const CATEGORIZED_KEYS = new Set<string>(
-  NAV_CATEGORIES.flatMap((c) => c.items)
-);
-
-/** آیتم‌های مستقلِ بالای دسته‌ها (نمای کلی پنل) */
-const TOP_STANDALONE: ModuleKey[] = ["dashboard", "stats"];
+/** دسته‌های مؤثر منو — ویرایش مدیر در «مدیریت ظاهر» یا ساختار پیش‌فرض */
+function effectiveNavCategories(appearance: AppearanceConfig | null): NavCategory[] {
+  const menu = appearance?.menu;
+  if (!menu || menu.groups.length === 0) return NAV_CATEGORIES;
+  return menu.groups
+    .map((g) => ({
+      key: g.key,
+      label: g.label,
+      icon: APPEARANCE_ICONS[g.iconKey] ?? NAV_CATEGORIES[0].icon,
+      items: g.items.filter(
+        (k): k is ModuleKey =>
+          MODULES_BY_KEY.has(k) &&
+          (MODULES_BY_KEY.get(k)?.key as string) === k
+      ) as ModuleKey[],
+    }))
+    .filter((g) => g.items.length > 0);
+}
 
 /** سرصفحه‌ی دسته — کلیک: باز/بسته کردن کشویی زیرمجموعه‌ها */
 function CategoryHeader({
@@ -159,12 +178,16 @@ function NavCategoryBlock({
   activeKey,
   onSelect,
   onToggle,
+  iconFor,
+  iconStyle,
 }: {
   category: NavCategory;
   open: boolean;
   activeKey: ModuleKey;
   onSelect: (key: ModuleKey) => void;
   onToggle: (key: string) => void;
+  iconFor: (key: string) => React.ComponentType<{ className?: string; "data-nav-icon"?: string }>;
+  iconStyle?: string;
 }) {
   const containsActive = category.items.includes(activeKey);
   return (
@@ -201,7 +224,8 @@ function NavCategoryBlock({
                   key={key}
                   moduleKey={m.key}
                   label={m.label}
-                  icon={m.icon}
+                  icon={iconFor(key)}
+                  iconStyle={iconStyle}
                   active={activeKey === key}
                   onSelect={onSelect}
                 />
@@ -222,6 +246,7 @@ function SidebarContent({
   logoutPending,
   openCategory,
   onToggleCategory,
+  appearance,
 }: {
   activeKey: ModuleKey;
   onSelect: (key: ModuleKey) => void;
@@ -229,10 +254,37 @@ function SidebarContent({
   logoutPending: boolean;
   openCategory: string | null;
   onToggleCategory: (key: string) => void;
+  appearance: AppearanceConfig | null;
 }) {
-  // آیتم‌های مستقلِ پس از دسته‌ها — هر ماژولی که در دسته‌ای نرفته (مانند چت، فونت‌ها، گالری…)
+  const menu = appearance?.menu;
+  const iconStyle = appearance?.sidebar.iconStyle ?? "plain";
+
+  // آیکون هر ماژول — انتخاب مدیر در «مدیریت ظاهر» یا آیکون پیش‌فرض رجیستری
+  const iconFor = (key: string) =>
+    APPEARANCE_ICONS[menu?.icons?.[key] ?? ""] ?? MODULES_BY_KEY.get(key)?.icon ?? NAV_CATEGORIES[0].icon;
+
+  // دسته‌های منو — ویرایش مدیر در «مدیریت ظاهر» یا ساختار پیش‌فرض
+  const effectiveCategories = effectiveNavCategories(appearance);
+
+  /** کلیدهای ماژول‌هایی که داخل دسته‌ها قرار گرفته‌اند */
+  const groupedKeys = new Set<string>(
+    effectiveCategories.flatMap((c) => c.items)
+  );
+
+  // آیتم‌های مستقل بالای منو — ترتیب از «مدیریت ظاهر» (پیش‌فرض: داشبورد و آمار)
+  const topStandalone: ModuleKey[] = (
+    menu?.standaloneOrder?.length
+      ? menu.standaloneOrder
+      : ["dashboard", "stats"]
+  ).filter(
+    (k): k is ModuleKey =>
+      MODULES_BY_KEY.has(k) && !groupedKeys.has(k) &&
+      (MODULES_BY_KEY.get(k)?.key as string) === k
+  );
+
+  // آیتم‌های مستقلِ پس از دسته‌ها — هر ماژولی که جایی نرفته
   const bottomStandalone = MODULES.filter(
-    (m) => !CATEGORIZED_KEYS.has(m.key) && !TOP_STANDALONE.includes(m.key)
+    (m) => !groupedKeys.has(m.key) && !topStandalone.includes(m.key)
   );
 
   return (
@@ -252,19 +304,24 @@ function SidebarContent({
         aria-label="ماژول‌های مدیریت"
       >
         {/* آیتم‌های مستقل بالای دسته‌ها */}
-        {MODULES.filter((m) => TOP_STANDALONE.includes(m.key)).map((m) => (
-          <ModuleNavItem
-            key={m.key}
-            moduleKey={m.key}
-            label={m.label}
-            icon={m.icon}
-            active={activeKey === m.key}
-            onSelect={onSelect}
-          />
-        ))}
+        {topStandalone.map((key) => {
+          const m = MODULES_BY_KEY.get(key);
+          if (!m) return null;
+          return (
+            <ModuleNavItem
+              key={key}
+              moduleKey={m.key}
+              label={m.label}
+              icon={iconFor(key)}
+              iconStyle={iconStyle}
+              active={activeKey === key}
+              onSelect={onSelect}
+            />
+          );
+        })}
 
         {/* دسته‌های آکاردئونی */}
-        {NAV_CATEGORIES.map((category) => (
+        {effectiveCategories.map((category) => (
           <NavCategoryBlock
             key={category.key}
             category={category}
@@ -272,6 +329,8 @@ function SidebarContent({
             activeKey={activeKey}
             onSelect={onSelect}
             onToggle={onToggleCategory}
+            iconFor={iconFor}
+            iconStyle={iconStyle}
           />
         ))}
 
@@ -281,7 +340,8 @@ function SidebarContent({
             key={m.key}
             moduleKey={m.key}
             label={m.label}
-            icon={m.icon}
+            icon={iconFor(m.key)}
+            iconStyle={iconStyle}
             active={activeKey === m.key}
             onSelect={onSelect}
           />
@@ -315,6 +375,21 @@ export function AdminShell({
   const [activeKey, setActiveKey] = useState<ModuleKey>("dashboard");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [logoutPending, setLogoutPending] = useState(false);
+  /** پیکربندی «مدیریت ظاهر» — منوها، آیکون‌ها و سایدبار */
+  const [appearance, setAppearance] = useState<AppearanceConfig | null>(null);
+
+  const loadAppearance = () => {
+    apiFetch<{ config: AppearanceConfig }>("/api/admin/appearance")
+      .then((d) => setAppearance(d.config))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadAppearance();
+    // پس از ذخیره‌ی «مدیریت ظاهر»، منوها و سایدبار تازه می‌شوند
+    window.addEventListener("avid:appearance-saved", loadAppearance);
+    return () => window.removeEventListener("avid:appearance-saved", loadAppearance);
+  }, []);
 
   /** دسته‌ی بازِ یگانه — آکاردئون: با باز کردن دسته‌ای، دسته‌های باز بسته می‌شوند */
   const [openCategory, setOpenCategory] = useState<string | null>(null);
@@ -322,9 +397,11 @@ export function AdminShell({
   // با تغییر ماژول فعال، دسته‌ی همان ماژول خودکار باز می‌شود تا محل ماژول در
   // سایدبار دیده شود (شامل پرش‌های درون‌ماژولی مثل «مشاهده همه» داشبورد)
   useEffect(() => {
-    const cat = NAV_CATEGORIES.find((c) => c.items.includes(activeKey));
+    const cat = effectiveNavCategories(appearance).find((c) =>
+      c.items.includes(activeKey)
+    );
     setOpenCategory(cat?.key ?? null);
-  }, [activeKey]);
+  }, [activeKey, appearance]);
 
   const toggleCategory = (key: string) => {
     setOpenCategory((prev) => (prev === key ? null : key));
@@ -349,8 +426,12 @@ export function AdminShell({
 
   return (
     <div className="flex min-h-screen w-full bg-background">
-      {/* سایدبار دسکتاپ — سمت راست در RTL */}
-      <aside className="hidden w-64 shrink-0 border-l border-border bg-sidebar lg:block">
+      {/* سایدبار دسکتاپ — سمت راست در RTL؛ عرض/رنگ/شفافیت از «مدیریت ظاهر» */}
+      <aside
+        data-admin-sidebar=""
+        className="hidden shrink-0 border-l border-border bg-sidebar md:block"
+        style={{ width: "var(--sidebar-w,16rem)" }}
+      >
         <div className="h-full max-h-screen p-4">
           <SidebarContent
             activeKey={activeKey}
@@ -359,6 +440,7 @@ export function AdminShell({
             logoutPending={logoutPending}
             openCategory={openCategory}
             onToggleCategory={toggleCategory}
+            appearance={appearance}
           />
         </div>
       </aside>
@@ -367,7 +449,9 @@ export function AdminShell({
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent
           side="right"
-          className="w-72 bg-sidebar p-4 sm:max-w-72"
+          data-admin-sidebar=""
+          className="bg-sidebar p-4"
+          style={{ width: "var(--sidebar-w-mobile,18rem)", maxWidth: "100vw" }}
         >
           <SheetHeader className="p-0">
             <SheetTitle className="sr-only">منوی پنل مدیریت</SheetTitle>
@@ -383,6 +467,7 @@ export function AdminShell({
               logoutPending={logoutPending}
               openCategory={openCategory}
               onToggleCategory={toggleCategory}
+              appearance={appearance}
             />
           </div>
         </SheetContent>
@@ -395,7 +480,7 @@ export function AdminShell({
           <Button
             variant="ghost"
             size="icon"
-            className="lg:hidden"
+            className="md:hidden"
             onClick={() => setSheetOpen(true)}
             aria-label="باز کردن منوی ماژول‌ها"
           >
@@ -484,7 +569,10 @@ export function AdminShell({
             className="pointer-events-none absolute inset-x-0 top-0 -z-[1] h-64 bg-teal-500/[0.05] blur-[110px]"
             aria-hidden
           />
-          <ActiveModule setActive={setActiveKey} />
+          {/* قابلیت‌های جدول‌های پنل: خط جداکننده‌ی ستون‌ها + تغییر عرض با کشیدن */}
+          <TableFeaturesContext.Provider value={true}>
+            <ActiveModule setActive={setActiveKey} />
+          </TableFeaturesContext.Provider>
         </main>
       </div>
     </div>

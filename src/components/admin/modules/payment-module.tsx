@@ -25,7 +25,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -504,11 +503,6 @@ function DiscountFormDialog({
           <DialogTitle className="text-base">
             {editing ? `ویرایش کد «${editing.code}»` : "کد تخفیف جدید"}
           </DialogTitle>
-          <DialogDescription className="leading-6">
-            کدهای تخفیف برای پرداخت نقدی، اقساطی یا هر دو تعریف می‌شوند و
-            در فرم پیش‌ثبت‌نام قابل استفاده‌اند؛ می‌توانید کد را «اختصصیِ یک
-            دوره» ساخت تا فقط در فرم همان دوره پذیرفته شود.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -617,9 +611,6 @@ function DiscountFormDialog({
               dir="ltr"
               className="h-11 rounded-xl bg-foreground/[0.03] text-left dark:bg-white/[0.04]"
             />
-            <p className="text-[0.6rem] leading-5 text-muted-foreground">
-              صفر یعنی بدون محدودیت — هر ثبت‌نام یک استفاده مصرف می‌کند.
-            </p>
           </div>
 
           <div className="space-y-2">

@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -1235,10 +1234,6 @@ export function SamplesModule() {
             <DialogTitle className="text-base">
               {editingCat ? "ویرایش دسته‌بندی" : "دسته‌بندی جدید"}
             </DialogTitle>
-            <DialogDescription>
-              آیکون انتخابی، پس‌زمینه‌ی کارت دسته در سایت را تعیین می‌کند —
-              آیکونی مرتبط با موضوع انتخاب کنید.
-            </DialogDescription>
           </DialogHeader>
 
           {catForm ? (
@@ -1321,9 +1316,6 @@ export function SamplesModule() {
                   <Label htmlFor="sq-cat-published" className="text-sm font-bold">
                     نمایش در سایت
                   </Label>
-                  <p className="text-[0.65rem] text-muted-foreground">
-                    دسته‌های پیش‌نویس فقط در پنل دیده می‌شوند.
-                  </p>
                 </div>
                 <Switch
                   id="sq-cat-published"
@@ -1335,10 +1327,6 @@ export function SamplesModule() {
               {/* — اختصاص دسته به دوره‌ها (۰ تا چند) — نمای «نمونه سوالات»ی دوره در پنل کاربر — */}
               <div className="space-y-2">
                 <Label className="text-sm font-bold">اختصاص به دوره‌ها</Label>
-                <p className="text-[0.7rem] leading-5 text-muted-foreground">
-                  این دسته با دکمه‌ی «نمونه سوالات» در صفحه‌ی دوره‌های انتخاب‌شده
-                  (پنل کاربر) نمایش داده می‌شود.
-                </p>
                 <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-border bg-foreground/[0.02] p-2.5 dark:bg-white/[0.03]">
                   {courses === null ? (
                     <p className="text-xs text-muted-foreground">
@@ -1425,9 +1413,6 @@ export function SamplesModule() {
             <DialogTitle className="text-base">
               {editingItem ? "ویرایش نمونه سوال" : "بارگذاری نمونه سوال"}
             </DialogTitle>
-            <DialogDescription>
-              فایل تصویر/PDF/ویدئو را آپلود مستقیم یا با لینک آن ثبت کنید و به یک دسته تخصیص دهید؛ بدون دسته هم می‌توان ادامه داد.
-            </DialogDescription>
           </DialogHeader>
 
           {itemForm ? (
@@ -1493,9 +1478,6 @@ export function SamplesModule() {
                   <Label htmlFor="sq-item-published" className="text-sm font-bold">
                     نمایش در سایت
                   </Label>
-                  <p className="text-[0.65rem] text-muted-foreground">
-                    نمونه سوال‌های پیش‌نویس فقط در پنل دیده می‌شوند.
-                  </p>
                 </div>
                 <Switch
                   id="sq-item-published"

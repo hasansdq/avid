@@ -28,11 +28,11 @@ import {
   Settings,
   ShieldCheck,
   Smartphone,
-  Type,
   Users,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
+import { Palette } from "lucide-react";
 import type { ComponentType } from "react";
 import type { ModuleKey, ModuleProps } from "../types";
 import { DashboardModule } from "./dashboard-module";
@@ -57,7 +57,7 @@ import { UsersExcelModule } from "./users-excel-module";
 import { ClassesModule } from "./classes-module";
 import { SmsModule } from "./sms-module";
 import { ChatModule } from "./chat-module";
-import { FontsModule } from "./fonts-module";
+import { AppearanceModule } from "./appearance-module";
 import { HeaderFooterModule } from "./header-footer-module";
 import { AccountModule } from "./account-module";
 import { BackupModule } from "./backup-module";
@@ -244,11 +244,12 @@ export const MODULES: AdminModule[] = [
     component: ChatModule,
   },
   {
-    key: "fonts",
-    label: "فونت‌ها",
-    description: "کتابخانه‌ی فونت‌های نصب‌شده سایت — نصب و حذف فونت",
-    icon: Type,
-    component: FontsModule,
+    key: "appearance",
+    label: "مدیریت ظاهر",
+    description:
+      "رنگ‌بندی، سایدبار و منوها، دکمه‌ها، فرم‌ها و فونت‌های سایت — با تفکیک حالت تیره/روشن و موبایل/تبلت/دسکتاپ + پیش‌نمایش زنده",
+    icon: Palette,
+    component: AppearanceModule,
   },
   {
     key: "gallery",

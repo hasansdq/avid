@@ -30,6 +30,12 @@ DL_DIR="$ROOT/download"
 OUT="$OUT_DIR/avid-latest.zip"
 STAGE="$ROOT/.zip-stage"
 
+for legacy in 1_add_zarinpal_code 2_complete_schema 3_v8_payment_attempt_and_clean_defaults; do
+  if [[ -d "$ROOT/prisma/migrations/$legacy" ]]; then
+    echo "STOP: incompatible migration directory: $legacy" >&2
+    exit 1
+  fi
+done
 mkdir -p "$OUT_DIR" "$DL_DIR"
 
 # پاک‌سازی مرحله‌ی قبلی
@@ -50,6 +56,7 @@ rsync -a --delete \
   --exclude '/.next-prod' \
   --exclude '/.git' \
   --exclude '/.zip-stage' \
+  --exclude '/.swap-backup' \
   --exclude '/.research' \
   --exclude '/.smoke' \
   --exclude '/.zscripts' \
@@ -318,7 +325,14 @@ for CRITICAL in \
   "src/components/shared/exam-countdown.tsx" \
   "prisma/migrations/migration_lock.toml" \
   "prisma/migrations/20261231000001_course_group_archive/migration.sql" \
-  "src/components/admin/shared/archived-groups-dialog.tsx" \
+  "src/components/admin/shared/course-groups-dialog.tsx" \
+  "src/components/admin/shared/certificate-bulk-table.tsx" \
+  "src/lib/group-schedule.ts" \
+  "src/lib/appearance.ts" \
+  "src/components/admin/shared/appearance-preview.tsx" \
+  "src/app/api/admin/certificates/bulk/route.ts" \
+  "prisma/migrations/20261231000004_appearance_config/migration.sql" \
+  "prisma/migrations/20261231000005_cert_bulk_group_fields/migration.sql" \
   "src/app/api/admin/courses/[id]/groups/[groupId]/route.ts" \
   "src/lib/course-availability.ts" \
   "tests/enrollment-flow.cjs" \

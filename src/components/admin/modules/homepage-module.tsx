@@ -448,7 +448,7 @@ function HeroVideoEditor({
             label="ویدئوی دسکتاپ (تبلت و بالاتر)"
             value={draft.desktop}
             onChange={(v) => set("desktop", v)}
-            hint="نسبت افقی (مثل ۱۶:۹) و کدک H.264/mp4 — برای سرعت بارگذاری، ویدئوی کوتاه (۱۰ تا ۲۰ ثانیه) و کم‌حجم (ترجیحاً زیر ۸ مگابایت) به‌کار ببرید."
+
             disabled={saving}
           />
           <HeroVideoField
@@ -456,7 +456,7 @@ function HeroVideoEditor({
             label="ویدئوی موبایل (اختیاری)"
             value={draft.mobile}
             onChange={(v) => set("mobile", v)}
-            hint="نسخه‌ی سبک‌تر و عمودی‌تر برای عرض زیر ۷۶۸ پیکسل — خالی بماند یعنی همان ویدئوی دسکتاپ در موبایل هم پخش می‌شود."
+
             disabled={saving}
           />
           <ImageUrlField
@@ -464,7 +464,7 @@ function HeroVideoEditor({
             label="تصویر Poster (اختیاری)"
             value={draft.poster}
             onChange={(v) => set("poster", v)}
-            hint="تا لحظه‌ی آماده‌شدن ویدئو نمایش داده می‌شود — برای شروع سریع‌تر صفحه توصیه می‌شود."
+
             previewClassName="h-20 w-32"
             section="settings"
           />
@@ -491,10 +491,6 @@ function HeroVideoEditor({
                 >
                   رنگ خودکار (هماهنگ با تم سایت)
                 </Label>
-                <p className="mt-0.5 text-[0.65rem] leading-4 text-muted-foreground">
-                  در تم روشن روشن و در تم تاریک تیره — همیشه هماهنگ با
-                  رنگ‌بندی برند.
-                </p>
               </div>
             </div>
             {!autoColor ? (
@@ -542,10 +538,6 @@ function HeroVideoEditor({
                 disabled={saving}
                 aria-label="شفافیت لایه‌ی Overlay"
               />
-              <p className="text-[0.65rem] leading-4 text-muted-foreground">
-                بیشتر = ویدئو محوتر و متن‌ها خواناتر · کمتر = ویدئو
-                برجسته‌تر. گرادیان به سمت پایین هیرو قوی‌تر می‌شود.
-              </p>
             </div>
           </div>
 

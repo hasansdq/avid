@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -816,10 +815,6 @@ export function PromoBannersModule() {
             <DialogTitle className="text-base">
               {editing ? "ویرایش کمپین بنر تخفیف" : "کمپین جدید بنر تخفیف"}
             </DialogTitle>
-            <DialogDescription className="text-right">
-              زمان‌بندی به وقت تهران (جلالی) انتخاب و به‌صورت قطعی ذخیره می‌شود؛
-              هر صفحه در هر لحظه فقط یک بنر نشان می‌دهد.
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (
@@ -835,7 +830,7 @@ export function PromoBannersModule() {
                     placeholder="مثلاً: جشنواره نوروزی آوید"
                   />
                 </Field>
-                <Field label="توضیح کوتاه پیشنهاد" htmlFor="pb-desc" hint="فقط دسکتاپ و در فضای کافی نمایش داده می‌شود.">
+                <Field label="توضیح کوتاه پیشنهاد" htmlFor="pb-desc">
                   <Textarea
                     id="pb-desc"
                     value={form.description}
@@ -845,7 +840,7 @@ export function PromoBannersModule() {
                     placeholder="مثلاً: ۲۰٪ تخفیف ویژه نوروز روی همه‌ی دوره‌ها"
                   />
                 </Field>
-                <Field label="عنوان کوتاه موبایل" htmlFor="pb-mobile-title" hint="خالی یعنی همان عنوان دسکتاپ.">
+                <Field label="عنوان کوتاه موبایل" htmlFor="pb-mobile-title">
                   <Input
                     id="pb-mobile-title"
                     value={form.mobileTitle}
@@ -854,7 +849,7 @@ export function PromoBannersModule() {
                     placeholder="مثلاً: تخفیف ۲۰٪ نوروزی"
                   />
                 </Field>
-                <Field label="کد تخفیف متصل" hint="با پایان زمان کمپین، این کد خودکار منقضی می‌شود.">
+                <Field label="کد تخفیف متصل">
                   <Select
                     value={form.discountCodeId || "none"}
                     onValueChange={(v) => set("discountCodeId", v === "none" ? "" : v)}
@@ -873,7 +868,7 @@ export function PromoBannersModule() {
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field label="لینک (اختیاری)" htmlFor="pb-link" hint="مسیر داخلی مثل /register یا آدرس کامل https://">
+                <Field label="لینک (اختیاری)" htmlFor="pb-link">
                   <Input
                     id="pb-link"
                     value={form.linkUrl}
@@ -931,10 +926,6 @@ export function PromoBannersModule() {
                       );
                     })}
                   </div>
-                  <p className="text-[0.65rem] leading-5 text-muted-foreground">
-                    پیش‌فرض: صفحه نخست و دوره‌ها. بنر هرگز در پنل مدیر، مراحل
-                    پرداخت و اتاق کلاس نمایش داده نمی‌شود.
-                  </p>
                 </Field>
 
                 {/* ————— تصویر ————— */}
@@ -946,7 +937,7 @@ export function PromoBannersModule() {
                   section="settings"
                   previewClassName="h-[48px] w-40"
                   previewAlt="پیش‌نمایش تصویر جشنواره"
-                  hint="تصویر اختصاصی جشنواره — دسکتاپ همیشه (در صورت وجود)؛ موبایل با کلید «نمایش تصویر در موبایل»."
+
                 />
               </div>
 
@@ -984,7 +975,7 @@ export function PromoBannersModule() {
                   </Field>
                   <Field
                     label="نحوه‌ی جا شدن تصویر"
-                    hint="چطور خودِ تصویر داخل باکس قرار می‌گیرد."
+
                   >
                     <Select value={form.imageFit} onValueChange={(v) => set("imageFit", v)}>
                       <SelectTrigger aria-label="نحوه‌ی جا شدن تصویر">
@@ -1018,10 +1009,6 @@ export function PromoBannersModule() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="space-y-0.5">
                       <Label className="text-sm font-bold">باکس تصویر جشنواره</Label>
-                      <p className="text-[0.65rem] leading-5 text-muted-foreground">
-                        عرض و ارتفاع باکس به‌صورت مستقل قابل تنظیم است؛ ارتفاع
-                        هرگز از ارتفاع خود بنر بزرگ‌تر نمی‌شود.
-                      </p>
                     </div>
                     <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-foreground/[0.03] px-2.5 py-1.5 dark:bg-white/[0.04]">
                       <Switch

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireTeacher, ownsCourse } from "@/lib/teacher";
 import { parseCourse, bad } from "@/lib/api-helpers";
-import { syncGroups, clearLegacyInstallmentTemplate } from "@/lib/course-write";
+import { saveCourse } from "@/lib/course-write";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -23,29 +23,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const data = parseCourse(body);
     if (typeof data === "string") return bad(data);
 
-    const { groups, ...courseData } = data;
-
-    // مالکیت: دوره باید متعلق به همین استاد باشد (دوره‌ی خارج → ۴۰۴)
-    const exists = await db.course.findUnique({ where: { id } });
-    if (!exists || !ownsCourse(exists, teacher.id)) {
-      return bad("دوره پیدا نشد.", 404);
-    }
-
-    await db.course.update({ where: { id }, data: courseData });
-
-    // — همگام‌سازی گروه‌ها (دوره‌های حضوری/ترکیبی؛ برای آنلاین همه‌ی گروه‌ها حذف می‌شوند) —
-    const blocked = await syncGroups(id, groups);
-    if (blocked) return blocked;
-
-    // — پاک‌سازی قالب اقساط قدیمی (سررسیدها حالا از روز ثبت‌نام محاسبه می‌شوند) —
-    await clearLegacyInstallmentTemplate(id);
-
-    // پاسخ: دوره‌ی به‌روزشده همراه گروه‌ها
+    const saved = await saveCourse(id, data, teacher.id);
+    if (saved instanceof Response) return saved;
     const course = await db.course.findUnique({
       where: { id },
-      include: {
-        groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-      },
+      include: { groups: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] } },
     });
     return NextResponse.json(course);
   } catch (error) {

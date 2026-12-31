@@ -27,7 +27,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -755,11 +754,6 @@ export function TeacherCoursesSection() {
             <DialogTitle className="text-base">
               {editing ? `ویرایش دوره «${editing.title}»` : "ایجاد دوره جدید"}
             </DialogTitle>
-            <DialogDescription className="leading-6">
-              اطلاعات دوره را کامل کنید؛ فیلدهای عنوان، توضیحات و نوع الزامی
-              هستند. گروه‌های زمان‌بندی فقط برای دوره‌های حضوری و ترکیبی کاربرد
-              دارند.
-            </DialogDescription>
           </DialogHeader>
 
           {form && FormIcon && formTheme ? (
@@ -793,7 +787,7 @@ export function TeacherCoursesSection() {
                 <Field
                   label="تصویر دوره (اختیاری)"
                   htmlFor="tc-imageUrl"
-                  hint="در کارت دوره به‌جای آیکون نمایش داده می‌شود — آدرس تصویر را وارد کنید."
+
                 >
                   <CourseImageInput
                     value={form.imageUrl}
@@ -856,7 +850,7 @@ export function TeacherCoursesSection() {
               <Field
                 label="گروه سنی (سال)"
                 htmlFor="tc-age-min"
-                hint="محدوده‌ی سنی مجاز ثبت‌نام — سنِ نام‌نویس‌شونده باید داخل این بازه باشد؛ مثلاً از ۱۳ تا ۱۸ سال. خالی = بدون محدودیت سنی"
+
               >
                 <div className="flex items-center gap-2">
                   <Input
@@ -911,7 +905,7 @@ export function TeacherCoursesSection() {
               <Field
                 label="جنسیت مخاطبان دوره"
                 htmlFor="tc-gender"
-                hint="کاربر فقط در دوره‌ی هم‌جنس خودش و مختلط می‌تواند ثبت‌نام کند"
+
               >
                 <Select
                   value={form.gender}
@@ -934,7 +928,7 @@ export function TeacherCoursesSection() {
               <Field
                 label="تاریخ شروع دوره (اختیاری)"
                 htmlFor="tc-startDate"
-                hint="متن آزاد — بدون تقویم؛ در کارت دوره و فرم انتخاب دوره نمایش داده می‌شود"
+
               >
                 <Input
                   id="tc-startDate"
@@ -1086,7 +1080,7 @@ export function TeacherCoursesSection() {
                   <Field
                     label="شهریه نقدی (تومان)"
                     htmlFor="tc-cashTuition"
-                    hint="مبلغ پرداخت کامل دوره — صفر یعنی رایگان"
+
                   >
                     <Input
                       id="tc-cashTuition"
@@ -1101,7 +1095,7 @@ export function TeacherCoursesSection() {
                   <Field
                     label="شهریه کل اقساطی (تومان)"
                     htmlFor="tc-installmentTuition"
-                    hint="مبلغ کل در طرح اقساطی — صفر یعنی بدون گزینه اقساطی"
+
                   >
                     <Input
                       id="tc-installmentTuition"
@@ -1497,11 +1491,6 @@ export function TeacherCoursesSection() {
             <DialogTitle className="text-base">
               کاربران دوره «{enrolleesCourse?.title}»
             </DialogTitle>
-            <DialogDescription>
-              {enrolleesCourse
-                ? `${faDigits(enrolleesCourse.enrolledCount ?? 0)} ثبت‌نام در این دوره — این لیست فقط برای مشاهده است و اطلاعات کاربران قابل ویرایش نیست.`
-                : "کاربران دوره"}
-            </DialogDescription>
           </DialogHeader>
 
           {enrolleesCourse && <ExerciseReport role="teacher" courseId={enrolleesCourse.id} />}
@@ -1914,10 +1903,6 @@ function CourseImageInput({
           className="text-left"
           autoComplete="off"
         />
-        <p className="mt-1.5 text-[0.65rem] leading-5 text-muted-foreground">
-          آدرس تصویر شاخص دوره — خالی بماند، کاشی آیکون و تم رنگی نمایش داده
-          می‌شود.
-        </p>
       </div>
     </div>
   );

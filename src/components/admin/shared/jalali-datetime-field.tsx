@@ -175,9 +175,6 @@ export function JalaliDateTimeField({
           </Button>
         ) : null}
       </div>
-      <p className="text-[0.65rem] leading-5 text-muted-foreground">
-        تاریخ و ساعت به وقت تهران (IRST) انتخاب و به‌صورت قطعی ذخیره می‌شود.
-      </p>
       {error ? (
         <p className="text-[0.7rem] font-bold text-destructive">{error}</p>
       ) : null}

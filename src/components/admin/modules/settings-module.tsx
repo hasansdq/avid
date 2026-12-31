@@ -349,7 +349,7 @@ export function SettingsModule() {
             <Field
               label="فونت اسلوگان صفحه‌ی اصلی"
               htmlFor="set-sloganFont"
-              hint="فونتی که تیتر بزرگ بالای صفحه‌ی اصلی سایت با آن نمایش داده می‌شود — از بین فونت‌های نصب‌شده‌ی سایت."
+
             >
               <FontPicker
                 value={draft.sloganFont}
@@ -376,7 +376,7 @@ export function SettingsModule() {
               onChange={(v) => set("logoUrl", v)}
               section="settings"
               previewAlt="پیش‌نمایش لوگو"
-              hint="می‌توانید مسیر داخلی مثل /images/logo.png یا آدرس کامل تصویر را وارد کنید."
+
             />
           </div>
         </div>
@@ -602,7 +602,7 @@ export function SettingsModule() {
             <Field
               label="کد نماد اعتماد الکترونیکی (اینماد)"
               htmlFor="set-enamadCode"
-              hint="کد رسمی را عیناً و بدون هیچ تغییری از پنل enamad.ir (دریافت کد نماد) کپی کنید — سمت چپ فوتر سایت رندر می‌شود."
+
             >
               <Textarea
                 id="set-enamadCode"
@@ -618,7 +618,7 @@ export function SettingsModule() {
             <Field
               label="نماد زرین‌پال (لوگو تایید درگاه پرداخت)"
               htmlFor="set-zarinpal"
-              hint="دامنه‌ی سایت خود را وارد کنید (مثلاً example.ir) — کد رسمی طبق مستندات زرین‌پال ساخته و سمت راست اینماد در فوتر رندر می‌شود؛ یا کد رسمی خام را بچسبانید. خالی = حذف لوگو."
+
             >
               <Input
                 id="set-zarinpal"

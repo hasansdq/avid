@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -338,9 +337,6 @@ export function TestimonialsModule() {
             <DialogTitle className="text-base">
               {editing ? "ویرایش نظر" : "افزودن نظر جدید"}
             </DialogTitle>
-            <DialogDescription>
-              نام و متن نظر الزامی هستند؛ امتیاز از ۱ تا ۵ ستاره انتخاب می‌شود.
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (

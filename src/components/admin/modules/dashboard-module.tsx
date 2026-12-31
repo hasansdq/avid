@@ -267,10 +267,6 @@ export function DashboardModule({ setActive }: ModuleProps) {
               </Button>
             ))}
           </div>
-          <p className="text-[0.65rem] leading-5 text-muted-foreground">
-            هر بخش پنل به‌صورت ماژول مستقل مدیریت می‌شود؛ از اینجا مستقیم به
-            بخش موردنظر بروید.
-          </p>
         </section>
       </div>
     </div>

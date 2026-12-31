@@ -23,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -47,6 +46,7 @@ import { EmptyState } from "@/components/admin/shared/empty-state";
 import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
+import { CertificateBulkTable } from "@/components/admin/shared/certificate-bulk-table";
 import { TableSkeleton } from "@/components/admin/shared/table-skeleton";
 import { UploadProgressBar } from "@/components/shared/upload-progress-bar";
 import { uploadWithProgress } from "@/lib/upload-client";
@@ -69,25 +69,10 @@ interface CertRow {
   issuedAt: string;
   /** کاربر گواهینامه — null یعنی گواهینامه‌ی بدون کاربر (بایگانی مدیر) */
   user: { firstName: string; lastName: string; phone: string } | null;
-}
-
-/** کاربر کوتاه‌شده برای انتخابگر */
-interface UserLite {
-  id: string;
-  firstName: string;
-  lastName: string;
-  phone: string;
-  status: string;
-}
-
-/** گزینه‌ی دوره‌ی شرکت‌شده‌ی کاربر برای صدور گواهینامه */
-interface CourseOption {
-  courseId: string;
-  title: string;
-  /** معدل ثبت‌شده‌ی کاربر در این دوره (برای پیش‌پر کردن فیلد معدل) */
-  grade: number | null;
-  /** برای این کاربر در این دوره قبلاً گواهینامه صادر شده است */
-  alreadyIssued: boolean;
+  /** نام آزاد دارنده — وقتی کاربر انتخاب نشده (صدور دسته‌جمعی) */
+  holderName?: string;
+  /** کد ملی ثبت‌شده هنگام صدور — کلید استعلام عمومی */
+  nationalId?: string;
 }
 
 /* ————————————————— ابزارهای کمکی ————————————————— */
@@ -120,16 +105,19 @@ function fullName(u: { firstName: string; lastName: string } | null): string {
 export function CertificatesModule() {
   const [certs, setCerts] = useState<CertRow[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<CertRow | null>(null);
+  /** فهرست دوره‌ها برای ستون «عنوان دوره»ی جدول صدور دسته‌جمعی */
+  const [courses, setCourses] = useState<{ id: string; title: string }[]>([]);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await apiFetch<{ certificates: CertRow[] }>(
-        "/api/admin/certificates"
-      );
+      const [res, coursesRes] = await Promise.all([
+        apiFetch<{ certificates: CertRow[] }>("/api/admin/certificates"),
+        apiFetch<{ id: string; title: string }[]>("/api/admin/courses").catch(() => []),
+      ]);
       setCerts(Array.isArray(res.certificates) ? res.certificates : []);
+      setCourses(Array.isArray(coursesRes) ? coursesRes : []);
     } catch (error) {
       toastApiError(error);
       setCerts([]);
@@ -146,17 +134,11 @@ export function CertificatesModule() {
     <div className="space-y-6">
       <ModuleHeader
         title="صدور گواهینامه"
-        description="صدور گواهینامه — بارگذاری فایل گواهینامه (PDF یا تصویر) یا ثبت لینک مستقیم آن و تخصیص (اختیاری) به کاربر و دوره؛ گواهینامه‌ی دارای کاربر در پنل کاربر قابل مشاهده و دانلود است و گواهینامه‌ی بدون کاربر فقط در همین پنل نگهداری می‌شود."
-      >
-        <Button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="rounded-xl bg-gradient-to-l from-amber-400 to-orange-500 px-5 font-black text-amber-950 shadow-lg shadow-amber-500/25 transition-all hover:scale-[1.02]"
-        >
-          <Award className="size-4" />
-          صدور گواهینامه جدید
-        </Button>
-      </ModuleHeader>
+        description="صدور دسته‌جمعی گواهینامه — جدول زیر را با دکمه‌ی «+» گسترش دهید؛ تنها کد ملی اجباری است و گواهینامه‌ی صادرشده با همان کد ملی در استعلام عمومی /certificate پیدا می‌شود."
+      />
+
+      {/* ————— جدول صدور دسته‌جمعی — فرم جدید صدور ————— */}
+      <CertificateBulkTable courses={courses} onIssued={load} />
 
       {/* ————— فهرست گواهینامه‌ها ————— */}
       {loading && !certs ? (
@@ -165,7 +147,7 @@ export function CertificatesModule() {
         <EmptyState
           icon={Award}
           title="هنوز گواهینامه‌ای صادر نشده"
-          description="با «صدور گواهینامه جدید»، فایل گواهینامه (PDF یا تصویر) را آپلود کنید و در صورت نیاز به کاربر و دوره تخصیص دهید."
+          description="از جدول «صدور دسته‌جمعی» بالا، کد ملی دارنده را وارد کنید و در صورت نیاز نام، دوره، شماره و فایل گواهینامه را هم ثبت کنید."
         />
       ) : (
         <div className="glass overflow-hidden rounded-2xl">
@@ -204,8 +186,10 @@ export function CertificatesModule() {
                         <p className="text-sm font-bold text-foreground">
                           {c.user ? (
                             fullName(c.user)
+                          ) : c.holderName ? (
+                            c.holderName
                           ) : (
-                            <span className="text-muted-foreground">بدون کاربر</span>
+                            <span className="text-muted-foreground">بدون نام</span>
                           )}
                         </p>
                         {c.user ? (
@@ -214,6 +198,13 @@ export function CertificatesModule() {
                             className="text-[0.65rem] tabular-nums text-muted-foreground"
                           >
                             {faDigits(c.user.phone)}
+                          </p>
+                        ) : c.nationalId ? (
+                          <p
+                            dir="ltr"
+                            className="text-[0.65rem] tabular-nums text-muted-foreground"
+                          >
+                            کد ملی: {faDigits(c.nationalId)}
                           </p>
                         ) : null}
                       </td>
@@ -342,14 +333,6 @@ export function CertificatesModule() {
         </div>
       )}
 
-      {/* ————— دیالوگ صدور ————— */}
-      <IssueDialog
-        open={creating}
-        existing={certs ?? []}
-        onClose={() => setCreating(false)}
-        onSaved={load}
-      />
-
       {/* ————— دیالوگ ویرایش ————— */}
       <EditDialog
         cert={editing}
@@ -359,160 +342,6 @@ export function CertificatesModule() {
     </div>
   );
 }
-
-/* ————————————————— انتخابگر کاربر ————————————————— */
-
-/**
- * UserPicker — انتخاب کاربر با جست‌وجو (نام یا شماره).
- * فهرست از /api/admin/users?q=... می‌آید (۲۰ نتیجه‌ی جست‌وجوی جاری).
- */
-function UserPicker({
-  value,
-  onChange,
-}: {
-  value: UserLite | null;
-  onChange: (user: UserLite | null) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [users, setUsers] = useState<UserLite[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      void (async () => {
-        setSearching(true);
-        try {
-          const res = await apiFetch<{ users: UserLite[] }>(
-            `/api/admin/users?q=${encodeURIComponent(q)}`
-          );
-          setUsers(res.users ?? []);
-        } catch {
-          setUsers([]);
-        } finally {
-          setSearching(false);
-        }
-      })();
-    }, 300);
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [q, open]);
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          id="cert-user-picker"
-          aria-label="انتخاب کاربر گواهینامه"
-          className={cn(
-            "flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-input bg-background px-3 text-start text-sm font-bold shadow-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-            !value && "text-muted-foreground"
-          )}
-        >
-          {value ? (
-            <span className="flex min-w-0 items-center gap-2">
-              <UserRound className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate text-foreground">
-                {fullName(value)}
-              </span>
-              <span dir="ltr" className="shrink-0 text-[0.65rem] tabular-nums text-muted-foreground">
-                {faDigits(value.phone)}
-              </span>
-              {value.status === "blocked" ? (
-                <Badge className="shrink-0 rounded-full border-0 bg-destructive/15 px-2 py-0.5 text-[0.6rem] font-black text-destructive">
-                  مسدود
-                </Badge>
-              ) : null}
-            </span>
-          ) : (
-            <span className="flex items-center gap-2">
-              <Search className="size-4" />
-              انتخاب کاربر (اختیاری)…
-            </span>
-          )}
-          {value ? (
-            <span
-              role="button"
-              tabIndex={0}
-              aria-label="پاک کردن انتخاب کاربر"
-              onClick={(e) => {
-                e.stopPropagation();
-                onChange(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.stopPropagation();
-                  onChange(null);
-                }
-              }}
-              className="flex size-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-            >
-              <X className="size-3.5" />
-            </span>
-          ) : null}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent dir="rtl" align="start" className="w-[--radix-popover-trigger-width] max-w-full rounded-xl p-2">
-        <div className="relative">
-          <Search className="absolute end-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            dir="rtl"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="جست‌وجوی نام یا شماره موبایل…"
-            className="h-9 rounded-lg pe-8 text-xs"
-            autoFocus
-          />
-        </div>
-        <div className="mt-2 max-h-64 overflow-y-auto">
-          {searching && !users ? (
-            <div className="flex h-20 items-center justify-center">
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
-            </div>
-          ) : users && users.length > 0 ? (
-            users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => {
-                  onChange(u);
-                  setOpen(false);
-                }}
-                className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-start transition-colors hover:bg-accent"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-xs font-black text-foreground">
-                    {fullName(u)}
-                  </span>
-                  <span
-                    dir="ltr"
-                    className="block text-[0.65rem] tabular-nums text-muted-foreground"
-                  >
-                    {faDigits(u.phone)}
-                  </span>
-                </span>
-                {value?.id === u.id ? (
-                  <Check className="size-4 shrink-0 text-teal-600 dark:text-teal-300" />
-                ) : null}
-              </button>
-            ))
-          ) : (
-            <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-              کاربری یافت نشد.
-            </p>
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/* ————————————————— فیلد آپلود فایل گواهینامه ————————————————— */
 
 /**
  * CertificateFileField — انتخاب فایل گواهینامه (PDF یا تصویر ≤۱۰MB).
@@ -782,12 +611,7 @@ function CertificateFileField({
         </div>
         {linkError ? (
           <p className="text-[0.65rem] font-bold text-destructive">{linkError}</p>
-        ) : (
-          <p className="text-[0.65rem] leading-5 text-muted-foreground">
-            آدرس مستقیم فایل PDF یا تصویر (https://… یا /uploads/…) — با ثبت
-            لینک، نیازی به بارگذاری فایل نیست.
-          </p>
-        )}
+        ) : null}
       </div>
 
       <input
@@ -809,379 +633,6 @@ function CertificateFileField({
         />
       ) : null}
     </div>
-  );
-}
-
-/* ————————————————— دیالوگ صدور گواهینامه ————————————————— */
-
-/**
- * IssueDialog — صدور گواهینامه‌ی جدید:
- *  ۱. کاربر (اختیاری — جست‌وجویی؛ بدون کاربر = بایگانی/چاپ دستی در پنل مدیر)
- *  ۲. دوره (اختیاری — با کاربر: دوره‌هایی که در آن‌ها ثبت‌نام کرده؛ بدون کاربر:
- *     همه‌ی دوره‌ها) · «بدون دوره» برای گواهینامه‌ی مستقل مثل کارگاه/رویداد
- *  ۳. فایل گواهینامه (PDF یا تصویر) — بارگذاری یا لینک مستقیم (الزامی)
- *  ۴. معدل (۰ تا ۱۰۰، اختیاری؛ با معدل ثبت‌شده‌ی دوره (مقیاس ۲۰) × ۵ پیش‌پر می‌شود) و توضیح
- */
-function IssueDialog({
-  open,
-  existing,
-  onClose,
-  onSaved,
-}: {
-  open: boolean;
-  /** گواهینامه‌های موجود — برای علامت‌گذاری دوره‌های صادرشده */
-  existing: CertRow[];
-  onClose: () => void;
-  onSaved: () => Promise<void> | void;
-}) {
-  const [user, setUser] = useState<UserLite | null>(null);
-  const [courseId, setCourseId] = useState("");
-  const [fileUrl, setFileUrl] = useState("");
-  const [grade, setGrade] = useState("");
-  const [note, setNote] = useState("");
-  /** شماره گواهینامه‌ی دستی (اختیاری) — خالی = ساخت خودکار AVD-XXXXXXXX */
-  const [code, setCode] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  /** دوره‌های شرکت‌شده‌ی کاربر انتخاب‌شده */
-  const [courses, setCourses] = useState<CourseOption[] | null>(null);
-  const [loadingCourses, setLoadingCourses] = useState(false);
-
-  /** با هر باز شدن دیالوگ، فرم نو می‌شود */
-  useEffect(() => {
-    if (!open) return;
-    setUser(null);
-    setCourseId("");
-    setFileUrl("");
-    setGrade("");
-    setNote("");
-    setCode("");
-    setCourses(null);
-  }, [open]);
-
-  /**
-   * بارگذاری گزینه‌های دوره — با کاربر: دوره‌های شرکت‌شده‌ی همان کاربر
-   * (با نشان «صادر شده» و معدل برای پیش‌پر کردن)؛ بدون کاربر: همه‌ی دوره‌ها
-   * (دوره صرفاً اطلاعاتی است و در پنل هیچ کاربری نمایش داده نمی‌شود).
-   */
-  useEffect(() => {
-    if (!open) {
-      setCourses(null);
-      return;
-    }
-    let cancelled = false;
-    setLoadingCourses(true);
-    void (async () => {
-      try {
-        const coursesRes = await apiFetch<{ id: string; title: string }[]>(
-          "/api/admin/courses"
-        );
-        if (cancelled) return;
-        const allCourses = Array.isArray(coursesRes) ? coursesRes : [];
-
-        if (!user) {
-          // بدون کاربر — همه‌ی دوره‌ها قابل انتخاب‌اند (گواهینامه‌ی بایگانی)
-          setCourses(
-            allCourses.map((c) => ({
-              courseId: c.id,
-              title: c.title,
-              grade: null,
-              alreadyIssued: false,
-            }))
-          );
-          return;
-        }
-
-        const userRes = await apiFetch<{
-          enrollments: {
-            course: string;
-            status: string;
-            grade: number | null;
-          }[];
-        }>(`/api/admin/users/${user.id}`);
-        if (cancelled) return;
-
-        const courseByTitle = new Map(
-          allCourses.map((c) => [c.title, c.id])
-        );
-        // گواهینامه‌های صادرشده‌ی همین کاربر (تطبیق با شماره موبایل یکتا)
-        const existingSet = new Set(
-          existing
-            .filter((c) => c.user?.phone === user.phone)
-            .map((c) => c.courseTitle)
-        );
-
-        // دوره‌های یکتای شرکت‌شده که هنوز در سایت موجودند
-        const seen = new Set<string>();
-        const options: CourseOption[] = [];
-        for (const e of userRes.enrollments) {
-          if (e.status === "archived") continue;
-          const cid = courseByTitle.get(e.course);
-          if (!cid || seen.has(e.course)) continue;
-          seen.add(e.course);
-          options.push({
-            courseId: cid,
-            title: e.course,
-            grade: e.grade,
-            alreadyIssued: existingSet.has(e.course),
-          });
-        }
-        setCourses(options);
-      } catch (error) {
-        if (!cancelled) {
-          toastApiError(error);
-          setCourses([]);
-        }
-      } finally {
-        if (!cancelled) setLoadingCourses(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, user, existing]);
-
-  const selectedCourse = useMemo(
-    () => courses?.find((c) => c.courseId === courseId) ?? null,
-    [courses, courseId]
-  );
-
-  /**
-   * با انتخاب دوره، فیلد معدل با نمره‌ی ثبت‌شده‌ی کاربر در همان دوره
-   * پیش‌پر می‌شود — نمره‌ی دوره روی مقیاس ۲۰ است و به مقیاس ۱۰۰ گواهینامه
-   * × ۵ تبدیل می‌شود (مثلاً ۱۷٫۵ از ۲۰ ← ۸۷٫۵ از ۱۰۰).
-   */
-  function pickCourse(value: string) {
-    // «none» یعنی بدون دوره — گواهینامه‌ی مستقل
-    const cid = value === "none" ? "" : value;
-    setCourseId(cid);
-    if (!cid) {
-      setGrade("");
-      return;
-    }
-    const option = courses?.find((c) => c.courseId === cid);
-    setGrade(
-      option && option.grade !== null && option.grade !== undefined
-        ? String(Math.round(option.grade * 5 * 100) / 100)
-        : ""
-    );
-  }
-
-  async function submit() {
-    if (!fileUrl || submitting) return;
-    const manualCode = code.trim();
-    if (manualCode && !MANUAL_CODE_RE.test(manualCode)) {
-      toast.error(
-        "شماره گواهینامه باید ۳ تا ۴۰ نویسه از حروف انگلیسی، رقم و خط تیره باشد (مثلاً AVD-3F9A2B1C)."
-      );
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const cert = await apiFetch<{ code: string }>(
-        "/api/admin/certificates",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            // کاربر اختیاری است — بدون کاربر، گواهینامه فقط بایگانی مدیر است
-            ...(user ? { userId: user.id } : {}),
-            // دوره اختیاری است — خالی یعنی گواهینامه‌ی مستقل
-            courseId,
-            fileUrl,
-            grade: grade.trim() === "" ? null : grade.trim(),
-            note: note.trim(),
-            // شماره‌ی دستی — خالی یعنی ساخت خودکار در سرور
-            code: manualCode,
-          }),
-        }
-      );
-      toast.success(
-        `گواهینامه صادر شد؛ شماره گواهینامه: ${cert.code}${user ? " — در پنل کاربر قابل مشاهده و دانلود است." : " — بدون کاربر؛ در فهرست گواهینامه‌های پنل مدیر نگهداری می‌شود."}`
-      );
-      await onSaved();
-      onClose();
-    } catch (error) {
-      toastApiError(error);
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  const canSubmit = Boolean(fileUrl) && !submitting;
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent
-        dir="rtl"
-        className="max-h-[85vh] overflow-y-auto rounded-2xl gap-5 sm:max-w-lg"
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 shadow-lg shadow-amber-500/25">
-              <Award className="size-4.5 text-amber-950" />
-            </span>
-            صدور گواهینامه‌ی جدید
-          </DialogTitle>
-          <DialogDescription className="text-xs leading-6">
-            فایل گواهینامه را بارگذاری کنید یا لینک مستقیم آن را وارد کنید و
-            (در صورت تمایل) به کاربر و دوره‌ای که در آن شرکت کرده تخصیص دهید.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          {/* — ۱. کاربر (اختیاری) — */}
-          <div className="space-y-2">
-            <Label htmlFor="cert-user-picker">کاربر گواهینامه (اختیاری)</Label>
-            <UserPicker value={user} onChange={(u) => { setUser(u); setCourseId(""); }} />
-            <p className="text-[0.65rem] leading-5 text-muted-foreground">
-              بدون انتخاب کاربر، گواهینامه فقط در همین پنل نگهداری می‌شود
-              (بایگانی/چاپ دستی) و در پنل کاربری یا استعلام کد ملی دیده نمی‌شود.
-            </p>
-          </div>
-
-          {/* — ۲. دوره (اختیاری) — */}
-          <div className="space-y-2">
-            <Label htmlFor="cert-course">دوره (اختیاری)</Label>
-            {loadingCourses ? (
-              <div className="flex h-11 items-center justify-center rounded-xl border border-border bg-foreground/[0.02]">
-                <Loader2 className="size-4 animate-spin text-muted-foreground" />
-              </div>
-            ) : (
-              <Select value={courseId || "none"} onValueChange={pickCourse}>
-                <SelectTrigger id="cert-course" className="h-11 w-full rounded-xl">
-                  <SelectValue
-                    placeholder={
-                      user
-                        ? "دوره‌ای که این کاربر در آن شرکت کرده…"
-                        : "دوره‌ی مرتبط با گواهینامه…"
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent dir="rtl" className="max-h-64">
-                  <SelectItem value="none" className="py-2">
-                    بدون دوره (گواهینامه‌ی مستقل)
-                  </SelectItem>
-                  {(courses ?? []).map((c) => (
-                    <SelectItem
-                      key={c.courseId}
-                      value={c.courseId}
-                      disabled={c.alreadyIssued}
-                      className="py-2"
-                    >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="max-w-56 truncate">{c.title}</span>
-                        {c.alreadyIssued ? (
-                          <Badge className="shrink-0 rounded-full border-0 bg-amber-500/15 px-2 py-0.5 text-[0.6rem] font-black text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
-                            صادر شده
-                          </Badge>
-                        ) : null}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {user && courses && courses.length === 0 ? (
-              <p className="text-[0.65rem] leading-5 text-muted-foreground">
-                این کاربر در هیچ دوره‌ای ثبت‌نام نکرده است — می‌توانید گواهینامه را
-                بدون دوره صادر کنید.
-              </p>
-            ) : null}
-            {selectedCourse ? (
-              <p className="text-[0.65rem] leading-5 text-muted-foreground">
-                {user && selectedCourse.grade !== null &&
-                selectedCourse.grade !== undefined
-                  ? `معدل ثبت‌شده‌ی کاربر در این دوره: ${faDigits(selectedCourse.grade)} از ${faDigits(20)} — معادل ${faDigits(Math.round(selectedCourse.grade * 5 * 100) / 100)} از ${faDigits(100)} که در فیلد معدل پیش‌پر شده است.`
-                  : user
-                    ? "برای این کاربر در این دوره هنوز معدلی ثبت نشده است."
-                    : "گواهینامه‌ی بدون کاربر — دوره صرفاً برای دسته‌بندی/عنوان ثبت می‌شود."}
-              </p>
-            ) : courseId === "" ? (
-              <p className="text-[0.65rem] leading-5 text-muted-foreground">
-                گواهینامه‌ی بدون دوره (کارگاه، رویداد و…) — عنوان دوره در
-                گواهینامه خالی می‌ماند و در استعلام فقط با شماره گواهینامه پیگیری می‌شود.
-              </p>
-            ) : null}
-          </div>
-
-          {/* — ۳. فایل گواهینامه — */}
-          <CertificateFileField value={fileUrl} onChange={setFileUrl} />
-
-          {/* — ۴. شماره گواهینامه (اختیاری) — */}
-          <div className="space-y-2">
-            <Label htmlFor="cert-code">
-              شماره گواهینامه (اختیاری — خالی = ساخت خودکار)
-            </Label>
-            <Input
-              id="cert-code"
-              dir="ltr"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="مثلاً AVD-1404-SPRING"
-              className="h-11 rounded-xl text-center font-bold tracking-wider"
-              maxLength={40}
-              autoComplete="off"
-            />
-            <p className="text-[0.65rem] leading-5 text-muted-foreground">
-              حروف انگلیسی، رقم و خط تیره (۳ تا ۴۰ نویسه، یکتا). خالی بگذارید
-              تا شماره گواهینامه به‌صورت خودکار ساخته شود.
-            </p>
-          </div>
-
-          {/* — ۵. معدل و توضیح — */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="cert-grade">معدل (اختیاری، از ۱۰۰)</Label>
-              <Input
-                id="cert-grade"
-                type="number"
-                inputMode="decimal"
-                dir="ltr"
-                min={0}
-                max={100}
-                step={0.25}
-                value={grade}
-                onChange={(e) => setGrade(e.target.value)}
-                placeholder="—"
-                className="h-11 rounded-xl text-center tabular-nums"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="cert-note">توضیح (اختیاری)</Label>
-              <Input
-                id="cert-note"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="مثلاً: با احترام ویژه"
-                className="h-11 rounded-xl"
-                maxLength={300}
-              />
-            </div>
-          </div>
-        </div>
-
-        <DialogFooter className="gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={submitting}
-            onClick={onClose}
-            className="rounded-xl font-bold"
-          >
-            انصراف
-          </Button>
-          <Button
-            type="button"
-            disabled={!canSubmit}
-            onClick={() => void submit()}
-            className="rounded-xl bg-gradient-to-l from-amber-400 to-orange-500 px-6 font-black text-amber-950 shadow-lg shadow-amber-500/25 transition-all hover:scale-[1.01]"
-          >
-            {submitting ? <Loader2 className="size-4 animate-spin" /> : <Award className="size-4" />}
-            صدور گواهینامه
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -1295,10 +746,6 @@ function EditDialog({
             </span>
             ویرایش گواهینامه
           </DialogTitle>
-          <DialogDescription className="text-xs leading-6">
-            دوره، شماره گواهینامه، فایل گواهینامه (بارگذاری یا لینک)، معدل و توضیح
-            قابل تغییرند؛ کاربر گواهینامه ثابت است.
-          </DialogDescription>
         </DialogHeader>
 
         {cert ? (
@@ -1319,7 +766,7 @@ function EditDialog({
                       </span>
                     </>
                   ) : (
-                    <span className="text-muted-foreground">بدون کاربر (بایگانی)</span>
+                    <span className="text-muted-foreground">{cert.holderName || "بدون کاربر (بایگانی)"}</span>
                   )}
                 </span>
               </div>
@@ -1383,16 +830,13 @@ function EditDialog({
                   maxLength={40}
                   autoComplete="off"
                 />
-                <p className="text-[0.65rem] leading-5 text-muted-foreground">
-                  حروف انگلیسی، رقم و خط تیره (۳ تا ۴۰ نویسه) — باید یکتا باشد؛
-                  کاربر با همین کد گواهینامه‌اش را پیگیری می‌کند.
-                </p>
               </div>
 
               {/* — فایل — */}
               <CertificateFileField
                 value={fileUrl}
                 onChange={setFileUrl}
+                required={!!originalFile}
                 label="فایل گواهینامه (PDF یا تصویر)"
               />
 
@@ -1440,7 +884,7 @@ function EditDialog({
               </Button>
               <Button
                 type="button"
-                disabled={!fileUrl || submitting}
+                disabled={submitting || (!!originalFile && !fileUrl)}
                 onClick={() => void submit()}
                 className="rounded-xl px-6 font-bold"
               >

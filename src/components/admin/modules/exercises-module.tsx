@@ -28,7 +28,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -535,9 +534,6 @@ function CategoryDialog({
           <DialogTitle className="text-base">
             {editing ? "ویرایش دسته‌بندی تمرین" : "دسته‌بندی جدید تمرین"}
           </DialogTitle>
-          <DialogDescription className="text-right">
-            دسته‌بندی‌ها در صفحه‌ی «تمرین‌ها»ی دوره‌های اختصاص‌یافته نمایش داده می‌شوند.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4">
@@ -587,7 +583,7 @@ function CategoryDialog({
           {/* — اختصاص دسته به دوره‌ها (۰ تا چند) — */}
           <Field
             label="اختصاص به دوره‌ها"
-            hint="این دسته در صفحه‌ی «تمرین‌ها»ی هر دوره‌ی انتخاب‌شده نمایش داده می‌شود. بدون انتخاب = دسته بدون دوره (فقط در پنل مدیر)."
+
           >
             <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-border bg-foreground/[0.02] p-2.5 dark:bg-white/[0.03]">
               {courses === null ? (
@@ -707,9 +703,6 @@ function ItemDialog({
           <DialogTitle className="text-base">
             {editing ? "ویرایش تمرین" : "تمرین جدید"}
           </DialogTitle>
-          <DialogDescription className="text-right">
-            عنوان، توضیحات و پیوست‌های تمرین؛ فقط تمرین‌های «منتشر شده» برای کاربران نمایش داده می‌شوند.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4">

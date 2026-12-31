@@ -46,5 +46,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   heroVideoOverlayOpacity: 55,
   examUploadMaxMb: 5,
   examUploadMaxFiles: 10,
+  // پیکربندی «مدیریت ظاهر» — خالی یعنی ظاهر پیش‌فرض سایت
+  appearanceConfig: "",
   updatedAt: new Date(),
 };

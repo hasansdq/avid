@@ -26,7 +26,6 @@ import { TrustSeal } from "@/components/site/trust-seal";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -1026,7 +1025,7 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
             <Field
               label="کد اینماد (HTML)"
               htmlFor="hf-enamad-code"
-              hint="کد را بدون هیچ تغییری وارد کنید (طبق راهنمای رسمی اینماد، تغییر کد می‌تواند به ابطال نماد منجر شود). برای حذف لوگو، کد را پاک کنید و ذخیره کنید. لوگو از سرورهای اینماد بارگذاری می‌شود؛ تا رسیدن تصویر یک قالب نمایشی دیده می‌شود و اگر دریافت تصویر ناموفق باشد، نشان جایگزینِ «نماد اعتماد» با پیوند تأیید نمایش داده می‌شود — کد همیشه عیناً در فوتر سایت قرار می‌گیرد."
+
             >
               <Textarea
                 id="hf-enamad-code"
@@ -1046,7 +1045,7 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
             <Field
               label="نماد زرین‌پال — دامنه‌ی سایت یا کد (HTML)"
               htmlFor="hf-zarinpal-code"
-              hint="طبق مستندات رسمی زرین‌پال (بخش «لوگوی تایید زرین پال») کافی است دامنه‌ی سایت خود را وارد کنید (مثال: avid.academy — بدون https:// و بدون مسیر) تا لوگوی تایید درگاه پرداخت با پیوند به صفحه‌ی تأیید zarinpal.com ساخته شود؛ اگر کد HTML آماده دارید، عیناً همان را جای‌گذاری کنید. برای حذف لوگو، مقدار را پاک کنید و ذخیره کنید."
+
             >
               <Textarea
                 id="hf-zarinpal-code"
@@ -1172,7 +1171,7 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
             variant="outline"
             size="sm"
             className="rounded-xl text-xs font-bold"
-            onClick={() => setActive("fonts")}
+            onClick={() => setActive("appearance")}
           >
             <Type className="size-4" />
             کتابخانه‌ی فونت‌ها
@@ -1206,7 +1205,7 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
             <Field
               label="فونت هدر (نوار بالای سایت)"
               htmlFor="hf-header-font"
-              hint="فونتی که لوگو، منوی ناوبری و دکمه‌ی نوار بالای سایت با آن نمایش داده می‌شود."
+
             >
               <FontPicker
                 value={fontDraft.headerFont}
@@ -1264,10 +1263,6 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
                 ? "ویرایش لینک"
                 : `افزودن لینک به ${dialogSection === "header" ? "هدر" : "فوتر"}`}
             </DialogTitle>
-            <DialogDescription>
-              برچسب و مقصد لینک را مشخص کنید؛ لینک‌های داخلی به بخش‌های سایت و
-              لینک‌های خارجی به سایت‌های دیگر متصل می‌شوند.
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (
@@ -1308,7 +1303,7 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
                   <Field
                     label="مقصد پیشنهادی"
                     htmlFor="nav-preset"
-                    hint="مقصدهای رایج سایت یا «مسیر دلخواه…» برای آدرس سفارشی."
+
                   >
                     <Select
                       value={form.preset}
@@ -1342,7 +1337,7 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
                     <Field
                       label="مسیر دلخواه"
                       htmlFor="nav-path"
-                      hint="باید با «/» (صفحه) یا «#» (بخشی از صفحه‌ی اصلی) شروع شود — مثلاً /about یا #courses"
+
                     >
                       <Input
                         id="nav-path"
@@ -1359,7 +1354,7 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
                 <Field
                   label="آدرس خارجی"
                   htmlFor="nav-external"
-                  hint="باید با http:// یا https:// شروع شود؛ لینک‌های خارجی همیشه در تب جدید باز می‌شوند."
+
                 >
                   <Input
                     id="nav-external"
@@ -1377,9 +1372,6 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
                   <Label htmlFor="nav-blank" className="text-sm font-bold">
                     باز شدن در تب جدید
                   </Label>
-                  <p className="text-[0.65rem] leading-4 text-muted-foreground">
-                    لینک‌های خارجی همیشه در تب جدید باز می‌شوند.
-                  </p>
                 </div>
                 <Switch
                   id="nav-blank"
@@ -1395,10 +1387,6 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
                     <Label htmlFor="nav-button" className="text-sm font-bold">
                       نمایش به‌شکل دکمه برجسته
                     </Label>
-                    <p className="text-[0.65rem] leading-4 text-muted-foreground">
-                      دکمه‌ی CTA هدر؛ اولین لینکِ دکمه‌ای به‌عنوان دکمه‌ی اصلی
-                      هدر نمایش داده می‌شود.
-                    </p>
                   </div>
                   <Switch
                     id="nav-button"
@@ -1430,9 +1418,6 @@ export function HeaderFooterModule({ setActive }: ModuleProps) {
                     >
                       نمایش در سایت
                     </Label>
-                    <p className="text-[0.65rem] leading-4 text-muted-foreground">
-                      لینک‌های غیرفعال فقط در پنل دیده می‌شوند.
-                    </p>
                   </div>
                   <Switch
                     id="nav-published"

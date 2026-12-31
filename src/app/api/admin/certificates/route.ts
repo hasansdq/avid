@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import {
   bad,
   str,
-  float,
+  readCertificateGrade,
   CERT_MANUAL_CODE_RE,
   isValidCertFileUrl,
 } from "@/lib/api-helpers";
@@ -173,15 +173,8 @@ export async function POST(req: NextRequest) {
     }
 
     // — معدل اختیاری ۰ تا ۱۰۰ —
-    let grade: number | null = null;
-    const rawGrade = body.grade;
-    if (rawGrade !== null && rawGrade !== undefined && String(rawGrade).trim() !== "") {
-      grade = float(rawGrade, -1);
-      if (grade < 0 || grade > 100) {
-        return bad("معدل باید عددی بین ۰ تا ۱۰۰ باشد.");
-      }
-      grade = Math.round(grade * 100) / 100;
-    }
+    const grade = readCertificateGrade(body.grade);
+    if (grade === undefined) return bad("معدل باید عددی بین ۰ تا ۱۰۰ باشد.");
 
     // — شماره گواهینامه‌ی دستی (اختیاری) یا ساخت خودکار —
     const manualCode = await resolveManualCode(body.code);

@@ -14,7 +14,11 @@ import { PrismaClient } from "@prisma/client";
 import { randomBytes } from "crypto";
 
 const db = new PrismaClient();
-const BASE = "http://localhost:3000";
+// اجرای تست‌های تغییردهنده فقط در محیط ایزوله با دیتابیس یک‌بارمصرف
+if (process.env.AVID_TEST_DB !== "1" || !/^file:(?:.*\/)?avid-test(?:-[a-z0-9-]+)?\.db$/i.test(process.env.DATABASE_URL ?? "")) {
+  throw new Error("Use an isolated test server with an avid-test.db database and AVID_TEST_DB=1.");
+}
+const BASE = "http://127.0.0.1:3000";
 let failures = 0;
 
 function check(name: string, ok: boolean, detail?: unknown) {

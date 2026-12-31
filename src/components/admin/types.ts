@@ -223,7 +223,7 @@ export type ModuleKey =
   | "streams"
   | "sms"
   | "chat"
-  | "fonts"
+  | "appearance"
   | "headerFooter"
   | "registerPage"
   | "promoBanners"

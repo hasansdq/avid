@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -197,11 +196,6 @@ export function TeacherPaymentsDialog({
               <span className="text-muted-foreground">— {displayName(teacher)}</span>
             ) : null}
           </DialogTitle>
-          <DialogDescription className="leading-6">
-            {teacher
-              ? `دو تب: «پرداختی‌ها و اقساط» (ثبت‌نام‌ها و اقساط خودِ «${displayName(teacher)}») و «درآمد استاد و شبا» (درآمد، شماره شبا و وضعیت واریز درآمد — قابل ویرایش و ثبت واریزی دستی).`
-              : "پرداختی‌ها، اقساط و درآمد استاد"}
-          </DialogDescription>
         </DialogHeader>
 
         {teacher ? (

@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -467,11 +466,6 @@ export function TeacherStreamsSection() {
             <DialogTitle className="text-base">
               {editing ? `ویرایش کلاس آنلاین «${editing.title}»` : "کلاس آنلاین جدید"}
             </DialogTitle>
-            <DialogDescription className="leading-6">
-              کاربران دوره‌ها و کلاس‌های انتخاب‌شده به کلاس دعوت می‌شوند —
-              انتخاب هیچ‌کدام هم مجاز است؛ در آن صورت ورود فقط با لینک یکتای
-              جلسه انجام می‌شود.
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (

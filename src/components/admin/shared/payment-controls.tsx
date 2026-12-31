@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -288,13 +287,6 @@ export function PaymentEditButton({
               <Banknote className="size-4 text-teal-600 dark:text-teal-300" />
               ویرایش دستی پرداخت
             </DialogTitle>
-            <DialogDescription className="leading-6">
-              وضعیت و مبلغ پرداخت{" "}
-              {enrollment.paymentMethod === "installment"
-                ? "(پیش‌پرداخت ثبت‌نام اقساطی)"
-                : "نقدی"}{" "}
-              را دستی اصلاح کنید.
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">

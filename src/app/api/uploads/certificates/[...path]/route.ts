@@ -97,7 +97,7 @@ async function certificateAccessAllowed(
     const session = await getSessionUser(req);
     if (session) {
       const cert = await db.certificate.findFirst({
-        where: { fileUrl: filePath },
+        where: { fileUrl: filePath, userId: session.id },
         select: { userId: true },
       });
       if (cert && cert.userId === session.id) return true;

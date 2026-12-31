@@ -36,6 +36,7 @@ CREATE TABLE "SiteSettings" (
     "heroVideoOverlayOpacity" INTEGER NOT NULL DEFAULT 55,
     "examUploadMaxMb" INTEGER NOT NULL DEFAULT 5,
     "examUploadMaxFiles" INTEGER NOT NULL DEFAULT 10,
+    "appearanceConfig" TEXT NOT NULL DEFAULT '',
     "updatedAt" DATETIME NOT NULL
 );
 
@@ -103,6 +104,9 @@ CREATE TABLE "CourseGroup" (
     "capacity" INTEGER NOT NULL DEFAULT 10,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "archived" BOOLEAN NOT NULL DEFAULT false,
+    "startDate" DATETIME,
+    "daysOfWeek" TEXT NOT NULL DEFAULT '',
+    "time" TEXT NOT NULL DEFAULT '',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "CourseGroup_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -473,6 +477,8 @@ CREATE TABLE "Certificate" (
     "grade" REAL,
     "note" TEXT NOT NULL DEFAULT '',
     "fileUrl" TEXT NOT NULL DEFAULT '',
+    "nationalId" TEXT NOT NULL DEFAULT '',
+    "holderName" TEXT NOT NULL DEFAULT '',
     "issuedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
@@ -1043,6 +1049,7 @@ CREATE UNIQUE INDEX "Certificate_code_key" ON "Certificate"("code");
 
 -- CreateIndex
 CREATE INDEX "Certificate_userId_idx" ON "Certificate"("userId");
+CREATE INDEX "Certificate_nationalId_idx" ON "Certificate"("nationalId");
 
 -- CreateIndex
 CREATE INDEX "Certificate_courseId_idx" ON "Certificate"("courseId");

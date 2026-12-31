@@ -69,6 +69,9 @@ model SiteSettings {
   heroVideoOverlayOpacity Int    @default(55)
   examUploadMaxMb       Int      @default(5)
   examUploadMaxFiles    Int      @default(10)
+  // — پیکربندی «مدیریت ظاهر» — سند JSON (رنگ‌ها، سایدبار، دکمه‌ها، فرم‌ها)
+  // خالی یعنی ظاهر پیش‌فرض سایت. ساختار در src/lib/appearance.ts
+  appearanceConfig      String   @default("")
   updatedAt             DateTime @updatedAt
 }
 
@@ -200,6 +203,11 @@ model CourseGroup {
   // از پنجره‌ی ویرایش دوره نشان داده نمی‌شود و از «گروه‌های بایگانی‌شده»
   // در منوی عملیات هر دوره قابل فعال‌سازی دوباره است.
   archived   Boolean  @default(false)
+  // — فیلدهای ساخت‌یافته‌ی زمان‌بندی — از دیالوگ «مدیریت گروه‌ها» ویرایش
+  // می‌شوند؛ متنِ نمایشی schedule از همین‌ها ساخته می‌شود.
+  startDate  DateTime? // تاریخ شروع دوره (از تقویم جلالی انتخاب می‌شود)
+  daysOfWeek String   @default("") // روزهای هفته — CSV ایندکس ۰(شنبه) تا ۶(جمعه)
+  time       String   @default("") // ساعت برگزاری — مثل «16:00»
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -836,12 +844,19 @@ model Certificate {
   // فایل آپلودشده‌ی گواهینامه (PDF یا تصویر) — /uploads/certificates/...؛
   // خالی یعنی گواهینامه‌ی بدون فایل (نمایش برگه‌ی سیستمی قابل چاپ در پنل کاربر)
   fileUrl     String   @default("")
+  // — کد ملی دارنده‌ی گواهینامه — در فرم «صدور دسته‌جمعی» ثبت می‌شود (تنها
+  // فیلد اجباری)؛ استعلام عمومی /certificate با همین کد ملی انجام می‌شود.
+  nationalId  String   @default("")
+  // — نام دارنده‌ی گواهینامه — وقتی کاربر ثبت‌نام‌شده‌ای انتخاب نشده باشد،
+  // نام آزادِ همین فیلد در استعلام و فهرست مدیر نمایش داده می‌شود.
+  holderName  String   @default("")
   issuedAt    DateTime @default(now()) // تاریخ صدور
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@index([userId])
   @@index([courseId])
+  @@index([nationalId])
 }
 
 // ————————————————— آزمون‌ها —————————————————

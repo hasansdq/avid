@@ -70,7 +70,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -1498,10 +1497,6 @@ export function ExamsModule() {
             <DialogTitle className="text-lg">
               {editing ? "ویرایش آزمون" : "آزمون جدید"}
             </DialogTitle>
-            <DialogDescription>
-              نوع دسترسی، رمز (برای آزمون رمزدار) و مدت زمان این‌جا تعیین می‌شود؛
-              سوالات پس از ذخیره از دکمه‌ی لایه‌آیکون اضافه می‌شوند.
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (
@@ -1782,10 +1777,6 @@ export function ExamsModule() {
                   onChange={(e) => set("minSecondsPerQuestion", e.target.value)}
                   placeholder="۵"
                 />
-                <p className="text-xs leading-5 text-muted-foreground">
-                  پیش‌فرض ۵ ثانیه؛ آزمون‌دهنده تا پایان شمارش معکوس روی دکمه‌ی
-                  «سوال بعدی» باید روی همان سوال بماند. صفر یعنی بدون محدودیت.
-                </p>
               </div>
 
               <div className="space-y-2">
@@ -1990,12 +1981,6 @@ export function ExamsModule() {
               <Repeat className="size-5 text-teal-600 dark:text-teal-300" />
               برگزاری دوباره
             </DialogTitle>
-            <DialogDescription className="leading-6">
-              از آزمون «{reholdExam?.title}» با{" "}
-              {faDigits(reholdExam?._count?.questions ?? 0)} سوال، برگزاری
-              تازه‌ای با همان سوالات و پاسخ‌برگه‌های خالی ساخته می‌شود؛ آزمون
-              اصلی بانک دست‌نخورده می‌ماند.
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-2">
@@ -2442,11 +2427,6 @@ export function QuestionsEditor({
               «{exam.title}»
             </span>
           </DialogTitle>
-          <DialogDescription>
-            هر سوال با دکمه‌ی «ثبت» بلافاصله ذخیره می‌شود؛ با «افزودن سوال»،
-            سوال قبلی هم خودکار ثبت می‌شود. ترتیب سوالات را با کشیدن و رها
-            کردنِ دستگیره‌ی کنار شماره‌ی سوال عوض کنید.
-          </DialogDescription>
         </DialogHeader>
 
         {/* بنر قفل ویرایش حین برگزاری — مشاهده آزاد، ویرایش قفل */}
@@ -2886,9 +2866,6 @@ function QuestionCard({
               <div className="flex items-center justify-between rounded-xl border border-foreground/[0.08] px-3 py-2.5 dark:border-white/[0.08]">
                 <div>
                   <Label className="text-xs font-bold">امکان درج فرمول ریاضی برای دانشجو</Label>
-                  <p className="mt-0.5 text-[0.65rem] leading-4 text-muted-foreground">
-                    دانشجو برای نوشتن پاسخ، دکمه‌ی ƒx و ویرایشگر فرمول را می‌بیند.
-                  </p>
                 </div>
                 <Switch
                   checked={!!opts.allowMath}
@@ -2914,17 +2891,9 @@ function QuestionCard({
                 minHeight={110}
                 maxChars={8000}
               />
-              <p className="text-[0.7rem] leading-5 text-muted-foreground">
-                پاسخ کاربر به‌صورت متن آزاد ذخیره می‌شود و نمره‌ی نهایی توسط شما
-                در «پاسخ‌برگه‌ها» ثبت می‌شود.
-              </p>
               <div className="flex items-center justify-between rounded-xl border border-foreground/[0.08] px-3 py-2.5 dark:border-white/[0.08]">
                 <div>
                   <Label className="text-xs font-bold">امکان درج فرمول ریاضی برای دانشجو</Label>
-                  <p className="mt-0.5 text-[0.65rem] leading-4 text-muted-foreground">
-                    دانشجو می‌تواند در پاسخ خود فرمول ریاضی بنویسد؛ فرمول‌ها برای
-                    شما (در تصحیح) به‌صورت استاندارد نمایش داده می‌شوند.
-                  </p>
                 </div>
                 <Switch
                   checked={!!opts.allowMath}
@@ -2955,7 +2924,7 @@ function QuestionCard({
               addLabel="آیتم جدید"
               placeholder="متن آیتم"
               min={2}
-              hint="آیتم‌ها را به همان ترتیبی که باید در پاسخ نهایی قرار بگیرند بنویسید؛ برای کاربر به‌هم‌ریخته نمایش داده می‌شوند."
+
             />
           ) : null}
 
@@ -3040,7 +3009,7 @@ function QuestionCard({
               label="آدرس ویدئو سوال (اختیاری)"
               value={draft.video}
               onChange={(v) => update(key, { video: v })}
-              hint="فایل ویدئو (حداکثر ۲۵۶ مگابایت) یا آدرس مستقیم (mp4/webm)."
+
             />
           ) : null}
         </fieldset>
@@ -3931,11 +3900,6 @@ export function AttemptsViewer({
               «{exam.title}»
             </span>
           </DialogTitle>
-          <DialogDescription>
-            نمره‌ی کسب‌شده‌ی هر سوال قابل ویرایش است؛ نمره‌ی نهایی خودکار از
-            جمع نمره‌ی سوالات به دست می‌آید و در صورت نیاز دستی هم قابل تغییر
-            است.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="max-h-[65vh] space-y-3 overflow-y-auto p-1">
@@ -4292,7 +4256,6 @@ export function AttemptsViewer({
     </Dialog>
   );
 }
-
 
 function ExamUploadSettings() {
   const [limits, setLimits] = useState<ExamUploadLimits>(DEFAULT_EXAM_UPLOAD_LIMITS);

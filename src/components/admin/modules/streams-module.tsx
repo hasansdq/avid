@@ -23,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -573,11 +572,6 @@ export function StreamsModule() {
             <DialogTitle className="text-base">
               {editing ? `ویرایش کلاس «${editing.title}»` : "کلاس آنلاین جدید"}
             </DialogTitle>
-            <DialogDescription className="leading-6">
-              با انتخاب دوره/کلاس، باکس «دعوت به کلاس» فقط در پنل همان کاربران
-              نمایان می‌شود؛ بدون هیچ انتخابی کلاس «لینک-تنها» می‌شود — بدون
-              باکس دعوت و ورود فقط با لینک.
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (
@@ -781,9 +775,6 @@ export function StreamsModule() {
             <DialogTitle className="text-base">
               شرکت‌کنندگان «{participantsStream?.title}»
             </DialogTitle>
-            <DialogDescription>
-              حضور و غیاب کلاس آنلاین — خروجی اکسل کامل از دکمه‌ی دانلود.
-            </DialogDescription>
           </DialogHeader>
 
           {participantsLoading ? (

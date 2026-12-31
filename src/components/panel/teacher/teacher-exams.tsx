@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -607,10 +606,6 @@ export function TeacherExamsSection() {
               <DialogTitle className="text-lg">
                 {editing ? "ویرایش آزمون" : "آزمون جدید"}
               </DialogTitle>
-              <DialogDescription>
-                نوع دسترسی، رمز (برای آزمون رمزدار) و مدت زمان این‌جا تعیین
-                می‌شود؛ سوالات پس از ذخیره از دکمه‌ی «سوالات» اضافه می‌شوند.
-              </DialogDescription>
             </DialogHeader>
 
             {form ? (

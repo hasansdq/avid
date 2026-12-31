@@ -23,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -345,10 +344,6 @@ export function GalleryPickerButton({
         <DialogContent dir="rtl" className="rounded-2xl sm:max-w-3xl">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base">درج از گالری</DialogTitle>
-            <DialogDescription className="text-right">
-              فایلی که قبلاً در سایت بارگذاری شده را انتخاب کنید؛ فایل به‌جای
-              بارگذاری مجدد، از همان نشانی موجود استفاده می‌شود.
-            </DialogDescription>
           </DialogHeader>
 
           {/* — کنترل‌ها: تب دسته + جست‌وجو — */}

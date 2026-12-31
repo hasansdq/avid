@@ -25,7 +25,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -531,9 +530,6 @@ export function VideosModule() {
               <h2 className="text-base font-black text-foreground">
                 لیست‌های پخش
               </h2>
-              <p className="text-xs leading-5 text-muted-foreground">
-                ویدئوها را در قالب مجموعه‌های ویدئویی گروه‌بندی کنید.
-              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -582,9 +578,6 @@ export function VideosModule() {
               <div className="min-w-0 space-y-1">
                 <p className="text-sm font-black text-foreground">
                   هنوز لیست پخشی ثبت نشده است
-                </p>
-                <p className="text-xs leading-5 text-muted-foreground">
-                  با ساخت لیست پخش، ویدئوهای مرتبط به‌صورت یک مجموعه پشت‌سرهم نمایش داده می‌شوند.
                 </p>
               </div>
             </div>
@@ -714,9 +707,6 @@ export function VideosModule() {
             </span>
             <div className="min-w-0">
               <h2 className="text-base font-black text-foreground">ویدئوها</h2>
-              <p className="text-xs leading-5 text-muted-foreground">
-                شمار بازدید هر ویدئو در ستون «بازدید» نمایش داده می‌شود.
-              </p>
             </div>
           </div>
           <div className="relative">
@@ -890,9 +880,6 @@ export function VideosModule() {
             <DialogTitle className="text-base">
               {editing ? "ویرایش ویدئو" : "افزودن ویدئوی جدید"}
             </DialogTitle>
-            <DialogDescription>
-              عنوان الزامی است؛ اگر لینک پخش را خالی بگذارید، ویدئو با پیام «به‌زودی فعال می‌شود» نمایش داده می‌شود (بدون نیاز به ثبت‌نام).
-            </DialogDescription>
           </DialogHeader>
 
           {form ? (
@@ -925,7 +912,7 @@ export function VideosModule() {
                 <Field
                   label="لینک پخش"
                   htmlFor="video-url"
-                  hint="فایل ویدئو (MP4/WebM/OGG/MOV — حداکثر ۲۵۶ مگابایت)، لینک یوتیوب/آپارات/وی‌میو یا لینک مستقیم فایل ویدئو از هر منبعی — همه پخش می‌شوند"
+
                 >
                   <div className="flex items-center gap-2">
                     <Input
@@ -992,7 +979,7 @@ export function VideosModule() {
                   section="videos"
                   previewClassName="h-[90px] w-40"
                   previewAlt="پیش‌نمایش بندانگشتی"
-                  hint="تصویر کاور ویدئو؛ نسبت پیشنهادی ۱۶ به ۹."
+
                 />
               </div>
               <Field label="مدت (مثلاً ۱۸:۴۲)" htmlFor="video-duration">
@@ -1050,7 +1037,7 @@ export function VideosModule() {
                 <Field
                   label="لیست پخش"
                   htmlFor="video-playlist"
-                  hint="ویدئوهای یک لیست پخش به‌صورت پشت‌سرهم و با پخش خودکار بعدی نمایش داده می‌شوند."
+
                 >
                   <Select
                     value={form.playlistId || "none"}
@@ -1114,9 +1101,6 @@ export function VideosModule() {
             <DialogTitle className="text-base">
               {editingPlaylist ? "ویرایش لیست پخش" : "افزودن لیست پخش جدید"}
             </DialogTitle>
-            <DialogDescription>
-              لیست پخش مجموعه‌ای از ویدئوهاست که در سایت پشت‌سرهم و با پخش خودکار بعدی نمایش داده می‌شود.
-            </DialogDescription>
           </DialogHeader>
 
           {playlistForm ? (
@@ -1166,7 +1150,7 @@ export function VideosModule() {
                   section="videos"
                   previewClassName="h-[90px] w-40"
                   previewAlt="پیش‌نمایش بندانگشتی"
-                  hint="تصویر کاور لیست پخش؛ نسبت پیشنهادی ۱۶ به ۹."
+
                 />
               </div>
               <Field label="ترتیب نمایش" htmlFor="playlist-sortOrder">
@@ -1227,9 +1211,6 @@ export function VideosModule() {
                     <GraduationCap className="me-1 inline size-3.5 text-teal-600 dark:text-teal-300" />
                     اختصاص به دوره‌ها
                   </p>
-                  <p className="mb-2 text-[0.65rem] leading-5 text-muted-foreground">
-                    فقط فراگیران دوره‌های انتخاب‌شده این لیست پخش را می‌بینند.
-                  </p>
                   <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-border bg-foreground/[0.02] p-2 dark:bg-white/[0.03]">
                     {courses === null ? (
                       <p className="text-xs text-muted-foreground">در حال بارگذاری…</p>
@@ -1278,9 +1259,6 @@ export function VideosModule() {
                   <p className="mb-1.5 text-xs font-black text-foreground">
                     <School className="me-1 inline size-3.5 text-violet-600 dark:text-violet-300" />
                     اختصاص به کلاس‌ها
-                  </p>
-                  <p className="mb-2 text-[0.65rem] leading-5 text-muted-foreground">
-                    فقط اعضای کلاس‌های انتخاب‌شده این لیست پخش را می‌بینند.
                   </p>
                   <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-border bg-foreground/[0.02] p-2 dark:bg-white/[0.03]">
                     {classLists === null ? (

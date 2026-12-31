@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ClipboardCheck, Copy, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, UsersRound, Users, Columns3, CalendarRange, Archive, ArchiveRestore, EllipsisVertical, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, Copy, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, Users, Columns3, Archive, ArchiveRestore, EllipsisVertical, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -52,7 +51,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { CourseAttendancePage } from "@/components/admin/shared/course-attendance";
 import { CourseLearnersPage } from "@/components/admin/shared/course-learners";
-import { ArchivedGroupsDialog } from "@/components/admin/shared/archived-groups-dialog";
+import { CourseGroupsDialog } from "@/components/admin/shared/course-groups-dialog";
+import {
+  CourseGroupsEditor,
+  GROUP_CAPACITY_MAX,
+  GROUPS_MAX,
+  type GroupEditorPatch,
+  type GroupEditorRow,
+} from "@/components/admin/shared/course-groups-editor";
+import { startDateToInput } from "@/lib/group-schedule";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { ImageUrlField, OptionalImage } from "@/components/admin/shared/image-url-field";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
@@ -82,24 +89,17 @@ import {
   type CourseType,
 } from "@/lib/course-theme";
 import { faDigits } from "@/lib/fa";
+import { cn } from "@/lib/utils";
 import { ageRangeLabel } from "@/lib/age";
 import { RichTextField } from "@/components/rich/rich-text-field";
 
-/** پیش‌نویس گروه زمانی در فرم دوره (همه‌چیز رشته؛ هنگام ذخیره تبدیل می‌شود) */
-interface GroupDraft {
-  /** شناسه‌ی گروه موجود — فقط هنگام ویرایش (برای حفظ ثبت‌نام‌ها) */
-  id?: string | null;
-  title: string;
-  schedule: string;
-  capacity: string;
-  /**
-   * بایگانی از همین پنجره — گروهِ علامت‌خورده از فهرست پنهان می‌شود و با
-   * ذخیره‌ی فرم بایگانی می‌شود (ثبت‌نام‌هایش می‌مانند). قبل از ذخیره، با
-   * «بازگردانی» قابل لغو است. گروه‌های بایگانی‌شده‌ی قبلی هنگام بازکردن
-   * ویرایش اصلاً در فرم بارگذاری نمی‌شوند.
-   */
-  archived?: boolean;
-}
+/**
+ * پیش‌نویس گروه زمانی در فرم دوره — همان ساختار ردیف ویرایشگر مشترک
+ * (کد گروه، تاریخ شروع، روزهای کلاس، ساعت کلاس، ظرفیت، بایگانی)؛
+ * هنگام ذخیره‌ی فرم به سرور می‌رود. گروه‌های بایگانی‌شده هم بارگذاری
+ * می‌شوند و در همان جدول (زیر جداکننده‌ی «بایگانی شده») دیده می‌شوند.
+ */
+type GroupDraft = GroupEditorRow;
 
 /** فرم دوره — همه‌ی ورودی‌ها رشته هستند و هنگام ذخیره تبدیل می‌شوند */
 interface CourseForm {
@@ -315,8 +315,10 @@ export function CoursesModule() {
    * می‌دهد (قابل رفع با دکمه‌ی «نمایش همه‌ی گروه‌ها»).
    */
   const [learnersFocusGroupId, setLearnersFocusGroupId] = useState<string | null>(null);
-  // — دوره‌ی انتخاب‌شده برای دیالوگ «گروه‌های بایگانی‌شده» —
-  const [archivedCourse, setArchivedCourse] = useState<CourseWithUsage | null>(null);
+  // — دوره‌ی انتخاب‌شده برای دیالوگ «مدیریت گروه ها» —
+  const [groupsCourse, setGroupsCourse] = useState<CourseWithUsage | null>(null);
+  /** باکس بازشونده‌ی «گروه‌های زمان‌بندی دوره» در فرم — پیش‌فرض بسته */
+  const [groupsOpen, setGroupsOpen] = useState(false);
   /** دوره‌ی در انتظار تأیید حذف — منوی عملیات فقط همین را باز می‌کند */
   const [deleteTarget, setDeleteTarget] = useState<CourseWithUsage | null>(null);
   /** حذف در جریان است — دکمه‌های دیالوگ تأیید قفل می‌شوند */
@@ -417,6 +419,7 @@ export function CoursesModule() {
       installmentCount: String(DEFAULT_INSTALLMENT_COUNT),
       installmentIntervalDays: String(DEFAULT_INSTALLMENT_INTERVAL_DAYS),
     });
+    setGroupsOpen(false);
     setDialogOpen(true);
   }
 
@@ -448,17 +451,21 @@ export function CoursesModule() {
       theme: course.theme,
       tag: course.tag ?? "",
       status: coursePublishStatusOf(course),
-      // گروه‌های بایگانی‌شده در پنجره‌ی ویرایش نشان داده نمی‌شوند و در فرم هم
-      // بارگذاری نمی‌شوند (سرور آن‌ها را بدون تغییر نگه می‌دارد)؛ مدیریتشان
-      // از «گروه‌های بایگانی‌شده» در منوی عملیات هر دوره انجام می‌شود
-      groups: (course.groups ?? [])
-        .filter((g) => !g.archived)
-        .map((g) => ({
-          id: g.id,
-          title: g.title,
-          schedule: g.schedule,
-          capacity: String(g.capacity),
-        })),
+      // همه‌ی گروه‌ها (فعال و بایگانی‌شده) در فرم بارگذاری می‌شوند — همان جدول
+      // مشترک با پنجره‌ی «مدیریت گروه ها»؛ گروه بایگانی‌شده با «خروج از بایگانی»
+      // در همین فرم دوباره فعال می‌شود و با ذخیره‌ی فرم ثبت می‌گردد
+      groups: (course.groups ?? []).map((g) => ({
+        key: g.id,
+        id: g.id,
+        title: g.title,
+        startDate: g.startDate ? startDateToInput(new Date(g.startDate)) : "",
+        daysOfWeek: g.daysOfWeek ?? "",
+        time: g.time ?? "",
+        capacity: g.capacity,
+        archived: g.archived,
+        enrolledCount: g.enrolledCount,
+        legacySchedule: g.schedule,
+      })),
       // طرح اقساط دوره: تعداد و فاصله‌ی روزانه از روز ثبت‌نام
       installmentCount: String(
         course.installmentCount > 0
@@ -471,6 +478,7 @@ export function CoursesModule() {
           : DEFAULT_INSTALLMENT_INTERVAL_DAYS
       ),
     });
+    setGroupsOpen(false);
     setDialogOpen(true);
   }
 
@@ -515,10 +523,16 @@ export function CoursesModule() {
       // گروه‌های بایگانی‌شده‌ی دوره‌ی مبدأ کپی نمی‌شوند (تاریخچه‌ی دوره‌ی قبلی‌اند)
       groups: (course.groups ?? [])
         .filter((g) => !g.archived)
-        .map((g) => ({
+        .map((g, i) => ({
+          key: `copy-${i}-${g.id}`,
+          id: null,
           title: g.title,
-          schedule: g.schedule,
-          capacity: String(g.capacity),
+          startDate: g.startDate ? startDateToInput(new Date(g.startDate)) : "",
+          daysOfWeek: g.daysOfWeek ?? "",
+          time: g.time ?? "",
+          capacity: g.capacity,
+          archived: false,
+          legacySchedule: g.schedule,
         })),
       // طرح اقساط دوره: تعداد و فاصله‌ی روزانه از روز ثبت‌نام
       installmentCount: String(
@@ -532,6 +546,7 @@ export function CoursesModule() {
           : DEFAULT_INSTALLMENT_INTERVAL_DAYS
       ),
     });
+    setGroupsOpen(false);
     setDialogOpen(true);
   }
 
@@ -539,87 +554,81 @@ export function CoursesModule() {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
   };
 
-  /* — گروه‌های زمان‌بندی (دوره‌ی حضوری) — */
+  /* — گروه‌های زمان‌بندی (دوره‌ی حضوری) — پیش‌نویس محلی؛ با ذخیره‌ی فرم ثبت می‌شود — */
 
-  const setGroup = (index: number, patch: Partial<GroupDraft>) => {
+  /** تغییر یک ردیف گروه (بر اساس کلید پایدار) — از ویرایشگر مشترک صدا زده می‌شود */
+  const patchGroup = (row: GroupEditorRow, patch: GroupEditorPatch) => {
     setForm((prev) => {
       if (!prev) return prev;
-      const groups = prev.groups.map((g, i) =>
-        i === index ? { ...g, ...patch } : g
-      );
-      return { ...prev, groups };
-    });
-  };
-
-  const addGroup = () => {
-    setForm((prev) => {
-      if (!prev) return prev;
-      // شماره‌گذاری گروه‌های فعال (گروه‌های بایگانی‌شده در شمار نیستند)
-      const n = prev.groups.filter((g) => !g.archived).length + 1;
       return {
         ...prev,
-        groups: [
-          ...prev.groups,
-          {
-            title: faGroupTitle(n),
-            schedule: "",
-            capacity: "10",
-          },
-        ],
+        groups: prev.groups.map((g) =>
+          g.key === row.key ? { ...g, ...patch } : g
+        ),
       };
     });
   };
 
-  const removeGroup = (index: number) => {
+  /** افزودن گروه جدید به پیش‌نویس — شماره‌گذاری گروه‌های فعال */
+  const addGroup = () => {
     setForm((prev) => {
       if (!prev) return prev;
-      return { ...prev, groups: prev.groups.filter((_, i) => i !== index) };
+      const n = prev.groups.filter((g) => !g.archived).length + 1;
+      const draft: GroupDraft = {
+        key: `new-${Date.now()}-${n}`,
+        id: null,
+        title: faGroupTitle(n),
+        startDate: "",
+        daysOfWeek: "",
+        time: "",
+        capacity: toInt(DEFAULT_CAPACITY.inperson),
+        archived: false,
+      };
+      return { ...prev, groups: [...prev.groups, draft] };
     });
   };
 
   /**
-   * بایگانی گروه از پنجره‌ی ویرایش — گروه از فهرست پنهان می‌شود و در ذخیره‌ی
-   * فرم با archived:true به سرور می‌رود (ثبت‌نام‌هایش دست‌نخورده می‌مانند).
-   * فقط گروه‌های ذخیره‌شده (دارای id) بایگانی می‌شوند؛ گروهِ تازه‌ساخت‌شده
-   * را می‌توان مستقیم حذف کرد.
+   * بایگانی گروه از فرم — گروهِ ذخیره‌شده با archived:true در ذخیره‌ی فرم به
+   * سرور می‌رود (ثبت‌نام‌هایش دست‌نخورده می‌مانند) و در جدول به بخش «بایگانی
+   * شده» می‌رود؛ گروه تازه‌ساخت (بدون id) مستقیم حذف می‌شود.
    */
-  const archiveGroup = (index: number) => {
-    setForm((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        groups: prev.groups.map((g, i) =>
-          i === index ? { ...g, archived: true } : g
-        ),
-      };
-    });
+  const archiveGroup = (row: GroupEditorRow) => {
+    if (!row.id) {
+      setForm((prev) =>
+        prev
+          ? { ...prev, groups: prev.groups.filter((g) => g.key !== row.key) }
+          : prev
+      );
+      return;
+    }
+    patchGroup(row, { archived: true });
   };
 
-  /** بازگردانی گروهِ بایگانی‌شده در همین پنجره (قبل از ذخیره) به فهرست فعال */
-  const restoreGroup = (index: number) => {
-    setForm((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        groups: prev.groups.map((g, i) =>
-          i === index ? { ...g, archived: false } : g
-        ),
-      };
-    });
+  /** خروج گروه بایگانی‌شده از بایگانی (قبل از ذخیره) — با ذخیره‌ی فرم ثبت می‌شود */
+  const restoreGroup = (row: GroupEditorRow) => {
+    patchGroup(row, { archived: false });
+  };
+
+  /** حذف گروه از پیش‌نویس فرم — گروهِ دارای ثبت‌نام فعال در سرور حذف نمی‌شود (۴۰۹) */
+  const removeGroup = (row: GroupEditorRow) => {
+    setForm((prev) =>
+      prev ? { ...prev, groups: prev.groups.filter((g) => g.key !== row.key) } : prev
+    );
   };
 
   /* — طرح اقساط دوره (وقتی شهریه‌ی اقساطی مثبت است) — سررسیدها از روز
      ثبت‌نام با فاصله‌ی روزانه‌ی تعیین‌شده ساخته می‌شوند و در handleSave
      اعتبارسنجی می‌شوند — */
 
-  /** گروه‌های فعالِ فرم — بایگانی‌شده‌ها در فهرست ویرایش نشان داده نمی‌شوند */
+  /** گروه‌های فعالِ فرم — مجموع ظرفیتشان ظرفیت دوره را می‌سازد */
   const activeGroups = (form?.groups ?? []).filter((g) => !g.archived);
-  /** گروه‌های بایگانی‌شده در همین پنجره (قبل از ذخیره) — برای نوار «بازگردانی» */
-  const pendingArchived = (form?.groups ?? []).filter((g) => g.archived);
+  /** گروه‌های بایگانی‌شده در فرم — در همان جدول زیر جداکننده نمایش داده می‌شوند */
+  const archivedGroups = (form?.groups ?? []).filter((g) => g.archived);
 
   /** مجموع ظرفیت گروه‌های فعال (نفر) */
   const groupsCapacitySum = activeGroups.reduce(
-    (sum, g) => sum + toInt(g.capacity),
+    (sum, g) => sum + toInt(String(g.capacity)),
     0
   );
 
@@ -637,7 +646,16 @@ export function CoursesModule() {
         : form.groups.filter((g) => !g.archived).length === 0
           ? [
               ...form.groups,
-              { title: faGroupTitle(1), schedule: "", capacity: DEFAULT_CAPACITY.inperson },
+              {
+                key: `new-${Date.now()}-1`,
+                id: null,
+                title: faGroupTitle(1),
+                startDate: "",
+                daysOfWeek: "",
+                time: "",
+                capacity: toInt(DEFAULT_CAPACITY.inperson),
+                archived: false,
+              },
             ]
           : form.groups;
     setForm({
@@ -762,24 +780,50 @@ export function CoursesModule() {
       return;
     }
 
-    // — گروه‌های زمان‌بندی (حضوری) — گروه‌های بایگانی‌شده در همین پنجره هم با
-    // archived:true ارسال می‌شوند تا سرور آن‌ها را بایگانی کند (حذف نشوند)
-    const groups = form.groups.map((g, i) => ({
-      ...(g.id ? { id: g.id } : {}),
-      title: g.title.trim(),
-      schedule: g.schedule.trim(),
-      capacity: toInt(g.capacity),
-      sortOrder: i,
-      ...(g.archived && g.id ? { archived: true } : {}),
-    }));
+    // — گروه‌های زمان‌بندی (حضوری) — همه‌ی ردیف‌ها (فعال و بایگانی‌شده) با فیلدهای
+    // ساخت‌یافته ارسال می‌شوند؛ سرور متن نمایشی schedule را از تاریخ/روزها/ساعت
+    // بازسازی می‌کند و گروهِ علامت‌خورده را بایگانی می‌کند (حذف نمی‌شود)
+    const groups = form.groups.map((g, i) => {
+      const hasStructured = Boolean(g.startDate || g.daysOfWeek || g.time);
+      // گروهی که در سرور فیلد ساخت‌یافته داشته و اکنون همه‌اش پاک شده هم کلیدهای
+      // ساخت‌یافته (خالی) می‌فرستد تا سرور آن‌ها را پاک کند؛ گروهِ متنیِ دست‌نخورده
+      // فقط متن قبلی را می‌فرستد تا سرور آن را دست‌نخورده نگه دارد
+      const orig = editing?.groups?.find((eg) => eg.id === g.id);
+      const origStructured = Boolean(
+        orig && (orig.startDate || orig.daysOfWeek || orig.time)
+      );
+      const sendStructured = hasStructured || origStructured;
+      return {
+        ...(g.id ? { id: g.id } : {}),
+        title: g.title.trim(),
+        // بدون فیلد ساخت‌یافته، متن نمایشی قبلی دست‌نخورده می‌ماند
+        schedule: origStructured ? "" : (g.legacySchedule ?? "").trim(),
+        capacity: toInt(String(g.capacity)),
+        sortOrder: i,
+        ...(g.archived && g.id ? { archived: true } : {}),
+        ...(sendStructured
+          ? {
+              startDate: g.startDate || "",
+              daysOfWeek: g.daysOfWeek,
+              time: g.time,
+            }
+          : {}),
+      };
+    });
     // گروه‌های فعال — ظرفیت دوره از مجموع ظرفیت همین گروه‌ها ساخته می‌شود
     const activeSaveGroups = groups.filter((g) => !g.archived);
     if (groups.some((g) => g.title.length < 1 || g.title.length > 60)) {
-      toast.error("عنوان هر گروه باید ۱ تا ۶۰ نویسه باشد (مثلاً: گروه ۱).");
+      toast.error("کد هر گروه باید ۱ تا ۶۰ نویسه باشد (مثلاً: گروه ۱ یا A-۱).");
       return;
     }
-    if (groups.some((g) => g.capacity < 0)) {
-      toast.error("ظرفیت گروه‌ها نمی‌تواند منفی باشد.");
+    if (groups.some((g) => g.capacity < 0 || g.capacity > GROUP_CAPACITY_MAX)) {
+      toast.error(
+        `ظرفیت هر گروه باید بین ۰ تا ${faDigits(GROUP_CAPACITY_MAX)} نفر باشد.`
+      );
+      return;
+    }
+    if (activeSaveGroups.length > GROUPS_MAX) {
+      toast.error(`حداکثر ${faDigits(GROUPS_MAX)} گروه فعال برای هر دوره.`);
       return;
     }
 
@@ -894,11 +938,7 @@ export function CoursesModule() {
           method: "PUT",
           body: JSON.stringify(payload),
         });
-        toast.success(
-          pendingArchived.length > 0
-            ? `دوره ویرایش شد؛ ${faDigits(pendingArchived.length)} گروه زمان‌بندی بایگانی شد (از «گروه‌های بایگانی‌شده» قابل فعال‌سازی دوباره است)`
-            : "دوره با موفقیت ویرایش شد"
-        );
+        toast.success("دوره با موفقیت ویرایش شد");
       } else {
         await apiFetch<Course>("/api/admin/courses", {
           method: "POST",
@@ -1276,18 +1316,32 @@ export function CoursesModule() {
                           </TableCell>
                         ) : null}
                         <TableCell className="text-left">
-                          <CourseActionsMenu
-                            course={course}
-                            onLearners={() => {
-                              setLearnersFocusGroupId(null);
-                              setLearnersCourse(course);
-                            }}
-                            onAttendance={() => setAttendanceCourse(course)}
-                            onDuplicate={() => openDuplicate(course)}
-                            onEdit={() => openEdit(course)}
-                            onDelete={() => setDeleteTarget(course)}
-                            onArchivedGroups={() => setArchivedCourse(course)}
-                          />
+                          <div className="flex items-center justify-end gap-1">
+                            {course.type !== "online" ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`مدیریت گروه‌های دوره ${course.title}`}
+                                title="مدیریت گروه ها"
+                                onClick={() => setGroupsCourse(course)}
+                                className="text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"
+                              >
+                                <CalendarClock className="size-4" />
+                              </Button>
+                            ) : null}
+                            <CourseActionsMenu
+                              course={course}
+                              onLearners={() => {
+                                setLearnersFocusGroupId(null);
+                                setLearnersCourse(course);
+                              }}
+                              onAttendance={() => setAttendanceCourse(course)}
+                              onDuplicate={() => openDuplicate(course)}
+                              onEdit={() => openEdit(course)}
+                              onDelete={() => setDeleteTarget(course)}
+                            />
+                          </div>
                         </TableCell>
                       </SortableTableRow>
                     );
@@ -1456,6 +1510,19 @@ export function CoursesModule() {
 
                   {/* عملیات — یک دکمه که منوی کشویی عملیات را باز می‌کند */}
                   <div className="mt-3 flex items-center justify-end gap-2 border-t border-foreground/[0.07] pt-3 dark:border-white/[0.07]">
+                    {course.type !== "online" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={`مدیریت گروه‌های دوره ${course.title}`}
+                        className="h-11 rounded-xl px-3 text-xs font-bold"
+                        onClick={() => setGroupsCourse(course)}
+                      >
+                        <CalendarClock className="size-4" />
+                        گروه‌ها
+                      </Button>
+                    ) : null}
                     <CourseActionsMenu
                       course={course}
                       mobile
@@ -1467,7 +1534,6 @@ export function CoursesModule() {
                       onDuplicate={() => openDuplicate(course)}
                       onEdit={() => openEdit(course)}
                       onDelete={() => setDeleteTarget(course)}
-                      onArchivedGroups={() => setArchivedCourse(course)}
                     />
                   </div>
                 </SortableCard>
@@ -1480,7 +1546,7 @@ export function CoursesModule() {
 
       {/* دیالوگ ایجاد/ویرایش */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent expandable dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
+        <DialogContent expandable dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-4xl">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base">
               {editing
@@ -1489,13 +1555,6 @@ export function CoursesModule() {
                   ? "کپی دوره — برگزاری مجدد"
                   : "ایجاد دوره جدید"}
             </DialogTitle>
-            <DialogDescription>
-              {editing
-                ? "اطلاعات دوره را کامل کنید؛ فیلدهای عنوان، توضیحات و نوع الزامی هستند."
-                : duplicatedFrom
-                  ? `محتوای دوره‌ی «${duplicatedFrom}» پیش‌پر شده است؛ تاریخ‌ها و ظرفیت را ویرایش و ذخیره کنید. کپی به‌صورت «پیش‌نویس» ساخته می‌شود و دوره‌ی قبلی دست‌نخورده باقی می‌ماند.`
-                  : "اطلاعات دوره را کامل کنید؛ فیلدهای عنوان، توضیحات و نوع الزامی هستند."}
-            </DialogDescription>
           </DialogHeader>
 
           {form && FormIcon && formTheme ? (
@@ -1531,7 +1590,6 @@ export function CoursesModule() {
                   value={form.imageUrl}
                   onChange={(v) => set("imageUrl", v)}
                   section="courses"
-                  hint="در کارت دوره (سایت و پنل) به‌جای آیکون نمایش داده می‌شود — می‌توانید مستقیم از سیستم بارگذاری کنید یا آدرس تصویر را وارد کنید."
                   previewClassName="h-[90px] w-40"
                   previewAlt="پیش‌نمایش تصویر دوره"
                 />
@@ -1587,7 +1645,6 @@ export function CoursesModule() {
               <Field
                 label="گروه سنی (سال)"
                 htmlFor="course-age-min"
-                hint="محدوده‌ی سنی مجاز ثبت‌نام — سنِ نام‌نویس‌شونده (خود کاربر یا شخص دیگر) باید داخل این بازه باشد؛ مثلاً از ۱۳ تا ۱۸ سال. خالی = بدون محدودیت سنی"
               >
                 <div className="flex items-center gap-2">
                   <Input
@@ -1642,7 +1699,6 @@ export function CoursesModule() {
               <Field
                 label="جنسیت مخاطبان دوره"
                 htmlFor="course-gender"
-                hint="کاربر فقط در دوره‌ی هم‌جنس خودش و مختلط می‌تواند ثبت‌نام کند (مثلاً کاربر آقا فقط در دوره‌ی آقایان و مختلط)"
               >
                 <Select
                   value={form.gender}
@@ -1665,7 +1721,6 @@ export function CoursesModule() {
               <Field
                 label="تاریخ شروع دوره (اختیاری)"
                 htmlFor="course-startDate"
-                hint="متن آزاد — بدون تقویم؛ در کارت دوره و فرم انتخاب دوره نمایش داده می‌شود"
               >
                 <Input
                   id="course-startDate"
@@ -1744,187 +1799,73 @@ export function CoursesModule() {
               </div>
 
               {form.type !== "online" ? (
-                <div className="space-y-3 rounded-xl border border-violet-500/25 bg-violet-500/[0.04] p-4 sm:col-span-2 dark:border-violet-400/20 dark:bg-violet-400/[0.04]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <CalendarDays className="size-4 text-violet-600 dark:text-violet-300" />
-                      <p className="text-xs font-black text-foreground">
-                        {form.type === "hybrid"
-                          ? "گروه‌های زمان‌بندی بخش حضوری دوره"
-                          : "گروه‌های زمان‌بندی دوره"}
-                      </p>
-                    </div>
-                    <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.65rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
-                      {faDigits(activeGroups.length)} گروه · مجموع ظرفیت{" "}
-                      {faDigits(groupsCapacitySum)} نفر
+                <div className="overflow-hidden rounded-xl border border-violet-500/25 bg-violet-500/[0.04] dark:border-violet-400/20 dark:bg-violet-400/[0.04] sm:col-span-2">
+                  {/* سربرگ باکس — کلیک: باز/بستن لیست گروه‌ها (پیش‌فرض بسته، بدون اشغال فضا) */}
+                  <button
+                    type="button"
+                    onClick={() => setGroupsOpen((o) => !o)}
+                    aria-expanded={groupsOpen}
+                    aria-controls="course-groups-panel"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors hover:bg-violet-500/[0.06] dark:hover:bg-violet-400/[0.08]"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-200">
+                        <CalendarDays className="size-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-black text-foreground">
+                          {form.type === "hybrid"
+                            ? "گروه‌های زمان‌بندی بخش حضوری دوره"
+                            : "گروه‌های زمان‌بندی دوره"}
+                        </span>
+                        <span className="block text-[0.65rem] leading-5 text-muted-foreground">
+                          {faDigits(activeGroups.length)} گروه فعال
+                          {archivedGroups.length > 0
+                            ? ` · ${faDigits(archivedGroups.length)} بایگانی‌شده`
+                            : ""}
+                          {" · "}مجموع ظرفیت {faDigits(groupsCapacitySum)} نفر
+                          {activeGroups.length === 0
+                            ? " — بدون گروه فعال، ظرفیت کلی دوره مبناست"
+                            : ""}
+                        </span>
+                      </span>
                     </span>
-                  </div>
-                  <p className="flex items-start gap-2 text-[0.65rem] leading-5 text-muted-foreground">
-                    <UsersRound className="mt-0.5 size-3.5 shrink-0 text-violet-600/70 dark:text-violet-300/70" />
-                    هر گروه زمان‌بندی و ظرفیت جداگانه دارد (مثلاً گروه ۱: دوشنبه
-                    و چهارشنبه؛ گروه ۲: یکشنبه و سه‌شنبه). متقاضی در فرم
-                    پیش‌ثبت‌نام گروه دلخواه خود را انتخاب می‌کند و با تکمیل
-                    ظرفیت همان گروه، ثبت‌نام و پرداخت مسدود می‌شود. با
-                    «بایگانی»، گروه از فرم ثبت‌نام حذف می‌شود ولی ثبت‌نام‌هایش
-                    می‌مانند و از منوی عملیات دوره («گروه‌های بایگانی‌شده»)
-                    قابل فعال‌سازی دوباره است.
-                  </p>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="select-none rounded-full border border-foreground/10 bg-foreground/[0.04] px-2.5 py-1 text-[0.65rem] font-black text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+                        {groupsOpen ? "بستن" : "مشاهده"}
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          "size-4 text-muted-foreground transition-transform",
+                          groupsOpen && "rotate-180"
+                        )}
+                      />
+                    </span>
+                  </button>
 
-                  {/* گروه‌های بایگانی‌شده در همین پنجره — قبل از ذخیره قابل بازگردانی */}
-                  {pendingArchived.length > 0 ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-400/30 bg-slate-500/[0.06] px-3 py-2 dark:border-slate-400/25 dark:bg-slate-400/[0.08]">
-                      <p className="flex items-center gap-1.5 text-[0.65rem] font-bold leading-5 text-slate-700 dark:text-slate-200">
-                        <Archive className="size-3.5 shrink-0" aria-hidden />
-                        {faDigits(pendingArchived.length)} گروه برای بایگانی علامت خورده
-                        ({pendingArchived.map((g) => g.title).join("، ")}) — با ذخیره‌ی
-                        دوره بایگانی می‌شود.
-                      </p>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          setForm((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  groups: prev.groups.map((g) => ({
-                                    ...g,
-                                    archived: false,
-                                  })),
-                                }
-                              : prev
-                          )
-                        }
-                        className="h-8 rounded-lg px-2.5 text-[0.65rem] font-bold text-slate-700 hover:bg-slate-500/10 hover:text-slate-800 dark:text-slate-200 dark:hover:bg-slate-400/10"
-                      >
-                        <RotateCcw className="size-3.5" />
-                        بازگردانی همه
-                      </Button>
+                  {groupsOpen ? (
+                    <div
+                      id="course-groups-panel"
+                      className="space-y-3 border-t border-violet-500/20 p-3 dark:border-violet-400/15"
+                    >
+                      <CourseGroupsEditor
+                        rows={form.groups}
+                        emptyHint="هنوز گروهی تعریف نشده است؛ با دکمه‌ی «افزودن گروه جدید» اولین گروه را بسازید."
+                        onPatch={patchGroup}
+                        onAdd={addGroup}
+                        onDelete={removeGroup}
+                        onArchive={archiveGroup}
+                        onRestore={restoreGroup}
+                        onLearners={(row) => {
+                          if (!row.id || !editing) return;
+                          // باز کردن لیست فراگیران همین گروه — فرم بسته می‌شود
+                          setDialogOpen(false);
+                          setLearnersFocusGroupId(row.id);
+                          setLearnersCourse(editing);
+                        }}
+                      />
                     </div>
                   ) : null}
-
-                  <div className="space-y-2.5">
-                    {activeGroups.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-foreground/20 bg-foreground/[0.02] px-3.5 py-3 text-[0.65rem] font-semibold leading-5 text-muted-foreground dark:border-white/20 dark:bg-white/[0.02]">
-                        هنوز گروه فعال تعریف نشده است؛ با دکمه‌ی زیر اولین گروه
-                        زمان‌بندی را اضافه کنید (بدون گروه فعال، ظرفیت کلی دوره
-                        مبنا خواهد بود).
-                      </p>
-                    ) : (
-                      form.groups.map((g, i) => {
-                        // گروه‌های بایگانی‌شده در این پنجره نشان داده نمی‌شوند
-                        if (g.archived) return null;
-                        const enrolled =
-                          editing?.groups?.find((eg) => eg.id === g.id)
-                            ?.enrolledCount ?? 0;
-                        return (
-                          <div
-                            key={g.id ?? `new-${i}`}
-                            className="grid gap-2 rounded-xl border border-foreground/[0.08] bg-foreground/[0.02] p-3 dark:border-white/[0.08] dark:bg-white/[0.02] sm:grid-cols-[130px_1fr_110px_auto] sm:items-center"
-                          >
-                            <div className="space-y-1">
-                              <Label
-                                htmlFor={`group-title-${i}`}
-                                className="text-[0.65rem] font-bold text-muted-foreground"
-                              >
-                                عنوان گروه
-                              </Label>
-                              <Input
-                                id={`group-title-${i}`}
-                                value={g.title}
-                                onChange={(e) =>
-                                  setGroup(i, { title: e.target.value })
-                                }
-                                placeholder={faGroupTitle(i + 1)}
-                                maxLength={60}
-                                className="h-9"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label
-                                htmlFor={`group-schedule-${i}`}
-                                className="text-[0.65rem] font-bold text-muted-foreground"
-                              >
-                                روزها و ساعت کلاس
-                              </Label>
-                              <Input
-                                id={`group-schedule-${i}`}
-                                value={g.schedule}
-                                onChange={(e) =>
-                                  setGroup(i, { schedule: e.target.value })
-                                }
-                                placeholder="مثلاً: دوشنبه و چهارشنبه، ۱۶ تا ۱۸"
-                                maxLength={120}
-                                className="h-9"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label
-                                htmlFor={`group-capacity-${i}`}
-                                className="text-[0.65rem] font-bold text-muted-foreground"
-                              >
-                                ظرفیت (نفر)
-                              </Label>
-                              <Input
-                                id={`group-capacity-${i}`}
-                                type="number"
-                                min={0}
-                                value={g.capacity}
-                                onChange={(e) =>
-                                  setGroup(i, { capacity: e.target.value })
-                                }
-                                className="h-9"
-                              />
-                            </div>
-                            <div className="flex items-center justify-end gap-2 sm:pt-5">
-                              {enrolled > 0 ? (
-                                <Badge className="rounded-full border-0 bg-violet-500/15 px-2 py-0.5 text-[0.6rem] font-black text-violet-700 dark:bg-violet-400/15 dark:text-violet-300" title="ثبت‌نام فعال این گروه — بهتر است به‌جای حذف، بایگانی کنید">
-                                  {faDigits(enrolled)} ثبت‌نام
-                                </Badge>
-                              ) : null}
-                              {/* بایگانی — فقط برای گروهِ ذخیره‌شده؛ از فرم ثبت‌نام حذف می‌شود ولی ثبت‌نام‌ها می‌مانند */}
-                              {g.id ? (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => archiveGroup(i)}
-                                  className="size-9 text-slate-600 hover:bg-slate-500/10 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-400/10 dark:hover:text-slate-100"
-                                  aria-label={`بایگانی ${g.title || `گروه ${faDigits(i + 1)}`}`}
-                                  title="بایگانی گروه — از فرم ثبت‌نام حذف می‌شود؛ ثبت‌نام‌هایش می‌مانند و از «گروه‌های بایگانی‌شده» قابل فعال‌سازی دوباره است"
-                                >
-                                  <Archive className="size-4" />
-                                </Button>
-                              ) : null}
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => removeGroup(i)}
-                                className="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                aria-label={`حذف ${g.title || `گروه ${faDigits(i + 1)}`}`}
-                                title={enrolled > 0 ? "حذف گروه — فقط وقتی ثبت‌نام فعالی ندارد ممکن است" : "حذف گروه"}
-                              >
-                                <Trash2 className="size-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={addGroup}
-                    disabled={activeGroups.length >= 20}
-                    className="w-full rounded-xl border-dashed"
-                  >
-                    <Plus className="size-4" />
-                    افزودن گروه زمان‌بندی
-                  </Button>
                 </div>
               ) : null}
 
@@ -1951,11 +1892,6 @@ export function CoursesModule() {
                 <Field
                   label="ظرفیت دوره (نفر)"
                   htmlFor="course-capacity"
-                  hint={
-                    form.type !== "online" && activeGroups.length > 0
-                      ? "مجموع ظرفیت گروه‌های فعال — به‌صورت خودکار محاسبه می‌شود"
-                      : "پیش‌فرض: حضوری ۱۰ · آنلاین ۲۰ · حضوری و آنلاین ۲۰ — صفر یعنی بدون محدودیت"
-                  }
                 >
                   {form.type !== "online" && activeGroups.length > 0 ? (
                     <div className="flex h-9 items-center justify-between rounded-md border border-foreground/[0.08] bg-foreground/[0.02] px-3 dark:border-white/[0.08] dark:bg-white/[0.02]">
@@ -1979,7 +1915,6 @@ export function CoursesModule() {
                 <Field
                   label="تعداد سیستم‌های موجود (نفر)"
                   htmlFor="course-systemCapacity"
-                  hint="صفر یعنی بدون محدودیت — پس از پر شدن، ثبت‌نام فقط با تیک «در کلاس از لپتاپ خودم استفاده می‌کنم» در فرم سایت ممکن است"
                 >
                   <Input
                     id="course-systemCapacity"
@@ -2011,7 +1946,7 @@ export function CoursesModule() {
                   <Field
                     label="شهریه نقدی (تومان)"
                     htmlFor="course-cashTuition"
-                    hint="مبلغ پرداخت کامل دوره — صفر یعنی رایگان"
+
                   >
                     <Input
                       id="course-cashTuition"
@@ -2025,7 +1960,7 @@ export function CoursesModule() {
                   <Field
                     label="شهریه کل اقساطی (تومان)"
                     htmlFor="course-installmentTuition"
-                    hint="مبلغ کل در طرح اقساطی — صفر یعنی بدون گزینه اقساطی"
+
                   >
                     <Input
                       id="course-installmentTuition"
@@ -2037,12 +1972,6 @@ export function CoursesModule() {
                     />
                   </Field>
                 </div>
-                <p className="flex items-start gap-2 text-[0.65rem] leading-5 text-muted-foreground">
-                  <CalendarClock className="mt-0.5 size-3.5 shrink-0 text-teal-600/70 dark:text-teal-300/70" />
-                  این مبالغ فقط برای همین دوره در فرم پیش‌ثبت‌نام سایت نمایش داده
-                  می‌شود؛ با فعال‌سازی مبلغ اقساطی (مقدار مثبت)، طرح اقساط و
-                  سررسیدها در بخش پایین تعریف می‌شود.
-                </p>
               </div>
 
               {/* — طرح اقساطی دوره: تعداد و فاصله‌ی روزانه از روز ثبت‌نام — */}
@@ -2143,16 +2072,6 @@ export function CoursesModule() {
                       }
                     )}
                   </div>
-
-                  <p className="flex items-start gap-2 text-[0.65rem] leading-5 text-muted-foreground">
-                    <CalendarRange className="mt-0.5 size-3.5 shrink-0 text-violet-600/70 dark:text-violet-300/70" />
-                    اقساط از روز ثبت‌نامِ هر فرد و با فاصله‌ی تعیین‌شده‌ی شما
-                    محاسبه می‌شوند (مثال: فاصله‌ی ۲۰ روز و ۳ قسط → قسط اول لحظه‌ی
-                    ثبت‌نام، قسط دوم ۲۰ روز بعد، قسط سوم ۴۰ روز بعد)؛ سهم مبلغ
-                    هر قسط خودکار از مبلغ کل اقساطی تقسیم می‌شود و قسط اول در
-                    فرم پرداخت می‌شود. این طرح برای ثبت‌نام‌های جدید اعمال
-                    می‌شود و طرح ثبت‌نام‌های قبلی دست‌نخورده می‌ماند.
-                  </p>
                 </div>
               ) : null}
 
@@ -2309,17 +2228,15 @@ export function CoursesModule() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* دیالوگ «گروه‌های بایگانی‌شده» — فعال‌سازی دوباره و مدیریت فراگیران */}
-      <ArchivedGroupsDialog
-        course={archivedCourse}
-        onOpenChange={(o) => !o && setArchivedCourse(null)}
+      {/* دیالوگ «مدیریت گروه ها» — یکپارچه‌سازی گروه‌های فعال و بایگانی‌شده */}
+      <CourseGroupsDialog
+        course={groupsCourse}
+        onOpenChange={(o) => !o && setGroupsCourse(null)}
         onChanged={load}
-        onManageLearners={(courseId, groupId) => {
-          const target = courses?.find((c) => c.id === courseId) ?? null;
-          setArchivedCourse(null);
-          if (!target) return;
+        onManageLearners={(groupId) => {
+          setGroupsCourse(null);
           setLearnersFocusGroupId(groupId);
-          setLearnersCourse(target);
+          if (groupsCourse) setLearnersCourse(groupsCourse);
         }}
       />
     </div>
@@ -2426,7 +2343,6 @@ function CourseActionsMenu({
   onDuplicate,
   onEdit,
   onDelete,
-  onArchivedGroups,
 }: {
   course: CourseWithUsage;
   /** در کارت موبایل دکمه با متن «عملیات» نمایش داده می‌شود */
@@ -2436,9 +2352,7 @@ function CourseActionsMenu({
   onDuplicate: () => void;
   onEdit: () => void;
   onDelete: () => void;
-  onArchivedGroups: () => void;
 }) {
-  const archivedCount = (course.groups ?? []).filter((g) => g.archived).length;
 
   return (
     <DropdownMenu>
@@ -2478,17 +2392,6 @@ function CourseActionsMenu({
           <ClipboardCheck className="size-4 shrink-0 text-teal-600 dark:text-teal-300" aria-hidden />
           <span className="font-bold">حضور و غیاب</span>
         </DropdownMenuItem>
-        {course.type !== "online" ? (
-          <DropdownMenuItem onClick={onArchivedGroups} className="gap-2 py-2.5 text-xs">
-            <Archive className="size-4 shrink-0 text-slate-500 dark:text-slate-300" aria-hidden />
-            <span className="font-bold">گروه‌های بایگانی‌شده</span>
-            {archivedCount > 0 ? (
-              <Badge className="ms-auto rounded-full border-0 bg-slate-500/15 px-1.5 py-0.5 text-[0.6rem] font-black text-slate-700 dark:bg-slate-400/15 dark:text-slate-200">
-                {faDigits(archivedCount)}
-              </Badge>
-            ) : null}
-          </DropdownMenuItem>
-        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onDuplicate} className="gap-2 py-2.5 text-xs">
           <Copy className="size-4 shrink-0 text-amber-600 dark:text-amber-300" aria-hidden />

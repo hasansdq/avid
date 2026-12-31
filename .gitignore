@@ -89,3 +89,11 @@ public/uploads/assignments/
 # ZCode Sites stage + deploy tooling
 .zcode-site/
 .zcode-site.json
+
+# sandbox artifacts (not part of the repo)
+/download/
+/.swap-backup/
+/screenshots/
+/docs/
+/tmp-scripts/
+/agent-ctx/

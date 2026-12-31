@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("..");
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
@@ -1352,3 +1352,41 @@ body:has(.panel-scope) {
 
 /* Do not interrupt active exams with installation prompts. */
 html[data-exam-active="true"] [data-pwa-install-banner] { display: none !important; }
+
+/* ——————————————————————————————————————————————————————————————
+   جدول‌های پنل مدیریت — خط جداکننده‌ی نازک بین ستون‌ها و دستگیره‌ی
+   تغییر عرض ستون (کشیدن خط مرزی). فقط جدول‌های داخل Provider پنل
+   (data-column-separators) تحت تأثیر قرار می‌گیرند.
+   —————————————————————————————————————————————————————————————— */
+[data-slot="table"][data-column-separators] > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+  border-inline-end: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+[data-slot="table"][data-column-separators] > :is(thead, tbody, tfoot) > tr > :last-child {
+  border-inline-end: 0;
+}
+[data-resizable-table] thead tr:first-child th {
+  position: relative;
+}
+[data-resizable-table] thead tr:first-child th:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-block: 20%;
+  inset-inline-end: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  pointer-events: none;
+  transition: background-color 120ms ease;
+}
+[data-resizable-table] th[data-resize-hover]::after,
+[data-resizable-table] th[data-resizing-col]::after {
+  background: color-mix(in srgb, var(--teal-600, #0d9488) 70%, transparent);
+}
+/* پس از قفل ستون‌ها (تغییر عرض)، سرریز محتوای ستون‌های باریک بریده می‌شود */
+[data-columns-locked] th,
+[data-columns-locked] td {
+  overflow: hidden;
+}
+[data-resizing] {
+  cursor: col-resize !important;
+}

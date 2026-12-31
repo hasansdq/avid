@@ -30,7 +30,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -284,10 +283,6 @@ function EditUserDialog({
       <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl">
         <DialogHeader className="text-right sm:text-right">
           <DialogTitle className="text-base">ویرایش کاربر</DialogTitle>
-          <DialogDescription className="leading-6">
-            اطلاعات حساب «{user ? displayName(user) : ""}» — شماره‌ی موبایل یکتا
-            است و در صورت تکراری بودن ذخیره نمی‌شود.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -349,9 +344,6 @@ function EditUserDialog({
               placeholder="1234567891"
               className="h-11 rounded-xl bg-foreground/[0.03] text-center font-black tabular-nums dark:bg-white/[0.04]"
             />
-            <p className="text-[0.6rem] font-semibold leading-5 text-muted-foreground">
-              با ثبت کد ملی، گواهی‌نامه‌های کاربر با استعلام کد ملی قابل بررسی است — خالی = حذف.
-            </p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="edit-gender" className="text-xs font-black text-foreground/90">
@@ -376,9 +368,6 @@ function EditUserDialog({
                 <SelectItem value="__none">نامشخص</SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-[0.6rem] font-semibold leading-5 text-muted-foreground">
-              برای ثبت‌نام در دوره‌های ویژه‌ی خانم‌ها/آقایان لازم است.
-            </p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="edit-status" className="text-xs font-black text-foreground/90">
@@ -530,10 +519,6 @@ function AddUserDialog({
       <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl">
         <DialogHeader className="text-right sm:text-right">
           <DialogTitle className="text-base">افزودن کاربر جدید</DialogTitle>
-          <DialogDescription className="leading-6">
-            نام، نام خانوادگی و شماره موبایل الزامی است؛ شماره‌ی موبایل باید یکتا
-            باشد و وضعیت حساب «فعال» خواهد بود.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -601,9 +586,6 @@ function AddUserDialog({
                 className="h-11 rounded-xl bg-foreground/[0.03] pr-10 text-center font-black tabular-nums dark:bg-white/[0.04]"
               />
             </div>
-            <p className="text-[0.6rem] font-semibold leading-5 text-muted-foreground">
-              با ثبت کد ملی، گواهی‌نامه‌های کاربر با استعلام کد ملی قابل بررسی است.
-            </p>
           </div>
         </div>
 
@@ -731,10 +713,6 @@ function EnrollUserDialog({
       <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl">
         <DialogHeader className="text-right sm:text-right">
           <DialogTitle className="text-base">افزودن به دانشجویان دوره</DialogTitle>
-          <DialogDescription className="leading-6">
-            کاربر «{user ? displayName(user) : ""}» به دانشجویان کدام دوره افزوده شود؟
-            ثبت‌نام با وضعیت «ثبت‌نام نهایی» ایجاد می‌شود و ظرفیت دوره/گروه رعایت می‌شود.
-          </DialogDescription>
         </DialogHeader>
 
         {loading || !courses ? (
@@ -912,12 +890,6 @@ function LoginAsUserDialog({
       <DialogContent dir="rtl" className="rounded-2xl">
         <DialogHeader className="text-right sm:text-right">
           <DialogTitle className="text-base">ورود به سایت به عنوان کاربر</DialogTitle>
-          <DialogDescription className="leading-6">
-            بدون تایید پیامکی و بدون رمز، با هویت «{user ? displayName(user) : ""}»
-            وارد سایت می‌شوید؛ پنل کاربران این حساب در تب جدید باز می‌شود و نشست
-            مدیر شما دست‌نخورده باقی می‌ماند. برای خروج از حساب کاربر، از پنل او
-            «خروج» را بزنید.
-          </DialogDescription>
         </DialogHeader>
 
         <DialogFooter className="flex-row-reverse gap-2 sm:justify-start">
@@ -1008,9 +980,6 @@ function UserDetailDialog({
       <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
         <DialogHeader className="text-right sm:text-right">
           <DialogTitle className="text-base">پرونده‌ی کاربر</DialogTitle>
-          <DialogDescription className="leading-6">
-            اطلاعات حساب، وضعیت، کلاس‌ها و ثبت‌نام‌های دوره‌های این کاربر.
-          </DialogDescription>
         </DialogHeader>
 
         {loading || !profile ? (

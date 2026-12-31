@@ -69,6 +69,9 @@ export async function POST(req: NextRequest) {
                   schedule: g.schedule,
                   capacity: g.capacity,
                   sortOrder: g.sortOrder,
+                  ...(g.startDate !== undefined ? { startDate: g.startDate } : {}),
+                  ...(g.daysOfWeek !== undefined ? { daysOfWeek: g.daysOfWeek } : {}),
+                  ...(g.time !== undefined ? { time: g.time } : {}),
                 })),
               },
             }

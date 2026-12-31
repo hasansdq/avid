@@ -572,7 +572,7 @@ export function AccountModule() {
             <Field
               label="رمز عبور جدید"
               htmlFor="account-new-password"
-              hint="حداقل ۸ نویسه؛ ترکیبی از حروف و عدد توصیه می‌شود."
+
             >
               <Input
                 id="account-new-password"

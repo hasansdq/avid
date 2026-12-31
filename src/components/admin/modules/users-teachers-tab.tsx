@@ -29,7 +29,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -802,10 +801,6 @@ export function AddTeacherDialog({
       <DialogContent dir="rtl" className="max-h-[85vh] overflow-y-auto rounded-2xl">
         <DialogHeader className="text-right sm:text-right">
           <DialogTitle className="text-base">افزودن استاد</DialogTitle>
-          <DialogDescription className="leading-6">
-            یک کاربر جدید با نقش استاد بسازید یا یکی از کاربران موجود سایت را
-            به استاد تبدیل کنید؛ اساتید در پنل خود دوره، کلاس و استریم می‌سازند.
-          </DialogDescription>
         </DialogHeader>
 
         <Tabs
@@ -898,9 +893,6 @@ export function AddTeacherDialog({
                     className="h-11 rounded-xl bg-foreground/[0.03] pr-10 text-center font-black tabular-nums dark:bg-white/[0.04]"
                   />
                 </div>
-                <p className="text-[0.6rem] font-semibold leading-5 text-muted-foreground">
-                  با ثبت کد ملی، گواهی‌نامه‌های استاد با استعلام کد ملی قابل بررسی است.
-                </p>
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="add-teacher-note" className="text-xs font-black text-foreground/90">

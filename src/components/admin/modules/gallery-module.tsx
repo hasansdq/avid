@@ -29,7 +29,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -544,9 +543,6 @@ export function GalleryModule() {
                   <CategoryIcon category={detail.category} />
                   <span className="truncate">{detail.originalName || detail.name}</span>
                 </DialogTitle>
-                <DialogDescription className="text-right">
-                  جزئیات بارگذاری و مشخصات فایل — بارگذاری‌کننده و بخش استفاده.
-                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">

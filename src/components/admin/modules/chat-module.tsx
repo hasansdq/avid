@@ -757,7 +757,7 @@ function BotSettingsTab() {
           value={draft.botAvatar}
           onChange={(v) => set({ botAvatar: v })}
           section="chat"
-          hint="آدرس تصویر (داخلی مثل /images/chat/bot-avatar.png یا لینک خارجی). این تصویر روی دکمه‌ی شناور چت سایت و سربرگ پنجره‌ی چت نمایش داده می‌شود و با تغییر آن، دکمه‌ی چت سایت هم به‌روز می‌شود. تصویر پیش‌فرض: بیزینس‌من حرفه‌ای. نحوه‌ی نمایش تصویر (دایره‌ای یا دلخواه) در گزینه‌ی پایین این فیلد تعیین می‌شود."
+
           previewClassName="size-20 rounded-2xl"
           previewAlt="پروفایل چت‌بات"
         />
@@ -833,10 +833,6 @@ function BotSettingsTab() {
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-foreground/[0.02] px-4 py-3">
             <div className="min-w-0 leading-tight">
               <p className="text-sm font-bold text-foreground">نمایش خودکار خوش‌آمدگویی</p>
-              <p className="mt-0.5 text-[0.68rem] text-muted-foreground">
-                حباب پیام خوش‌آمدگویی (نه پنجره‌ی کامل چت) هنگام ورود بازدیدکننده
-                نمایش داده شود — برای هر IP یک بار در شبانه‌روز
-              </p>
             </div>
             <Switch
               checked={draft.autoOpen}
@@ -847,10 +843,6 @@ function BotSettingsTab() {
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-foreground/[0.02] px-4 py-3">
             <div className="min-w-0 leading-tight">
               <p className="text-sm font-bold text-foreground">مخفی‌شدن خودکار خوش‌آمدگویی</p>
-              <p className="mt-0.5 text-[0.68rem] leading-5 text-muted-foreground">
-                حباب پیام خوش‌آمدگویی پس از این تعداد ثانیه با انیمیشن محو می‌شود —
-                ۰ = بدون مخفی‌شدن خودکار (حباب می‌ماند تا کاربر ببندد)
-              </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <Input
