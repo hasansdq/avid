@@ -15,8 +15,13 @@ import {
  * پارامترها:
  *  • q        — جست‌وجو در نام/نام خانوادگی/شماره (contains)
  *  • status   — all | active | blocked
+ *  • role     — all (پیش‌فرض) | student | teacher
+ *  • from/to  — بازه‌ی تاریخ عضویت (YYYY-MM-DD میلادی؛ ابتدا/انتهای روز)
+ *  • ageMin/ageMax — بازه‌ی سنی به سال (از روی birthDate محاسبه می‌شود)
  *  • payments — all (پیش‌فرض) | has → فقط کاربرانی که پرداخت یا قسطی دارند
  *              (برای ماژول «پرداختی‌ها»)
+ *  • sort     — createdAt (پیش‌فرض) | name (نام سپس نام خانوادگی) | enrollments (شمار ثبت‌نام)
+ *  • dir      — desc (پیش‌فرض) | asc
  *  • page     — شماره‌ی صفحه (۱ مبنا؛ ۲۰ کاربر در هر صفحه)
  *
  * پاسخ: { users: (User + نقش + شمار کلاس + آمار اقساط)[], total, page, pageCount }
@@ -27,6 +32,34 @@ import {
  */
 
 const PER_PAGE = 20;
+
+/** قالب تاریخ میلادیِ واردشده از فیلترها (YYYY-MM-DD) */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** کلیدهای مجاز مرتب‌سازی ستون‌ها */
+type SortKey = "name" | "enrollments" | "createdAt";
+
+/** رشته‌ی YYYY-MM-DD میلادی از یک Date محلی — برای مقایسه‌ی تاریخ تولد */
+function toYmd(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** تاریخِ «n سال قبل از امروز» — مرز سنیِ تولد (سن = سال‌های کامل از تولد) */
+function yearsAgoFromToday(years: number): string {
+  const now = new Date();
+  return toYmd(new Date(now.getFullYear() - years, now.getMonth(), now.getDate()));
+}
+
+/** پارامتر سنی به عدد صحیح ۰..۱۵۰ — نامعتبر یا خالی = نادیده گرفته می‌شود */
+function parseAge(raw: string | null): number | null {
+  if (!raw) return null;
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 0 || n > 150) return null;
+  return n;
+}
 
 interface UserStats {
   enrollmentsCount: number;
@@ -44,8 +77,22 @@ export async function GET(req: NextRequest) {
     const sp = req.nextUrl.searchParams;
     const q = str(sp.get("q") ?? "").slice(0, 80);
     const status = str(sp.get("status") ?? "all");
+    const role = str(sp.get("role") ?? "all");
     const payments = str(sp.get("payments") ?? "all");
     const page = Math.max(1, parseInt(sp.get("page") ?? "1", 10) || 1);
+
+    // — مرتب‌سازی سمت سرور (جدول صفحه‌بندی‌شده است؛ کلید نامعتبر → پیش‌فرض) —
+    const sortRaw = str(sp.get("sort") ?? "createdAt");
+    const sort: SortKey =
+      sortRaw === "name" || sortRaw === "enrollments" ? sortRaw : "createdAt";
+    const dir: Prisma.SortOrder = str(sp.get("dir") ?? "desc") === "asc" ? "asc" : "desc";
+    // id به‌عنوان مرز دوم تا ترتیب صفحات پایدار بماند
+    const orderBy: Prisma.UserOrderByWithRelationInput[] =
+      sort === "name"
+        ? [{ firstName: dir }, { lastName: dir }, { id: dir }]
+        : sort === "enrollments"
+          ? [{ enrollments: { _count: dir } }, { id: dir }]
+          : [{ createdAt: dir }, { id: dir }];
 
     const where: Prisma.UserWhereInput = {};
     if (q) {
@@ -59,6 +106,32 @@ export async function GET(req: NextRequest) {
     }
     if (status === "active" || status === "blocked") {
       where.status = status;
+    }
+    // — نقش حساب —
+    if (role === "student" || role === "teacher") {
+      where.role = role;
+    }
+    // — بازه‌ی تاریخ عضویت (ابتدا و انتهای روزِ انتخابی) —
+    const from = str(sp.get("from") ?? "");
+    const to = str(sp.get("to") ?? "");
+    const hasFrom = ISO_DATE.test(from);
+    const hasTo = ISO_DATE.test(to);
+    if (hasFrom || hasTo) {
+      where.createdAt = {
+        ...(hasFrom ? { gte: new Date(`${from}T00:00:00`) } : {}),
+        ...(hasTo ? { lte: new Date(`${to}T23:59:59.999`) } : {}),
+      };
+    }
+    // — بازه‌ی سنی از روی تاریخ تولد (YYYY-MM-DD؛ مقایسه‌ی رشته‌ای) —
+    // حداقل سن → تولد حداکثر «ageMin» سال پیش؛ حداکثر سن → تولد حداقل «ageMax» سال پیش.
+    // کاربرانِ بدون تاریخ تولد با شرط زیر کنار می‌روند.
+    const ageMin = parseAge(sp.get("ageMin"));
+    const ageMax = parseAge(sp.get("ageMax"));
+    if (ageMin !== null || ageMax !== null) {
+      where.birthDate = {
+        ...(ageMin !== null ? { lte: yearsAgoFromToday(ageMin) } : {}),
+        ...(ageMax !== null ? { gte: yearsAgoFromToday(ageMax) } : {}),
+      };
     }
     // فقط کاربران دارای پرداخت (نقدی) یا اقساط — ماژول «پرداختی‌ها»
     if (payments === "has") {
@@ -74,7 +147,7 @@ export async function GET(req: NextRequest) {
 
     const users: User[] = await db.user.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy,
       skip: (page - 1) * PER_PAGE,
       take: PER_PAGE,
     });

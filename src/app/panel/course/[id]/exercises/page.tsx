@@ -149,11 +149,20 @@ export default async function CourseExercisesRoute({
                   aria-labelledby={`ex-cat-${cat.id}`}
                   className="glass overflow-hidden rounded-3xl border border-border/60 shadow-lg shadow-black/[0.04] dark:border-white/[0.08] dark:shadow-black/20"
                 >
-                  {/* — سربرگ دسته — */}
+                  {/* — سربرگ دسته — بندانگشتی دسته در سمت راست (در نبود تصویر، آیکون) — */}
                   <header className="flex flex-wrap items-center gap-3 border-b border-foreground/[0.05] bg-gradient-to-l from-teal-500/[0.05] to-transparent p-4 dark:border-white/[0.05] sm:px-5">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-md shadow-teal-500/20 dark:from-teal-400 dark:to-emerald-500">
-                      <BookOpen className="size-5" strokeWidth={2.1} />
-                    </span>
+                    {cat.imageUrl ? (
+                                            <img
+                        src={cat.imageUrl}
+                        alt=""
+                        aria-hidden
+                        className="size-12 shrink-0 rounded-xl border border-border object-cover sm:size-14"
+                      />
+                    ) : (
+                      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-md shadow-teal-500/20 dark:from-teal-400 dark:to-emerald-500">
+                        <BookOpen className="size-5" strokeWidth={2.1} />
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <h2
                         id={`ex-cat-${cat.id}`}

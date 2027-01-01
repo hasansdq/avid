@@ -564,7 +564,7 @@ export function AdminShell({
         </header>
 
         {/* محتوای ماژول فعال — pb موبایل: فاصله‌ی امن تا منوی پایین سایت */}
-        <main className="relative mx-auto w-full max-w-7xl flex-1 space-y-6 p-4 pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)] sm:p-6 md:pb-16 lg:p-8">
+        <main className="relative mx-auto w-full max-w-7xl flex-1 space-y-6 p-4 sm:p-6 md:pb-16 lg:p-8">
           <div
             className="pointer-events-none absolute inset-x-0 top-0 -z-[1] h-64 bg-teal-500/[0.05] blur-[110px]"
             aria-hidden

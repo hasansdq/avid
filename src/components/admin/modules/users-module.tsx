@@ -2,13 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Ban,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Columns3,
   Eye,
+  FilterX,
   GraduationCap,
   IdCard,
   Inbox,
@@ -37,6 +42,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -52,6 +63,7 @@ import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDeleteUser, type UserDeleteMode } from "@/components/admin/shared/confirm-delete-user";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { InstallmentsDialog } from "@/components/admin/shared/installments-dialog";
+import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
 import { TeacherPaymentsDialog } from "@/components/admin/shared/teacher-payments-dialog";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { StatusBadge } from "@/components/admin/shared/status-badge";
@@ -81,6 +93,29 @@ import {
 } from "@/lib/national-id";
 
 type StatusFilter = "all" | "active" | "blocked";
+type RoleFilter = "all" | "student" | "teacher";
+
+/** کلیدهای مرتب‌سازی سمت سرور — هماهنگ با GET /api/admin/users */
+type SortKey = "name" | "enrollments" | "createdAt";
+type SortDir = "asc" | "desc";
+
+/** ستون‌های جدول کاربران که می‌توان مخفی کرد — «کاربر» و «عملیات» همیشه دیده می‌شوند */
+type ColKey = "enrollments" | "status" | "createdAt";
+
+const USER_COLUMNS: { key: ColKey; label: string }[] = [
+  { key: "enrollments", label: "ثبت‌نام‌ها" },
+  { key: "status", label: "وضعیت حساب" },
+  { key: "createdAt", label: "تاریخ عضویت" },
+];
+
+const COLS_STORAGE_KEY = "avid.colvis:users";
+
+/** همه‌ی ستون‌های قابل‌تغییر به‌طور پیش‌فرض دیده می‌شوند */
+const defaultVisibleCols = (): Record<ColKey, boolean> => ({
+  enrollments: true,
+  status: true,
+  createdAt: true,
+});
 
 /* — نشان وضعیت حساب کاربر — */
 const ACCOUNT_STATUS: Record<string, { label: string; badge: string }> = {
@@ -1182,13 +1217,58 @@ function UserDetailDialog({
   );
 }
 
+/**
+ * سرستونِ قابل مرتب‌سازی — کلیک جهت را برمی‌گرداند؛ پیکانِ وضعیت فعلی
+ * (صعودی/نزولی) یا نشانگرِ «قابل مرتب‌سازی» برای ستون غیرفعال.
+ */
+function SortableHead({
+  label,
+  active,
+  dir,
+  onSort,
+  className,
+}: {
+  label: string;
+  active: boolean;
+  dir: SortDir;
+  onSort: () => void;
+  className?: string;
+}) {
+  return (
+    <TableHead
+      className={cn("text-center", className)}
+      aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
+    >
+      <button
+        type="button"
+        onClick={onSort}
+        aria-label={`مرتب‌سازی بر اساس ${label}`}
+        title={`مرتب‌سازی بر اساس ${label}`}
+        className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 font-bold text-foreground transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {label}
+        {active ? (
+          dir === "asc" ? (
+            <ArrowUp className="size-3.5 text-teal-600 dark:text-teal-300" aria-hidden />
+          ) : (
+            <ArrowDown className="size-3.5 text-teal-600 dark:text-teal-300" aria-hidden />
+          )
+        ) : (
+          <ArrowUpDown className="size-3.5 text-muted-foreground/50" aria-hidden />
+        )}
+      </button>
+    </TableHead>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /*  ماژول اصلی «مدیریت کاربران»                                        */
 /* ------------------------------------------------------------------ */
 
 /**
  * ماژول «مدیریت کاربران» —
- * فهرست کاربران ثبت‌نام‌شده‌ی سایت (جست‌وجو + فیلتر وضعیت + صفحه‌بندی)،
+ * فهرست کاربران ثبت‌نام‌شده‌ی سایت (جست‌وجو + فیلتر وضعیت/نقش/تاریخ/سن +
+ * مرتب‌سازی ستون‌ها + نمایش/مخفی‌کردن ستون‌ها + صفحه‌بندی)،
  * پروفایل و ثبت‌نام‌های هر کاربر، مسدودسازی/فعال‌سازی، ویرایش و حذف.
  */
 export function UsersModule() {
@@ -1201,6 +1281,48 @@ export function UsersModule() {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
+
+  /* — فیلترهای پیشرفته: نقش، بازه‌ی تاریخ عضویت (میلادی YYYY-MM-DD از JalaliDateField) — */
+  const [role, setRole] = useState<RoleFilter>("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  /* — بازه‌ی سنی: متن ورودی جدا از مقدار اعمال‌شده (اعمال با blur یا Enter) — */
+  const [ageMinText, setAgeMinText] = useState("");
+  const [ageMaxText, setAgeMaxText] = useState("");
+  const [ageMin, setAgeMin] = useState("");
+  const [ageMax, setAgeMax] = useState("");
+
+  /* — مرتب‌سازی سمت سرور (پیش‌فرض: جدیدترین عضویت) — */
+  const [sort, setSort] = useState<SortKey>("createdAt");
+  const [dir, setDir] = useState<SortDir>("desc");
+
+  // — نمایش/مخفی‌کردن ستون‌ها (در localStorage ذخیره می‌شود) —
+  const [visibleCols, setVisibleCols] = useState<Record<ColKey, boolean>>(
+    defaultVisibleCols
+  );
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(COLS_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Partial<Record<ColKey, boolean>>;
+      setVisibleCols((prev) => ({ ...prev, ...saved }));
+    } catch {
+      // مقدار ذخیره‌شده خراب است — همان پیش‌فرض‌ها اعمال می‌شود
+    }
+  }, []);
+
+  function toggleCol(key: ColKey) {
+    setVisibleCols((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(COLS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ذخیره‌سازی محلی در دسترس نیست — فقط همین نشست اعمال می‌شود
+      }
+      return next;
+    });
+  }
 
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -1236,12 +1358,22 @@ export function UsersModule() {
     return () => clearTimeout(t);
   }, [q]);
 
-  /** دریافت فهرست کاربران بر اساس فیلترها */
+  /** دریافت فهرست کاربران بر اساس فیلترها و مرتب‌سازی (همه سمت سرور) */
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      const params = new URLSearchParams({ page: String(page), status });
+      const params = new URLSearchParams({
+        page: String(page),
+        status,
+        role,
+        sort,
+        dir,
+      });
       if (query) params.set("q", query);
+      if (dateFrom) params.set("from", dateFrom);
+      if (dateTo) params.set("to", dateTo);
+      if (ageMin) params.set("ageMin", ageMin);
+      if (ageMax) params.set("ageMax", ageMax);
       const data = await apiFetch<UsersListResponse>(
         `/api/admin/users?${params.toString()}`
       );
@@ -1257,7 +1389,7 @@ export function UsersModule() {
     } finally {
       setLoading(false);
     }
-  }, [page, status, query]);
+  }, [page, status, role, query, dateFrom, dateTo, ageMin, ageMax, sort, dir]);
 
   useEffect(() => {
     load();
@@ -1284,6 +1416,74 @@ export function UsersModule() {
   /** تغییر فیلتر وضعیت → بازگشت به صفحه‌ی اول */
   function changeStatusFilter(next: StatusFilter) {
     setStatus(next);
+    setPage(1);
+  }
+
+  /** تغییر فیلتر نقش → بازگشت به صفحه‌ی اول */
+  function changeRoleFilter(next: RoleFilter) {
+    setRole(next);
+    setPage(1);
+  }
+
+  /** انتخاب تاریخ عضویت (از JalaliDateField — میلادی YYYY-MM-DD) → صفحه‌ی اول */
+  function changeDateFilter(side: "from" | "to", value: string) {
+    if (side === "from") {
+      setDateFrom(value);
+    } else {
+      setDateTo(value);
+    }
+    setPage(1);
+  }
+
+  /** اعمال فیلتر سنی با blur یا Enter — فقط عدد صحیح ۰ تا ۱۵۰ پذیرفته می‌شود */
+  function commitAge(side: "min" | "max") {
+    const text = side === "min" ? ageMinText : ageMaxText;
+    const n = parseInt(toEnDigits(text), 10);
+    const next = Number.isFinite(n) && n >= 0 && n <= 150 ? String(n) : "";
+    if (side === "min") {
+      setAgeMinText(next);
+      setAgeMin(next);
+    } else {
+      setAgeMaxText(next);
+      setAgeMax(next);
+    }
+    setPage(1);
+  }
+
+  /** آیا یکی از فیلترها (جز جست‌وجو) فعال است؟ — نمایش «پاک کردن فیلترها» */
+  const hasActiveFilters =
+    status !== "all" ||
+    role !== "all" ||
+    dateFrom !== "" ||
+    dateTo !== "" ||
+    ageMin !== "" ||
+    ageMax !== "";
+
+  /** پاک کردن همه‌ی فیلترها — جست‌وجو دست‌نخورده می‌ماند */
+  function clearFilters() {
+    setStatus("all");
+    setRole("all");
+    setDateFrom("");
+    setDateTo("");
+    setAgeMinText("");
+    setAgeMaxText("");
+    setAgeMin("");
+    setAgeMax("");
+    setPage(1);
+  }
+
+  /**
+   * کلیک روی سرستونِ قابل مرتب‌سازی —
+   * همان ستون: برگرداندن جهت؛ ستون جدید: جهتِ طبیعی
+   * (تاریخ عضویت نزولی = جدیدترین اول؛ نام و شمار ثبت‌نام صعودی).
+   */
+  function toggleSort(key: SortKey) {
+    if (sort === key) {
+      setDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSort(key);
+      setDir(key === "createdAt" ? "desc" : "asc");
+    }
     setPage(1);
   }
 
@@ -1369,7 +1569,8 @@ export function UsersModule() {
     const blocked = user.status === "blocked";
     const busy = busyId === user.id;
     return (
-      <div className={cn("flex items-center gap-1.5", compact ? "" : "flex-wrap")}>
+      // دکمه‌های عملیات در جدول وسط‌چین و در کارت موبایل از ابتدای خط
+      <div className={cn("flex items-center gap-1.5", compact ? "justify-center" : "flex-wrap")}>
         {/* افزودن به دانشجویان یک دوره (دکمه‌ی +) */}
         <Button
           variant="ghost"
@@ -1510,9 +1711,9 @@ export function UsersModule() {
         {/* — تب «لیست کاربران»: فیلترها + جدول/کارت‌ها + صفحه‌بندی — */}
         <TabsContent value="users" className="space-y-5">
 
-          {/* — فیلترها: جست‌وجو + وضعیت + به‌روزرسانی — */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
+          {/* — فیلترها: جست‌وجو + وضعیت حساب + نقش + عملیات (افزودن/به‌روزرسانی/ستون‌ها) — */}
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={q}
@@ -1522,46 +1723,191 @@ export function UsersModule() {
                 className="h-11 rounded-xl bg-foreground/[0.03] pr-10 text-sm dark:bg-white/[0.04]"
               />
             </div>
-            <Select
-              value={status}
-              onValueChange={(v) => {
-                if (v === "") return;
-                changeStatusFilter(v as StatusFilter);
-              }}
-              dir="rtl"
-            >
-              <SelectTrigger
-                aria-label="فیلتر وضعیت حساب"
-                className="h-11 w-full rounded-xl bg-foreground/[0.03] text-sm sm:w-44 dark:bg-white/[0.04]"
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                value={status}
+                onValueChange={(v) => {
+                  if (v === "") return;
+                  changeStatusFilter(v as StatusFilter);
+                }}
+                dir="rtl"
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">همه‌ی وضعیت‌ها</SelectItem>
-                <SelectItem value="active">فعال</SelectItem>
-                <SelectItem value="blocked">مسدود</SelectItem>
-              </SelectContent>
-            </Select>
-            {/* افزودن کاربر جدید (نام، نام خانوادگی و شماره الزامی) */}
-            <Button
-              onClick={() => setAddOpen(true)}
-              aria-label="افزودن کاربر جدید"
-              className={`h-11 rounded-xl px-5 text-xs font-bold ${btnGradient}`}
-            >
-              <UserPlus className="size-4" />
-              افزودن کاربر
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => load()}
-              disabled={loading}
-              aria-label="به‌روزرسانی فهرست"
-              title="به‌روزرسانی"
-              className="h-11 rounded-xl px-4 font-bold"
-            >
-              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-              <span className="sm:hidden">به‌روزرسانی</span>
-            </Button>
+                <SelectTrigger
+                  aria-label="فیلتر وضعیت حساب"
+                  className="h-11 w-full rounded-xl bg-foreground/[0.03] text-sm sm:w-40 dark:bg-white/[0.04]"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">همه‌ی وضعیت‌ها</SelectItem>
+                  <SelectItem value="active">فعال</SelectItem>
+                  <SelectItem value="blocked">مسدود</SelectItem>
+                </SelectContent>
+              </Select>
+              {/* فیلتر نقش حساب — دانش‌آموز / مدرس (از User.role) */}
+              <Select
+                value={role}
+                onValueChange={(v) => {
+                  if (v === "") return;
+                  changeRoleFilter(v as RoleFilter);
+                }}
+                dir="rtl"
+              >
+                <SelectTrigger
+                  aria-label="فیلتر نقش"
+                  className="h-11 w-full rounded-xl bg-foreground/[0.03] text-sm sm:w-40 dark:bg-white/[0.04]"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">همه‌ی نقش‌ها</SelectItem>
+                  <SelectItem value="student">دانش‌آموز</SelectItem>
+                  <SelectItem value="teacher">مدرس</SelectItem>
+                </SelectContent>
+              </Select>
+              {/* افزودن کاربر جدید (نام، نام خانوادگی و شماره الزامی) */}
+              <Button
+                onClick={() => setAddOpen(true)}
+                aria-label="افزودن کاربر جدید"
+                className={`h-11 rounded-xl px-5 text-xs font-bold ${btnGradient}`}
+              >
+                <UserPlus className="size-4" />
+                افزودن کاربر
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => load()}
+                disabled={loading}
+                aria-label="به‌روزرسانی فهرست"
+                title="به‌روزرسانی"
+                className="h-11 rounded-xl px-4 font-bold"
+              >
+                <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+                <span className="sm:hidden">به‌روزرسانی</span>
+              </Button>
+              {/* نمایش/مخفی‌کردن ستون‌های جدول — «کاربر» و «عملیات» همیشه دیده می‌شوند */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className="h-11 rounded-xl px-4 text-xs font-bold"
+                    aria-label="نمایش و مخفی‌کردن ستون‌های جدول"
+                  >
+                    <Columns3 className="size-4" />
+                    ستون‌ها
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuCheckboxItem checked disabled className="text-xs">
+                    کاربر
+                  </DropdownMenuCheckboxItem>
+                  {USER_COLUMNS.map((col) => (
+                    <DropdownMenuCheckboxItem
+                      key={col.key}
+                      checked={visibleCols[col.key]}
+                      onCheckedChange={() => toggleCol(col.key)}
+                      onSelect={(e) => e.preventDefault()}
+                      className="text-xs"
+                    >
+                      {col.label}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  <DropdownMenuCheckboxItem checked disabled className="text-xs">
+                    عملیات
+                  </DropdownMenuCheckboxItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+
+          {/* — فیلترهای پیشرفته: بازه‌ی تاریخ عضویت (شمسی) + بازه‌ی سنی + پاک کردن فیلترها — */}
+          <div className="glass flex flex-col gap-3 rounded-2xl p-3 sm:flex-row sm:flex-wrap sm:items-end">
+            <div className="space-y-1.5 sm:w-48">
+              <Label htmlFor="users-filter-date-from" className="text-[0.7rem] font-black text-muted-foreground">
+                از تاریخ عضویت
+              </Label>
+              <JalaliDateField
+                id="users-filter-date-from"
+                value={dateFrom}
+                onChange={(v) => changeDateFilter("from", v)}
+                clearable
+                placeholder="از تاریخ..."
+                ariaLabel="از تاریخ عضویت"
+                className="h-10"
+              />
+            </div>
+            <div className="space-y-1.5 sm:w-48">
+              <Label htmlFor="users-filter-date-to" className="text-[0.7rem] font-black text-muted-foreground">
+                تا تاریخ عضویت
+              </Label>
+              <JalaliDateField
+                id="users-filter-date-to"
+                value={dateTo}
+                onChange={(v) => changeDateFilter("to", v)}
+                clearable
+                placeholder="تا تاریخ..."
+                ariaLabel="تا تاریخ عضویت"
+                className="h-10"
+              />
+            </div>
+            <div className="flex items-end gap-2">
+              <div className="w-full space-y-1.5 sm:w-24">
+                <Label htmlFor="users-filter-age-min" className="text-[0.7rem] font-black text-muted-foreground">
+                  از سن
+                </Label>
+                <Input
+                  id="users-filter-age-min"
+                  value={ageMinText}
+                  onChange={(e) =>
+                    setAgeMinText(
+                      toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 3)
+                    )
+                  }
+                  onBlur={() => commitAge("min")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitAge("min");
+                  }}
+                  inputMode="numeric"
+                  dir="ltr"
+                  placeholder="مثلاً ۱۵"
+                  className="h-10 rounded-xl bg-foreground/[0.03] text-center font-bold tabular-nums dark:bg-white/[0.04]"
+                />
+              </div>
+              <div className="w-full space-y-1.5 sm:w-24">
+                <Label htmlFor="users-filter-age-max" className="text-[0.7rem] font-black text-muted-foreground">
+                  تا سن
+                </Label>
+                <Input
+                  id="users-filter-age-max"
+                  value={ageMaxText}
+                  onChange={(e) =>
+                    setAgeMaxText(
+                      toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 3)
+                    )
+                  }
+                  onBlur={() => commitAge("max")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitAge("max");
+                  }}
+                  inputMode="numeric"
+                  dir="ltr"
+                  placeholder="مثلاً ۴۰"
+                  className="h-10 rounded-xl bg-foreground/[0.03] text-center font-bold tabular-nums dark:bg-white/[0.04]"
+                />
+              </div>
+            </div>
+            {/* نشانگر فیلتر فعال — پاک کردن همه‌ی فیلترها (جست‌وجو می‌ماند) */}
+            {hasActiveFilters ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={clearFilters}
+                className="h-10 rounded-xl px-3 text-xs font-bold text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <FilterX className="size-4" />
+                پاک کردن فیلترها
+              </Button>
+            ) : null}
           </div>
 
           {/* — جدول (دسکتاپ) + کارت (موبایل) — */}
@@ -1581,12 +1927,12 @@ export function UsersModule() {
               icon={Inbox}
               title="کاربری یافت نشد"
               description={
-                query || status !== "all"
+                query || hasActiveFilters
                   ? "با این جست‌وجو یا فیلتر کاربری وجود ندارد؛ عبارت دیگری را امتحان کنید."
                   : "هنوز کاربری از فرم ثبت‌نام سایت عضو نشده است."
               }
             >
-              {!query && status === "all" ? (
+              {!query && !hasActiveFilters ? (
                 <Button
                   onClick={() => setAddOpen(true)}
                   size="sm"
@@ -1603,13 +1949,36 @@ export function UsersModule() {
               <div className="glass hidden overflow-hidden rounded-2xl md:block">
                 <div className="max-h-[70vh] overflow-y-auto">
                   <Table>
+                    {/* — سرستون‌ها: «کاربر» از ابتدای خط، بقیه وسط‌چین؛ ستون‌های مخفی رندر نمی‌شوند — */}
                     <TableHeader>
                       <TableRow>
-                        <TableHead>کاربر</TableHead>
-                        <TableHead>ثبت‌نام‌ها</TableHead>
-                        <TableHead>وضعیت حساب</TableHead>
-                        <TableHead>تاریخ عضویت</TableHead>
-                        <TableHead className="text-left">عملیات</TableHead>
+                        <SortableHead
+                          label="کاربر"
+                          active={sort === "name"}
+                          dir={dir}
+                          onSort={() => toggleSort("name")}
+                          className="text-start"
+                        />
+                        {visibleCols.enrollments ? (
+                          <SortableHead
+                            label="ثبت‌نام‌ها"
+                            active={sort === "enrollments"}
+                            dir={dir}
+                            onSort={() => toggleSort("enrollments")}
+                          />
+                        ) : null}
+                        {visibleCols.status ? (
+                          <TableHead className="text-center">وضعیت حساب</TableHead>
+                        ) : null}
+                        {visibleCols.createdAt ? (
+                          <SortableHead
+                            label="تاریخ عضویت"
+                            active={sort === "createdAt"}
+                            dir={dir}
+                            onSort={() => toggleSort("createdAt")}
+                          />
+                        ) : null}
+                        <TableHead className="text-center">عملیات</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1620,7 +1989,7 @@ export function UsersModule() {
                             : ACCOUNT_STATUS.active;
                         return (
                           <TableRow key={u.id}>
-                            <TableCell className="max-w-44">
+                            <TableCell className="max-w-44 text-start">
                               <div className="flex items-center gap-3">
                                 <span
                                   className={`flex size-9 shrink-0 items-center justify-center rounded-xl text-sm font-black text-white ${tileGradient} shadow-md`}
@@ -1657,34 +2026,40 @@ export function UsersModule() {
                                 </div>
                               </div>
                             </TableCell>
-                            <TableCell>
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-foreground/[0.05] px-2.5 py-1 text-xs font-bold tabular-nums text-foreground">
-                                <ClipboardList className="size-3.5 text-teal-600/70 dark:text-teal-300/70" />
-                                {faDigits(u.enrollmentsCount)}
-                              </span>
-                            </TableCell>
-                            <TableCell>
-                              <span
-                                className={cn(
-                                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[0.65rem] font-bold",
-                                  statusMeta.badge
-                                )}
-                              >
-                                {u.status === "blocked" ? (
-                                  <Ban className="size-3" />
-                                ) : (
-                                  <CheckCircle2 className="size-3" />
-                                )}
-                                {statusMeta.label}
-                              </span>
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap">
-                              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                <CalendarDays className="size-3.5 text-teal-600/70 dark:text-teal-300/70" />
-                                {faDate(u.createdAt)}
-                              </span>
-                            </TableCell>
-                            <TableCell className="text-left">
+                            {visibleCols.enrollments ? (
+                              <TableCell className="text-center">
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-foreground/[0.05] px-2.5 py-1 text-xs font-bold tabular-nums text-foreground">
+                                  <ClipboardList className="size-3.5 text-teal-600/70 dark:text-teal-300/70" />
+                                  {faDigits(u.enrollmentsCount)}
+                                </span>
+                              </TableCell>
+                            ) : null}
+                            {visibleCols.status ? (
+                              <TableCell className="text-center">
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[0.65rem] font-bold",
+                                    statusMeta.badge
+                                  )}
+                                >
+                                  {u.status === "blocked" ? (
+                                    <Ban className="size-3" />
+                                  ) : (
+                                    <CheckCircle2 className="size-3" />
+                                  )}
+                                  {statusMeta.label}
+                                </span>
+                              </TableCell>
+                            ) : null}
+                            {visibleCols.createdAt ? (
+                              <TableCell className="whitespace-nowrap text-center">
+                                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                  <CalendarDays className="size-3.5 text-teal-600/70 dark:text-teal-300/70" />
+                                  {faDate(u.createdAt)}
+                                </span>
+                              </TableCell>
+                            ) : null}
+                            <TableCell className="text-center">
                               {rowActions(u, true)}
                             </TableCell>
                           </TableRow>
@@ -1719,14 +2094,16 @@ export function UsersModule() {
                               </p>
                               <RoleChip u={u} />
                             </div>
-                            <span
-                              className={cn(
-                                "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[0.6rem] font-bold",
-                                statusMeta.badge
-                              )}
-                            >
-                              {statusMeta.label}
-                            </span>
+                            {visibleCols.status ? (
+                              <span
+                                className={cn(
+                                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[0.6rem] font-bold",
+                                  statusMeta.badge
+                                )}
+                              >
+                                {statusMeta.label}
+                              </span>
+                            ) : null}
                           </div>
                           <a
                             href={`tel:${u.phone}`}
@@ -1747,18 +2124,22 @@ export function UsersModule() {
                               {faDigits(u.nationalId)}
                             </p>
                           ) : null}
-                          <p className="mt-1 flex items-center gap-1.5 text-[0.65rem] text-muted-foreground">
-                            <CalendarDays className="size-3" />
-                            عضویت: {faDate(u.createdAt)}
-                          </p>
+                          {visibleCols.createdAt ? (
+                            <p className="mt-1 flex items-center gap-1.5 text-[0.65rem] text-muted-foreground">
+                              <CalendarDays className="size-3" />
+                              عضویت: {faDate(u.createdAt)}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 text-[0.6rem] font-bold">
-                        <span className="rounded-full bg-foreground/[0.05] px-2.5 py-1 tabular-nums text-foreground">
-                          {faDigits(u.enrollmentsCount)} ثبت‌نام
-                        </span>
-                      </div>
+                      {visibleCols.enrollments ? (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[0.6rem] font-bold">
+                          <span className="rounded-full bg-foreground/[0.05] px-2.5 py-1 tabular-nums text-foreground">
+                            {faDigits(u.enrollmentsCount)} ثبت‌نام
+                          </span>
+                        </div>
+                      ) : null}
 
                       <div className="border-t border-foreground/[0.07] pt-3 dark:border-white/[0.07]">
                         {rowActions(u, false)}

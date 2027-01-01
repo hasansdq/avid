@@ -78,6 +78,8 @@ export async function POST(req: NextRequest) {
       data: {
         title,
         description,
+        // تصویر بندانگشتی دسته (اختیاری — آپلود/گالری/آدرس)
+        imageUrl: str(body.imageUrl).slice(0, 500),
         sortOrder: int(body.sortOrder, 0),
         published: bool(body.published, true),
         courseLinks: { create: courseIds.map((courseId) => ({ courseId })) },

@@ -136,7 +136,7 @@ export function CourseGroupsEditor({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-border">
+    <div dir="rtl" className="overflow-x-auto rounded-xl border border-border">
       <Table className="min-w-[760px]">
         <TableHeader>
           <TableRow className="bg-foreground/[0.03] hover:bg-foreground/[0.03] dark:bg-white/[0.03]">

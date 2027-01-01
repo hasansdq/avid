@@ -63,6 +63,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
       if (!parsed.ok) return bad(parsed.error);
       data.description = parsed.value;
     }
+    // تصویر بندانگشتی دسته (اختیاری — رشته‌ی خالی = حذف تصویر)
+    if ("imageUrl" in body) data.imageUrl = str(body.imageUrl).slice(0, 500);
     if ("sortOrder" in body) data.sortOrder = int(body.sortOrder, 0);
     if ("published" in body) data.published = bool(body.published, true);
 

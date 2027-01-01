@@ -1,4 +1,6 @@
+import { learnerTargets } from "@/lib/course-assignment-access";
 import { NextRequest, NextResponse } from "next/server";
+
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/user-auth";
 import { recordUploadedFile } from "@/lib/uploaded-files";
@@ -60,7 +62,14 @@ export async function POST(
     const { assignmentId } = await params;
     const assignment = await db.assignment.findUnique({
       where: { id: assignmentId },
-      select: { id: true, classId: true, title: true },
+      select: {
+        id: true,
+        classId: true,
+        courseId: true,
+        groupId: true,
+        title: true,
+        course: { select: { title: true } },
+      },
     });
     if (!assignment) {
       return NextResponse.json(
@@ -69,15 +78,34 @@ export async function POST(
       );
     }
 
-    // — عضویت در کلاسِ تکلیف —
-    const membership = await db.classMembership.findUnique({
-      where: { userId_classId: { userId: session.id, classId: assignment.classId } },
-      select: { id: true },
-    });
-    if (!membership) {
+    // — دسترسی: عضویت در کلاسِ تکلیف، یا فراگیرِ دوره با تطبیق گروه هدف —
+    if (assignment.classId) {
+      const membership = await db.classMembership.findUnique({
+        where: { userId_classId: { userId: session.id, classId: assignment.classId } },
+        select: { id: true },
+      });
+      if (!membership) {
+        return NextResponse.json(
+          { error: "شما عضو کلاسِ این تکلیف نیستید." },
+          { status: 403 }
+        );
+      }
+    } else if (assignment.courseId) {
+      // تکلیف گروهی → فقط فراگیران همان گروه؛ تکلیف کل دوره → همه‌ی فراگیران
+      // دوره (ثبت‌نام گروه‌دار از طریق group.courseId و بدون گروه با تطبیق عنوان)
+      const { courseIds, groupIds } = await learnerTargets(session.id);
+      const learner = courseIds.includes(assignment.courseId) &&
+        (!assignment.groupId || groupIds.includes(assignment.groupId));
+      if (!learner) {
+        return NextResponse.json(
+          { error: "شما فراگیرِ این دوره نیستید یا این تکلیف برای گروه شما نیست." },
+          { status: 403 }
+        );
+      }
+    } else {
       return NextResponse.json(
-        { error: "شما عضو کلاسِ این تکلیف نیستید." },
-        { status: 403 }
+        { error: "تکلیف یافت نشد." },
+        { status: 404 }
       );
     }
 

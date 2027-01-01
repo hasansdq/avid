@@ -1,3 +1,4 @@
+import { learnerTargets } from "@/lib/course-assignment-access";
 import { NextRequest, NextResponse } from "next/server";
 import { createReadStream, statSync } from "node:fs";
 import { Readable } from "node:stream";
@@ -113,10 +114,14 @@ async function accessAllowed(
     ],
   };
   if (file.storedPath.startsWith("/uploads/assignments/files/")) {
+    const { courseIds, groupIds } = await learnerTargets(session.id);
     const assignments = await db.assignment.findMany({
       where: {
-        ...matchingPath,
-        classRoom: { members: { some: { userId: session.id } } },
+        AND: [matchingPath, { OR: [
+          { classRoom: { members: { some: { userId: session.id } } } },
+          { classId: null, courseId: { in: courseIds },
+            OR: [{ groupId: null }, { groupId: { in: groupIds } }] },
+        ] }],
       },
       select: { fileUrl: true, fileName: true, filesJson: true },
     });

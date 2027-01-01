@@ -440,7 +440,7 @@ function SampleFileField({
             <input
               type="file"
               accept={SAMPLE_QUESTION_ACCEPT}
-              className="sr-only"
+              className="hidden"
               disabled={uploading}
               onChange={(e) => {
                 handleUpload(e.target.files?.[0]);
@@ -470,7 +470,7 @@ function SampleFileField({
           <input
             type="file"
             accept={SAMPLE_QUESTION_ACCEPT}
-            className="sr-only"
+            className="hidden"
             disabled={uploading}
             onChange={(e) => {
               handleUpload(e.target.files?.[0]);

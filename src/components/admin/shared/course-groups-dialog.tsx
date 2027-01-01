@@ -221,6 +221,7 @@ export function CourseGroupsDialog({
           <Tabs
             value={tab}
             onValueChange={(v) => setTab(v as "active" | "archived")}
+            dir="rtl"
             className="flex min-h-0 flex-1 flex-col"
           >
             <TabsList className="grid w-full shrink-0 grid-cols-2">

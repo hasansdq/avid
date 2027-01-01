@@ -333,6 +333,10 @@ for CRITICAL in \
   "src/app/api/admin/certificates/bulk/route.ts" \
   "prisma/migrations/20261231000004_appearance_config/migration.sql" \
   "prisma/migrations/20261231000005_cert_bulk_group_fields/migration.sql" \
+  "prisma/migrations/20270101000000_course_assignments/migration.sql" \
+  "prisma/migrations/20270101000001_exercise_category_image/migration.sql" \
+  "src/lib/course-assignment-access.ts" \
+  "deploy/check-v19.sh" \
   "src/app/api/admin/courses/[id]/groups/[groupId]/route.ts" \
   "src/lib/course-availability.ts" \
   "tests/enrollment-flow.cjs" \

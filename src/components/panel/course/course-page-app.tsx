@@ -42,6 +42,7 @@ import {
 } from "@/components/panel/panel-dashboard";
 import { CourseSamplesPage } from "@/components/panel/course/course-samples-page";
 import { CourseExercisesList } from "@/components/panel/course/course-exercises-list";
+import { PanelStatsSidebar } from "@/components/panel/panel-stats-sidebar";
 import type {
   PanelCourseEnrollee,
   PanelCoursePageData,
@@ -592,12 +593,31 @@ export function CoursePageApp({
           </div>
         </section>
 
-        {/* ————— چهار کارت تب — هم‌طرح کارت‌های پنجگانه‌ی پنل ————— */}
-        <CourseTabCards
-          active={activeTab}
-          onSelect={selectTab}
-          counts={counts}
-        />
+        {/* ————— چیدمان: دسکتاپ = سایدبار آماری سمت راست + محتوا؛ موبایل = کارت‌های تب ————— */}
+        <div className="flex flex-col gap-4 sm:gap-6 md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:items-start md:gap-6">
+          <PanelStatsSidebar
+            items={COURSE_TABS.map((meta) => ({
+              key: meta.key,
+              label: meta.label,
+              icon: meta.icon,
+              color: meta.color,
+              count: counts[meta.key],
+            }))}
+            active={activeTab}
+            onSelect={(key) => selectTab(key as CourseTab)}
+            ariaLabel="بخش‌های صفحه‌ی دوره"
+            className="hidden md:block"
+          />
+
+          <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
+            {/* ————— چهار کارت تب (فقط موبایل) ————— */}
+            <div className="md:hidden">
+              <CourseTabCards
+                active={activeTab}
+                onSelect={selectTab}
+                counts={counts}
+              />
+            </div>
 
         {/* ————— محتوای تب فعال ————— */}
         <div
@@ -684,19 +704,21 @@ export function CoursePageApp({
                 <AccessPromptBox
                   icon={ClipboardCheck}
                   title="شما در این دوره ثبت‌نام نکرده‌اید"
-                  message="وضعیت ثبت‌نام، پرداخت‌ها، اقساط و حضور و غیاب شما پس از ثبت‌نام در همین دوره نمایش داده می‌شود."
+                  message="وضعیت ثبت‌نام و حضور و غیاب شما پس از ثبت‌نام در همین دوره نمایش داده می‌شود."
                   actions={REGISTER_ACTIONS}
                 />
               ) : (
                 <AccessPromptBox
                   icon={ClipboardCheck}
                   title="برای دیدن وضعیت خود در این دوره وارد شوید"
-                  message="وضعیت ثبت‌نام، پرداخت‌ها، اقساط و حضور و غیاب شما در همین دوره، پس از ورود به حساب نمایش داده می‌شود."
+                  message="وضعیت ثبت‌نام و حضور و غیاب شما در همین دوره، پس از ورود به حساب نمایش داده می‌شود."
                   actions={LOGIN_ACTIONS}
                 />
               )}
             </section>
           ) : null}
+        </div>
+          </div>
         </div>
 
         {/* ————— استاد مالک: مالی و پرداخت‌های این دوره ————— */}
@@ -718,10 +740,10 @@ export function CoursePageApp({
         className="pointer-events-none absolute inset-x-0 top-0 -z-[1] h-80 bg-[radial-gradient(58%_75%_at_50%_0%,rgba(70,226,206,0.10),transparent_72%)] dark:bg-[radial-gradient(58%_75%_at_50%_0%,rgba(70,226,206,0.07),transparent_72%)]"
       />
 
-      {/* pb موبایل: فاصله‌ی امن تا منوی پایین ثابت */}
+      {/* فاصله‌ی امن تا منوی پایین موبایل را خودِ منو (استایل سراسری body) تامین می‌کند */}
       <main
         className={cn(
-          "mx-auto flex w-full max-w-[1216px] flex-1 flex-col gap-4 px-4 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] pt-4 sm:gap-6 sm:px-6 sm:pt-6 md:pb-12",
+          "mx-auto flex w-full max-w-[1216px] flex-1 flex-col gap-4 px-4 pt-4 sm:gap-6 sm:px-6 sm:pt-6 md:pb-12",
           refreshing && "opacity-70 transition-opacity"
         )}
       >

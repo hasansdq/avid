@@ -443,6 +443,8 @@ export interface PanelCourseExerciseCategory {
   id: string;
   title: string;
   description: string;
+  /** تصویر بندانگشتی دسته — در کارت پنل سمت راست نمایش داده می‌شود؛ خالی = بدون تصویر */
+  imageUrl: string;
   items: PanelCourseExerciseItem[];
 }
 

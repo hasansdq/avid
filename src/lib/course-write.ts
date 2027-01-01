@@ -19,11 +19,11 @@ export const groupSelect = {
 export async function checkGroupRemoval(tx: Prisma.TransactionClient, groupId: string) {
   const linked = await tx.courseGroup.findUnique({
     where: { id: groupId },
-    select: { _count: { select: { enrollments: true, examLinks: true } } },
+    select: { _count: { select: { enrollments: true, examLinks: true, assignments: true } } },
   });
   if (!linked) throw new GroupError("گروه پیدا نشد.", 404);
-  if (linked._count.enrollments || linked._count.examLinks) {
-    throw new GroupError("این گروه سابقهٔ ثبت‌نام یا آزمون دارد؛ به‌جای حذف، آن را بایگانی کنید.");
+  if (linked._count.enrollments || linked._count.examLinks || linked._count.assignments) {
+    throw new GroupError("این گروه سابقهٔ ثبت‌نام، آزمون یا تکلیف دارد؛ به‌جای حذف، آن را بایگانی کنید.");
   }
 }
 

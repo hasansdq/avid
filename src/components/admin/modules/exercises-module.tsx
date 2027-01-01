@@ -47,6 +47,7 @@ import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
 import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
+import { ImageUrlField } from "@/components/admin/shared/image-url-field";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { PublishSwitch } from "@/components/admin/shared/publish-switch";
 import { btnGradient } from "@/components/admin/shared/styles";
@@ -93,6 +94,7 @@ import { richTextPreview } from "@/lib/rich/rich-html";
 interface CategoryForm {
   title: string;
   description: string;
+  imageUrl: string;
   sortOrder: string;
   published: boolean;
   courseIds: string[];
@@ -410,7 +412,7 @@ function AttachmentsField({
                 </span>
                 <input
                   type="file"
-                  className="sr-only"
+                  className="hidden"
                   disabled={disabled || uploading}
                   onChange={(e) => {
                     void handleUpload(e.target.files?.[0]);
@@ -547,6 +549,17 @@ function CategoryDialog({
               placeholder="مثلاً: تمرین‌های جلسه‌ی اول"
             />
           </Field>
+          {/* — تصویر بندانگشتی دسته — در کارت دسته‌ی پنل کاربر سمت راست نمایش داده می‌شود — */}
+          <ImageUrlField
+            id="ex-cat-image"
+            label="تصویر بندانگشتی دسته (اختیاری)"
+            value={form.imageUrl}
+            onChange={(v) => set("imageUrl", v)}
+            hint="در پنل کاربر، سمت راست عنوان دسته نمایش داده می‌شود"
+            previewClassName="h-16 w-16 rounded-xl"
+            previewAlt="پیش‌نمایش تصویر دسته"
+            section="exercises"
+          />
           <Field label="توضیح کوتاه" htmlFor="ex-cat-desc" hint="اختیاری — توضیح کوتاه درباره‌ی این دسته">
             {/* توضیح دسته تمرین — ویرایشگر متن کلاسیک */}
             <RichTextField
@@ -647,6 +660,7 @@ function emptyCategoryForm(editing: ExerciseCategoryWithMeta | null): CategoryFo
   return {
     title: editing?.title ?? "",
     description: editing?.description ?? "",
+    imageUrl: editing?.imageUrl ?? "",
     sortOrder: editing ? String(editing.sortOrder) : "",
     published: editing?.published ?? true,
     courseIds: editing ? editing.courses.map((c) => c.id) : [],
@@ -868,6 +882,7 @@ export function ExercisesModule() {
     const payload = {
       title,
       description: form.description.trim(),
+      imageUrl: form.imageUrl.trim(),
       sortOrder: Number(form.sortOrder) || 0,
       published: form.published,
       courseIds: form.courseIds,
@@ -1074,10 +1089,22 @@ export function ExercisesModule() {
                     className="glass flex flex-col gap-3 rounded-2xl p-4"
                   >
                     <div className="flex items-start justify-between gap-2">
+                      {/* بندانگشتی دسته — کنار عنوان (در نبود تصویر، آیکون) */}
+                      {cat.imageUrl ? (
+                                                <img
+                          src={cat.imageUrl}
+                          alt=""
+                          aria-hidden
+                          className="size-11 shrink-0 rounded-xl border border-border object-cover"
+                        />
+                      ) : (
+                        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-teal-500/10 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300">
+                          <BookOpen className="size-4.5" />
+                        </span>
+                      )}
                       <div className="min-w-0 flex-1">
-                        <h3 className="flex items-center gap-2 text-sm font-black text-foreground">
-                          <BookOpen className="size-4 shrink-0 text-teal-600 dark:text-teal-300" />
-                          <span className="truncate"><MathText as="span" value={cat.title} /></span>
+                        <h3 className="truncate text-sm font-black text-foreground">
+                          <MathText as="span" value={cat.title} />
                         </h3>
                         {cat.description ? (
                           /* پیش‌نمایش توضیح دسته — استخراج متن ساده از HTML غنی */

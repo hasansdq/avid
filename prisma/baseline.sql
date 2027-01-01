@@ -248,6 +248,7 @@ CREATE TABLE "ExerciseCategory" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "title" TEXT NOT NULL,
     "description" TEXT NOT NULL DEFAULT '',
+    "imageUrl" TEXT NOT NULL DEFAULT '',
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "published" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -438,7 +439,9 @@ CREATE TABLE "ClassMembership" (
 -- CreateTable
 CREATE TABLE "Assignment" (
     "id" TEXT NOT NULL PRIMARY KEY,
-    "classId" TEXT NOT NULL,
+    "classId" TEXT,
+    "courseId" TEXT,
+    "groupId" TEXT,
     "title" TEXT NOT NULL,
     "description" TEXT NOT NULL DEFAULT '',
     "dueDate" DATETIME,
@@ -447,7 +450,9 @@ CREATE TABLE "Assignment" (
     "filesJson" TEXT NOT NULL DEFAULT '',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
-    CONSTRAINT "Assignment_classId_fkey" FOREIGN KEY ("classId") REFERENCES "ClassRoom" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    CONSTRAINT "Assignment_classId_fkey" FOREIGN KEY ("classId") REFERENCES "ClassRoom" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "Assignment_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "Assignment_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "CourseGroup" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -1036,6 +1041,9 @@ CREATE UNIQUE INDEX "ClassMembership_userId_classId_key" ON "ClassMembership"("u
 CREATE INDEX "Assignment_classId_idx" ON "Assignment"("classId");
 
 -- CreateIndex
+CREATE INDEX "Assignment_courseId_idx" ON "Assignment"("courseId");
+
+-- CreateIndex
 CREATE INDEX "AssignmentSubmission_assignmentId_idx" ON "AssignmentSubmission"("assignmentId");
 
 -- CreateIndex
@@ -1049,10 +1057,12 @@ CREATE UNIQUE INDEX "Certificate_code_key" ON "Certificate"("code");
 
 -- CreateIndex
 CREATE INDEX "Certificate_userId_idx" ON "Certificate"("userId");
-CREATE INDEX "Certificate_nationalId_idx" ON "Certificate"("nationalId");
 
 -- CreateIndex
 CREATE INDEX "Certificate_courseId_idx" ON "Certificate"("courseId");
+
+-- CreateIndex
+CREATE INDEX "Certificate_nationalId_idx" ON "Certificate"("nationalId");
 
 -- CreateIndex
 CREATE INDEX "Exam_courseId_idx" ON "Exam"("courseId");

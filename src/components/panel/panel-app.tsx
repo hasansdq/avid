@@ -152,8 +152,8 @@ export function PanelApp({ settings }: { settings: SiteSettings }) {
         />
       ) : null}
 
-      {/* pb موبایل: فاصله‌ی امن تا منوی پایین ثابت (۶۴px + فضای امن + فاصله‌ی ۲۰px) */}
-      <main className={SHELL_CONTAINER + " flex flex-1 flex-col pb-[calc(env(safe-area-inset-bottom,0px)+5.25rem) pt-4 sm:pt-6 md:pb-12"}>
+      {/* فاصله‌ی امن تا منوی پایین موبایل را خودِ منو (استایل سراسری body) تامین می‌کند */}
+      <main className={SHELL_CONTAINER + " flex flex-1 flex-col pt-4 sm:pt-6 md:pb-12"}>
         {view === "loading" ? <LoadingScreen /> : null}
         {view === "login" ? (
           <div className="flex flex-1 items-center justify-center py-6">

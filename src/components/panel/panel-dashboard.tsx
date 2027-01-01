@@ -75,6 +75,7 @@ import { TeacherClassesSection } from "@/components/panel/teacher/teacher-classe
 import { TeacherStreamsSection } from "@/components/panel/teacher/teacher-streams";
 import { TeacherFinanceSection } from "@/components/panel/teacher/teacher-finance";
 import { TeacherExamsSection } from "@/components/panel/teacher/teacher-exams";
+import { PanelStatsSidebar } from "@/components/panel/panel-stats-sidebar";
 
 /**
  * PanelDashboard — داشبورد پنل کاربران.
@@ -155,13 +156,16 @@ const INSTALLMENT_BADGES: Record<string, { label: string; badge: string }> = {
 /** نشان کوچک با حاشیه‌ی ملایم */
 function Chip({
   className,
+  title,
   children,
 }: {
   className?: string;
+  title?: string;
   children: React.ReactNode;
 }) {
   return (
     <span
+      title={title}
       className={cn(
         "inline-flex select-none items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[0.65rem] font-black",
         className
@@ -942,6 +946,28 @@ export function PanelDashboard({
               ? assignmentsCount
               : (teacherCounts[section] ?? null);
 
+  // — آیتم‌های سایدبار آماری دسکتاپ — همان کلیدها/شمارنده‌های کارت‌های ردیفی —
+  const sidebarCounts: Partial<Record<SectionKey, SectionCount>> = {
+    courses: myCourses.length,
+    assignments: assignmentsCount,
+    exams: examsCount,
+    certificates: certificatesCount,
+    payments: paymentsCount,
+    ...(isTeacher ? teacherCounts : {}),
+  };
+  const sidebarItems = (
+    effectiveMode === "teacher" ? TEACHER_SECTION_KEYS : BASE_SECTION_KEYS
+  ).map((key) => {
+    const meta = SECTIONS[key];
+    return {
+      key,
+      label: sectionLabel(key, isTeacher),
+      icon: meta.icon,
+      color: meta.color,
+      count: sidebarCounts[key] ?? null,
+    };
+  });
+
   return (
     <div
       className={cn(
@@ -1067,25 +1093,30 @@ export function PanelDashboard({
       {/* ————— سوییچ دو نما — فقط برای استاد ————— */}
       {isTeacher ? <ModeSwitch mode={mode} onChange={switchMode} /> : null}
 
-      {/* ————— پنج کارت ناوبری — استاد: بخش‌های استاد؛ دانشجو: بخش‌های دانشجو ————— */}
-      <NavCards
-        active={section}
-        onSelect={handleSelectSection}
-        keys={
-          effectiveMode === "teacher"
-            ? TEACHER_SECTION_KEYS
-            : BASE_SECTION_KEYS
-        }
-        isTeacher={isTeacher}
-        counts={{
-          courses: myCourses.length,
-          assignments: assignmentsCount,
-          exams: examsCount,
-          certificates: certificatesCount,
-          payments: paymentsCount,
-          ...(isTeacher ? teacherCounts : {}),
-        }}
-      />
+      {/* ————— چیدمان: دسکتاپ = سایدبار آماری سمت راست + محتوا؛ موبایل = کارت‌های ردیفی ————— */}
+      <div className="flex flex-col gap-4 sm:gap-6 md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:items-start md:gap-6">
+        <PanelStatsSidebar
+          items={sidebarItems}
+          active={section}
+          onSelect={(key) => handleSelectSection(key as SectionKey)}
+          className="hidden md:block"
+        />
+
+        <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
+          {/* ————— پنج کارت ناوبری (فقط موبایل) — استاد: بخش‌های استاد؛ دانشجو: بخش‌های دانشجو ————— */}
+          <div className="md:hidden">
+            <NavCards
+              active={section}
+              onSelect={handleSelectSection}
+              keys={
+                effectiveMode === "teacher"
+                  ? TEACHER_SECTION_KEYS
+                  : BASE_SECTION_KEYS
+              }
+              isTeacher={isTeacher}
+              counts={sidebarCounts}
+            />
+          </div>
 
       {/* ————— محتوای بخش فعال — لنگر اسکرولِ فقط با انتخاب کاربر —————
           scroll-mt فاصله‌ی امن بالای محتوا را هنگام اسکرول حفظ می‌کند. */}
@@ -1117,14 +1148,13 @@ export function PanelDashboard({
           }
         />
 
-        {/* دوره‌ها — کارت‌های عمودی دوره‌های فراگیری‌شده (تصویر ۱۶:۹، عنوان،
-            تاریخ ثبت‌نام، وضعیت پرداخت و دکمه‌ی ورود به صفحه‌ی دوره) */}
+        {/* دوره‌ها — کارت‌های افقیِ لیستی (تصویر سمت راست، اطلاعات وسط، دکمه‌ی ورود سمت چپ) */}
         {section === "courses" ? (
           <section aria-label="دوره‌های من">
             {myCourses.length === 0 ? (
               <EmptyEnrollments />
             ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="flex flex-col gap-3">
                 {myCourses.map((e) => (
                   <CourseCard key={e.id} enrollment={e} />
                 ))}
@@ -1169,6 +1199,8 @@ export function PanelDashboard({
 
         {/* ساخت آزمون (استاد) — ایجاد/ویرایش آزمون، ادیتور سوالات و تصحیح */}
         {section === "teacher-exams" ? <TeacherExamsSection /> : null}
+      </div>
+        </div>
       </div>
     </div>
   );
@@ -1247,33 +1279,35 @@ function CourseCard({ enrollment: e }: { enrollment: PanelEnrollment }) {
         : "هنوز پرداختی ثبت نشده است";
 
   return (
-    <article className="flex h-full flex-col overflow-hidden rounded-[20px] border border-border bg-card">
-      {/* تصویر ۱۶:۹ دوره — با جایگزین دفاعی در نبود تصویر */}
-      <div className="relative aspect-video w-full bg-muted">
+    <article className="flex h-full overflow-hidden rounded-[20px] border border-border bg-card">
+      {/* تصویر دوره — سمت راست، مربعِ جمع‌وجور */}
+      <div className="relative aspect-square w-24 shrink-0 bg-muted sm:w-32 md:w-36">
         <CourseCover
           icon=""
           imageUrl={e.courseImageUrl ?? ""}
           theme=""
           alt={e.course}
-          sizes="(min-width: 1024px) 376px, (min-width: 640px) 50vw, 100vw"
+          sizes="(min-width: 768px) 144px, (min-width: 640px) 128px, 96px"
         />
         {e.courseFinished ? (
-          <Chip className="absolute right-3 top-3 border-transparent bg-foreground/85 text-white dark:border-white/10 dark:bg-white/90 dark:text-black">
+          <Chip className="absolute right-2 top-2 border-transparent bg-foreground/85 text-white dark:border-white/10 dark:bg-white/90 dark:text-black">
             <Flag className="size-3" aria-hidden />
             پایان یافته
           </Chip>
         ) : null}
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 p-4">
+      {/* اطلاعات دوره — وسط */}
+      <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-3.5 sm:p-4">
         {/* عنوان + نشان‌ها */}
-        <div className="flex flex-col gap-1.5">
-          <h4 className="line-clamp-2 text-base font-black leading-7 text-foreground">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <h4 className="line-clamp-2 text-sm font-black leading-6 text-foreground sm:text-base sm:leading-7">
             {e.course}
           </h4>
           <div className="flex flex-wrap items-center gap-1.5">
             {attendee ? (
               <span
+                className="min-w-0"
                 title={`این دوره توسط شما برای ${attendee}${e.attendeeRelation ? ` (${e.attendeeRelation})` : ""} ثبت‌نام شده است`}
               >
                 <Chip className="border-violet-500/30 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300">
@@ -1286,15 +1320,15 @@ function CourseCard({ enrollment: e }: { enrollment: PanelEnrollment }) {
           </div>
         </div>
 
-        {/* تاریخ ثبت‌نام + وضعیت پرداخت */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.7rem] font-bold text-muted-foreground">
+        {/* تاریخ ثبت‌نام + وضعیت پرداخت — یک خط، برش با عرض کمتر */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[0.7rem] font-bold text-muted-foreground">
           <span className="flex items-center gap-1">
             <CalendarClock className="size-3.5 shrink-0" />
             ثبت‌نام: {faDate(e.createdAt)}
           </span>
-          <span className="flex flex-wrap items-center gap-1">
+          <span className="flex min-w-0 items-center gap-1">
             <Wallet className="size-3.5 shrink-0" />
-            {paymentText}
+            <span className="truncate">{paymentText}</span>
             {payStatus && e.paymentMethod === "cash" ? (
               <Chip className={cn("py-0 text-[0.6rem]", payStatus.badge)}>
                 {payStatus.label}
@@ -1302,23 +1336,25 @@ function CourseCard({ enrollment: e }: { enrollment: PanelEnrollment }) {
             ) : null}
           </span>
         </div>
+      </div>
 
-        {/* دکمه‌ی تمام‌عرض ورود به صفحه‌ی دوره */}
+      {/* دکمه‌ی ورود به صفحه‌ی دوره — سمت چپ، هم‌ارتفاع کارت */}
+      <div className="flex shrink-0 items-center border-s border-border p-3 sm:p-4">
         {e.courseId ? (
           <Button
             asChild
-            className={cn(PRIMARY_BTN, "mt-auto h-11 w-full text-sm")}
+            className={cn(PRIMARY_BTN, "h-11 rounded-xl px-4 text-sm whitespace-nowrap")}
           >
             <Link
               href={`/panel/course/${e.courseId}`}
               aria-label={`ورود به صفحه دوره ${e.course}`}
             >
-              ورود به صفحه دوره
+              ورود
               <ChevronLeft className="size-4" />
             </Link>
           </Button>
         ) : (
-          <span className="mt-auto flex h-11 w-full items-center justify-center rounded-xl border border-dashed border-border text-xs font-bold text-muted-foreground">
+          <span className="flex h-11 items-center justify-center rounded-xl border border-dashed border-border px-4 text-xs font-bold text-muted-foreground whitespace-nowrap">
             دوره حذف شده
           </span>
         )}
@@ -1542,7 +1578,6 @@ export function EnrollmentCard({
   const status = isEnrollmentStatus(e.status)
     ? ENROLLMENT_STATUSES[e.status]
     : null;
-  const payStatus = PAYMENT_STATUSES[e.paymentStatus] ?? null;
 
   return (
     <article className={CARD}>
@@ -1581,44 +1616,10 @@ export function EnrollmentCard({
         </div>
       </div>
 
-      {/* ————— اقساط و پرداختی‌ها — بالاتر از حضور و غیاب و برجسته — */}
-      <CoursePaymentsBlock enrollment={e} />
-
-      {/* فراداده */}
+      {/* فراداده — اقساط و پرداخت‌ها در این بخش نمایش داده نمی‌شوند (در «پرداخت‌ها» و «شهریه»ی صفحه‌ی دوره هستند) */}
       <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {e.groupTitle ? (
           <MetaRow label="گروه">{e.groupTitle}</MetaRow>
-        ) : null}
-        {e.paymentMethod ? (
-          <MetaRow label="روش پرداخت">
-            {PAYMENT_METHODS[e.paymentMethod] ?? "—"}
-          </MetaRow>
-        ) : null}
-        {payStatus ? (
-          <MetaRow label="وضعیت پرداخت">
-            <Chip className={payStatus.badge}>{payStatus.label}</Chip>
-          </MetaRow>
-        ) : null}
-        {e.paymentStatus === "paid" && e.paymentRefId ? (
-          <MetaRow label="کد پیگیری">
-            <span dir="ltr" className="tabular-nums">
-              {faDigits(e.paymentRefId)}
-            </span>
-          </MetaRow>
-        ) : null}
-        {e.discountCode ? (
-          <MetaRow label="کد تخفیف">
-            <span className="flex items-center gap-1.5">
-              <span dir="ltr" className="font-black tracking-wide">
-                {e.discountCode}
-              </span>
-              {e.discountAmount ? (
-                <Chip className="border-violet-500/30 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300">
-                  −{faDigits(e.discountAmount.toLocaleString("en-US"))} تومان
-                </Chip>
-              ) : null}
-            </span>
-          </MetaRow>
         ) : null}
         <MetaRow label="تاریخ ثبت‌نام">{faDate(e.createdAt)}</MetaRow>
         {e.grade !== null && e.grade !== undefined ? (
@@ -1855,62 +1856,64 @@ export function InstallmentsBlock({
             <li
               key={i.id}
               className={cn(
-                "rounded-xl border px-3.5 py-3 dark:border-white/[0.07]",
+                "rounded-xl border px-3 py-2.5 sm:px-3.5 sm:py-3 dark:border-white/[0.07]",
                 unpaidItem
                   ? "border-amber-500/25 bg-amber-500/[0.05] dark:bg-amber-400/[0.05]"
                   : "border-foreground/[0.07] bg-foreground/[0.02] dark:bg-white/[0.02]"
               )}
             >
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-sm font-black text-foreground">
-                    قسط {faDigits(i.index)}
-                  </span>
-                  <span className="text-sm font-bold tabular-nums text-foreground/90">
-                    {faAmount(i.amount)} تومان
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="select-none text-[0.65rem] font-semibold text-muted-foreground">
-                    سررسید: {faDate(i.dueDate)}
-                  </span>
-                  {badge ? (
-                    <Chip className={badge.badge}>
-                      {i.status === "paid" ? (
-                        <Check className="size-3" strokeWidth={3} />
-                      ) : null}
-                      {badge.label}
-                    </Chip>
-                  ) : null}
-                  {unpaidItem ? (
-                    <Button
-                      type="button"
-                      onClick={() =>
-                        void startInstallmentPayment([i.id], i.id)
-                      }
-                      disabled={paying !== null}
-                      aria-label={`پرداخت قسط ${faDigits(i.index)}`}
-                      title="پرداخت آنلاین این قسط — قبل از سررسید هم قابل پرداخت است"
-                      className="h-8 rounded-lg bg-panel-btn px-4 text-[0.65rem] font-black text-panel-btn-fg transition-all dark:text-panel-btn-fg"
-                    >
-                      {isPayingThis ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <CreditCard className="size-3.5" />
-                      )}
-                      پرداخت
-                    </Button>
-                  ) : null}
-                </div>
+              {/* یک سطر ثابت — با کاهش عرض هم به سطر دوم نمی‌رود؛ تاریخ سررسید در فضای باقی‌مانده برش می‌خورد */}
+              <div className="flex items-center gap-2 whitespace-nowrap sm:gap-3">
+                <span className="shrink-0 text-xs font-black text-foreground sm:text-sm">
+                  قسط {faDigits(i.index)}
+                </span>
+                <span className="shrink-0 text-xs font-bold tabular-nums text-foreground/90 sm:text-sm">
+                  {faAmount(i.amount)} تومان
+                </span>
+                <span
+                  className="min-w-0 flex-1 truncate text-[0.65rem] font-semibold text-muted-foreground"
+                  title={`سررسید: ${faDate(i.dueDate)}`}
+                >
+                  سررسید: {faDate(i.dueDate)}
+                </span>
+                {badge ? (
+                  <Chip
+                    className={cn("shrink-0", badge.badge)}
+                    title={
+                      i.status === "paid" && i.paidAt
+                        ? `پرداخت‌شده در تاریخ ${faDate(i.paidAt)}`
+                        : undefined
+                    }
+                  >
+                    {i.status === "paid" ? (
+                      <Check className="size-3" strokeWidth={3} />
+                    ) : null}
+                    {badge.label}
+                  </Chip>
+                ) : null}
+                {unpaidItem ? (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      void startInstallmentPayment([i.id], i.id)
+                    }
+                    disabled={paying !== null}
+                    aria-label={`پرداخت قسط ${faDigits(i.index)}`}
+                    title="پرداخت آنلاین این قسط — قبل از سررسید هم قابل پرداخت است"
+                    className="h-8 shrink-0 rounded-lg bg-panel-btn px-3 text-[0.65rem] font-black text-panel-btn-fg transition-all dark:text-panel-btn-fg"
+                  >
+                    {isPayingThis ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <CreditCard className="size-3.5" />
+                    )}
+                    پرداخت
+                  </Button>
+                ) : null}
               </div>
 
-              {i.status === "paid" && i.paidAt ? (
-                <p className="mt-1.5 text-[0.65rem] font-semibold text-emerald-600/80 dark:text-emerald-300/80">
-                  پرداخت‌شده در تاریخ {faDate(i.paidAt)}
-                </p>
-              ) : null}
               {i.note ? (
-                <p className="mt-1.5 text-[0.65rem] leading-5 text-muted-foreground">
+                <p className="mt-1 truncate text-[0.65rem] leading-5 text-muted-foreground">
                   {i.note}
                 </p>
               ) : null}
@@ -2052,21 +2055,6 @@ export function CashPaymentBlock({ enrollment: e }: { enrollment: PanelEnrollmen
       </div>
     </div>
   );
-}
-
-/**
- * CoursePaymentsBlock — بلوک یکپارچه‌ی «اقساط و پرداختی‌ها» برای کارت دوره:
- * اقساطی → لیست اقساط با دکمه‌ی پرداخت؛ نقدی → خلاصه با دکمه‌ی پرداخت.
- * در نبود هر دو، هیچ چیزی رندر نمی‌شود.
- */
-function CoursePaymentsBlock({ enrollment: e }: { enrollment: PanelEnrollment }) {
-  if (e.paymentMethod === "installment" && e.installments.length > 0) {
-    return <InstallmentsBlock enrollment={e} />;
-  }
-  if (e.paymentMethod === "cash" && e.paymentAmount != null) {
-    return <CashPaymentBlock enrollment={e} />;
-  }
-  return null;
 }
 
 

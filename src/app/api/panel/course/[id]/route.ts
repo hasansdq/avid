@@ -173,6 +173,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       id: string;
       title: string;
       description: string;
+      imageUrl: string;
       items: {
         id: string;
         title: string;
@@ -212,6 +213,7 @@ export async function GET(req: NextRequest, { params }: Params) {
           id: cat.id,
           title: cat.title,
           description: cat.description,
+          imageUrl: cat.imageUrl,
           items: cat.items.map((item) => ({
             id: item.id,
             title: item.title,

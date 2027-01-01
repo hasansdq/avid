@@ -166,6 +166,10 @@ model Course {
   // دعوت‌های کلاس‌های آنلاین (استریم) این دوره
   streamInvitations StreamInvitation[]
 
+  // — تکالیف اختصاصی این دوره (بدون کلاس) — هر تکلیف می‌تواند کل دوره یا
+  // یک گروه زمانی مشخص را هدف بگیرد؛ حذف دوره، تکالیفش را آبشاری پاک می‌کند
+  assignments Assignment[]
+
   // — استاد مالک دوره (اختیاری) — دوره‌هایی که استاد از پنل خود ساخته است؛
   // null یعنی دوره‌ی مدیر. حذف استاد، دوره‌ها را نگه می‌دارد (SetNull).
   teacher   User?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
@@ -215,6 +219,9 @@ model CourseGroup {
 
   // آزمون‌هایی که فقط به همین گروه زمانی اختصاص دارند (پیوند چنددوره‌ای)
   examLinks ExamCourseLink[]
+
+  // تکالیف دوره‌ای که فقط به همین گروه زمانی اختصاص دارند
+  assignments Assignment[]
 
   @@index([courseId])
 }
@@ -410,6 +417,9 @@ model ExerciseCategory {
   id          String   @id @default(cuid())
   title       String
   description String   @default("")
+  // — تصویر بندانگشتی دسته‌ی تمرین (آپلود/گالری/آدرس) — در کارت دسته‌ی پنل
+  // کاربر سمت راست نمایش داده می‌شود؛ خالی = بدون تصویر
+  imageUrl    String   @default("")
   sortOrder   Int      @default(0)
   published   Boolean  @default(true)
   // دوره‌هایی که این دسته به آن‌ها اختصاص یافته (چندبه‌چند صریح)
@@ -777,8 +787,14 @@ model ClassMembership {
 // با rewrite به روتی با گره‌ی نشست — الگوی گواهینامه‌ها).
 model Assignment {
   id          String    @id @default(cuid())
-  classRoom   ClassRoom @relation(fields: [classId], references: [id], onDelete: Cascade)
-  classId     String
+  classRoom   ClassRoom? @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classId     String?
+  // — تکلیف «دوره‌ای» (بدون کلاس): دوره‌ی هدف و گروه زمانی هدف (اختیاری) —
+  // groupId خالی یعنی تکلیف برای کل دوره (همه‌ی فراگیران) است
+  course      Course?     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId    String?
+  group       CourseGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  groupId     String?
   title       String
   description String    @default("")
   // مهلت تحویل (اختیاری) — null یعنی بدون مهلت
@@ -794,6 +810,7 @@ model Assignment {
   submissions AssignmentSubmission[]
 
   @@index([classId])
+  @@index([courseId])
 }
 
 // ارسال تکلیف توسط دانش‌آموز — هر (تکلیف، کاربر) فقط یک ارسال دارد؛

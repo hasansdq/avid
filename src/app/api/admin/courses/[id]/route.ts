@@ -35,13 +35,13 @@ export async function DELETE(req: NextRequest, { params }: Params) {
 
   try {
     const { id } = await params;
-    // گروه‌های دوره با Cascade حذف می‌شوند؛ ثبت‌نام‌ها باقی می‌مانند
-    // (پیوندشان SetNull می‌شود و عنوان دوره/گروه به‌صورت متن باقی می‌ماند)
-    const course = await db.course
-      .delete({ where: { id } })
-      .catch(() => null);
-
-    if (!course) return bad("دوره‌ای با این شناسه یافت نشد.", 404);
+    const result = await db.course.deleteMany({
+      where: { id, assignments: { none: {} } },
+    });
+    if (!result.count) {
+      if (!await db.course.findUnique({ where: { id }, select: { id: true } })) return bad("دوره یافت نشد.", 404);
+      return bad("این دوره تکلیف دارد. ابتدا وضعیت تکالیف و پاسخ‌ها را بررسی کنید.", 409);
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("course DELETE error:", error);

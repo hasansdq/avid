@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ClipboardList,
   Copy,
   Check,
+  EllipsisVertical,
   Eye,
   Loader2,
   Link2,
@@ -25,6 +26,16 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Dialog,
   DialogContent,
   DialogFooter,
@@ -34,9 +45,32 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { apiFetch, toastApiError } from "@/components/admin/api";
 import { ConfirmDelete } from "@/components/admin/shared/confirm-delete";
 import { EmptyState } from "@/components/admin/shared/empty-state";
+import { TableSkeleton } from "@/components/admin/shared/table-skeleton";
 import { GalleryPickerButton } from "@/components/admin/shared/gallery-picker";
 import { ModuleHeader } from "@/components/admin/shared/module-header";
 import { JalaliDateField } from "@/components/admin/shared/jalali-date-field";
@@ -133,6 +167,9 @@ interface ClassForm {
   title: string;
   description: string;
 }
+
+/** حالت‌های مرتب‌سازی لیست کلاس‌ها */
+type ClassSortMode = "newest" | "oldest" | "alpha";
 
 /* ————————————— تکالیف کلاس ————————————— */
 
@@ -274,6 +311,90 @@ function CopyLinkButton({
 }
 
 /**
+ * منوی کشویی عملیات هر کلاس — یک دکمه (آیکون «⋯» در جدول، دکمه‌ی «عملیات»
+ * در کارت موبایل) که با کلیک همه‌ی عملیات کلاس را نشان می‌دهد:
+ * اعضای کلاس · تکالیف کلاس · لینک دعوت · ویرایش · حذف.
+ */
+function ClassActionsMenu({
+  c,
+  mobile = false,
+  onMembers,
+  onAssignments,
+  onLink,
+  onEdit,
+  onDelete,
+}: {
+  c: ClassRoomWithCount;
+  /** در کارت موبایل دکمه با متن «عملیات» نمایش داده می‌شود */
+  mobile?: boolean;
+  onMembers: () => void;
+  onAssignments: () => void;
+  onLink: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {mobile ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={`عملیات کلاس ${c.title}`}
+            aria-haspopup="menu"
+            className="h-11 rounded-xl px-4 text-xs font-bold"
+          >
+            <EllipsisVertical className="size-4" />
+            عملیات
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`عملیات کلاس ${c.title}`}
+            aria-haspopup="menu"
+            title="عملیات کلاس"
+            className="text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"
+          >
+            <EllipsisVertical className="size-4" />
+          </Button>
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem onClick={onMembers} className="gap-2 py-2.5 text-xs">
+          <Users className="size-4 shrink-0 text-teal-600 dark:text-teal-300" aria-hidden />
+          <span className="font-bold">اعضای کلاس</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onAssignments} className="gap-2 py-2.5 text-xs">
+          <ClipboardList className="size-4 shrink-0 text-cyan-600 dark:text-cyan-300" aria-hidden />
+          <span className="font-bold">تکالیف کلاس</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onLink} className="gap-2 py-2.5 text-xs">
+          <Link2 className="size-4 shrink-0 text-amber-600 dark:text-amber-300" aria-hidden />
+          <span className="font-bold">لینک دعوت</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onEdit} className="gap-2 py-2.5 text-xs">
+          <Pencil className="size-4 shrink-0" aria-hidden />
+          <span className="font-bold">ویرایش</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={onDelete}
+          variant="destructive"
+          className="gap-2 py-2.5 text-xs"
+        >
+          <Trash2 className="size-4 shrink-0" aria-hidden />
+          <span className="font-bold">حذف</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
  * ماژول کلاس‌ها — تعریف کلاس برای کاربران سایت.
  *
  * هر کلاس لینک دعوت یکتای خود را دارد (قابل مشاهده، کپی و تغییر)؛ کاربران
@@ -284,6 +405,15 @@ function CopyLinkButton({
 export function ClassesModule() {
   const [classes, setClasses] = useState<ClassRoomWithCount[] | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // — جست‌وجو/مرتب‌سازی لیست (سمت کلاینت — لیست کامل دریافت می‌شود) —
+  const [search, setSearch] = useState("");
+  const [sortMode, setSortMode] = useState<ClassSortMode>("newest");
+
+  /** کلاسِ در انتظار تأیید حذف — منوی عملیات فقط همین را باز می‌کند */
+  const [deleteTarget, setDeleteTarget] = useState<ClassRoomWithCount | null>(null);
+  /** حذف در جریان است — دکمه‌های دیالوگ تأیید قفل می‌شوند */
+  const [deleting, setDeleting] = useState(false);
 
   // — دیالوگ ایجاد/ویرایش —
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -348,6 +478,22 @@ export function ClassesModule() {
   useEffect(() => {
     load();
   }, [load]);
+
+  /** فیلتر (عنوان/توضیحات) + مرتب‌سازی لیست کلاس‌ها — سمت کلاینت */
+  const filtered = useMemo(() => {
+    const q = search.trim();
+    const list = (classes ?? []).filter((c) => {
+      if (!q) return true;
+      // جست‌وجو در متن ساده‌ی توضیح غنی (HTML) هم انجام می‌شود
+      return c.title.includes(q) || richTextPreview(c.description).includes(q);
+    });
+    const time = (d: string | Date) => new Date(d).getTime();
+    return [...list].sort((a, b) => {
+      if (sortMode === "alpha") return a.title.localeCompare(b.title, "fa");
+      if (sortMode === "oldest") return time(a.createdAt) - time(b.createdAt);
+      return time(b.createdAt) - time(a.createdAt);
+    });
+  }, [classes, search, sortMode]);
 
   /* ————————————— ایجاد / ویرایش ————————————— */
 
@@ -840,137 +986,250 @@ export function ClassesModule() {
         </Button>
       </ModuleHeader>
 
-      {loading && !classes ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="glass h-52 animate-pulse rounded-2xl" />
-          ))}
+      {/* فیلترها — جست‌وجو + مرتب‌سازی (به سبک جدول دوره‌ها) */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:flex-wrap">
+        <Select
+          value={sortMode}
+          onValueChange={(v) => setSortMode(v as ClassSortMode)}
+        >
+          <SelectTrigger className="w-full sm:w-40" aria-label="مرتب‌سازی کلاس‌ها">
+            <SelectValue placeholder="مرتب‌سازی" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="newest">جدیدترین اول</SelectItem>
+            <SelectItem value="oldest">قدیمی‌ترین اول</SelectItem>
+            <SelectItem value="alpha">الفبا (عنوان)</SelectItem>
+          </SelectContent>
+        </Select>
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute inset-y-0 start-3.5 my-auto size-4 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="جستجوی عنوان یا توضیحات کلاس..."
+            className="ps-10"
+            aria-label="جستجوی کلاس"
+          />
         </div>
-      ) : !classes || classes.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {faDigits(filtered.length)} کلاس
+        </p>
+      </div>
+
+      {/* جدول (دسکتاپ) + کارت (موبایل) */}
+      {loading && !classes ? (
+        <>
+          <div className="hidden md:block">
+            <TableSkeleton rows={5} cols={5} />
+          </div>
+          <div className="space-y-3 md:hidden" aria-hidden>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="glass h-28 animate-pulse rounded-2xl" />
+            ))}
+          </div>
+        </>
+      ) : filtered.length === 0 ? (
         <EmptyState
           icon={School}
-          title="هنوز کلاسی تعریف نشده است"
-          description="کلاس بسازید و لینک دعوت یکتای آن را با کاربران به اشتراک بگذارید — یا از دیالوگ «اعضا» به‌صورت مستقیم (تکی/گروهی) عضو اضافه کنید."
+          title="کلاسی یافت نشد"
+          description={
+            classes && classes.length > 0
+              ? "فیلترها را تغییر دهید یا عبارت دیگری جستجو کنید."
+              : "کلاس بسازید و لینک دعوت یکتای آن را با کاربران به اشتراک بگذارید — یا از دیالوگ «اعضا» به‌صورت مستقیم (تکی/گروهی) عضو اضافه کنید."
+          }
         >
-          <Button onClick={openCreate} size="sm" className={`rounded-xl ${btnGradient}`}>
-            <Plus className="size-4" />
-            ساخت اولین کلاس
-          </Button>
+          {(!classes || classes.length === 0) && (
+            <Button onClick={openCreate} size="sm" className={`rounded-xl ${btnGradient}`}>
+              <Plus className="size-4" />
+              ساخت اولین کلاس
+            </Button>
+          )}
         </EmptyState>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {classes.map((c) => (
-            <article
-              key={c.id}
-              className="glass flex flex-col gap-4 rounded-2xl p-4 transition-colors hover:border-foreground/20 sm:p-5"
-            >
-              <div className="flex items-start gap-3">
-                <span
-                  className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-md shadow-teal-500/20"
-                  aria-hidden
-                >
-                  <School className="size-5 text-teal-950" strokeWidth={2.2} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-black text-foreground">
-                    {c.title}
-                  </p>
-                  <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">
-                    {/* پیش‌نمایش توضیح کلاس — استخراج متن ساده از HTML غنی */}
-                    {richTextPreview(c.description) || "بدون توضیحات"}
-                  </p>
-                </div>
-                <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-foreground/[0.03] px-2.5 py-1 text-[0.65rem] font-bold text-muted-foreground dark:bg-white/[0.03]">
-                  <Users className="size-3" />
-                  {faDigits(c._count.members)} عضو
-                </span>
-              </div>
+        <>
+          {/* — جدول دسکتاپ — */}
+          <div className="glass hidden overflow-hidden rounded-2xl md:block">
+            <div className="max-h-[70vh] overflow-y-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>کلاس</TableHead>
+                    <TableHead className="text-center">تعداد اعضا</TableHead>
+                    <TableHead className="text-center">لینک دعوت</TableHead>
+                    <TableHead className="text-center">تاریخ ایجاد</TableHead>
+                    <TableHead className="text-center">عملیات</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filtered.map((c) => (
+                    <TableRow key={c.id}>
+                      <TableCell className="max-w-64">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-md shadow-teal-500/20"
+                            aria-hidden
+                          >
+                            <School className="size-5 text-teal-950" strokeWidth={2.2} />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-black text-foreground">
+                              {c.title}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {/* پیش‌نمایش توضیح کلاس — استخراج متن ساده از HTML غنی */}
+                              {richTextPreview(c.description) || "بدون توضیحات"}
+                            </p>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-foreground/[0.03] px-2.5 py-1 text-[0.65rem] font-bold tabular-nums text-muted-foreground dark:bg-white/[0.03]">
+                          <Users className="size-3" />
+                          {faDigits(c._count.members)} عضو
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {/* لینک دعوت — نمایش + کپی */}
+                        <div className="flex items-center justify-center gap-1.5">
+                          <a
+                            href={`/join/${c.inviteSlug}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            dir="ltr"
+                            className="max-w-36 truncate text-left text-xs font-bold text-teal-700 underline-offset-4 hover:underline dark:text-teal-300"
+                            title={inviteUrl(c.inviteSlug)}
+                          >
+                            /join/{c.inviteSlug}
+                          </a>
+                          <CopyLinkButton slug={c.inviteSlug} />
+                        </div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-center text-xs text-muted-foreground">
+                        {faDate(c.createdAt)}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <div className="flex items-center justify-center">
+                          <ClassActionsMenu
+                            c={c}
+                            onMembers={() => void openMembers(c)}
+                            onAssignments={() => void openAssignments(c)}
+                            onLink={() => openLinkDialog(c)}
+                            onEdit={() => openEdit(c)}
+                            onDelete={() => setDeleteTarget(c)}
+                          />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
 
-              {/* لینک دعوت — نمایش + کپی */}
-              <div className="flex items-center gap-2 rounded-xl border border-border bg-foreground/[0.02] p-2 dark:bg-white/[0.02]">
-                <Link2 className="size-4 shrink-0 text-teal-600 dark:text-teal-300" aria-hidden />
-                <a
-                  href={`/join/${c.inviteSlug}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  dir="ltr"
-                  className="min-w-0 flex-1 truncate text-left text-xs font-bold text-teal-700 underline-offset-4 hover:underline dark:text-teal-300"
-                  title={inviteUrl(c.inviteSlug)}
-                >
-                  /join/{c.inviteSlug}
-                </a>
-                <CopyLinkButton slug={c.inviteSlug} />
-              </div>
-
-              <div className="flex items-center justify-between border-t border-foreground/[0.07] pt-3">
-                <span className="text-[0.65rem] font-semibold text-muted-foreground">
-                  ایجاد: {faDate(c.createdAt)}
-                </span>
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => void openMembers(c)}
-                    aria-label={`اعضای کلاس ${c.title}`}
-                    title="اعضای کلاس"
-                    className="relative"
+          {/* — کارت‌های موبایل — */}
+          <ul className="space-y-3 md:hidden">
+            {filtered.map((c) => (
+              <li key={c.id} className="glass rounded-2xl p-4">
+                <div className="flex items-start gap-3">
+                  <span
+                    className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 shadow-md shadow-teal-500/20"
+                    aria-hidden
                   >
-                    <Users className="size-4" />
-                    {c._count.members > 0 ? (
-                      <span className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-500 px-1 text-[0.55rem] font-black tabular-nums text-white">
-                        {faDigits(c._count.members)}
-                      </span>
-                    ) : null}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => void openAssignments(c)}
-                    aria-label={`تکالیف کلاس ${c.title}`}
-                    title="تکالیف کلاس — ایجاد تکلیف و بررسی ارسال‌ها"
-                    className="relative"
-                  >
-                    <ClipboardList className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => openLinkDialog(c)}
-                    aria-label={`لینک دعوت ${c.title}`}
-                    title="لینک دعوت — مشاهده، کپی و تغییر"
-                  >
-                    <Link2 className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => openEdit(c)}
-                    aria-label={`ویرایش کلاس ${c.title}`}
-                    title="ویرایش"
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                  <ConfirmDelete
-                    title={`حذف کلاس «${c.title}»`}
-                    description="این کلاس و عضویت‌های ثبت‌شده‌ی آن برای همیشه حذف می‌شود. مطمئن هستید؟"
-                    onConfirm={() => handleDelete(c)}
-                  >
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      aria-label={`حذف کلاس ${c.title}`}
-                      title="حذف"
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </ConfirmDelete>
+                    <School className="size-5 text-teal-950" strokeWidth={2.2} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-black text-foreground">
+                      {c.title}
+                    </p>
+                    <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">
+                      {/* پیش‌نمایش توضیح کلاس — استخراج متن ساده از HTML غنی */}
+                      {richTextPreview(c.description) || "بدون توضیحات"}
+                    </p>
+                  </div>
+                  <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-foreground/[0.03] px-2.5 py-1 text-[0.65rem] font-bold tabular-nums text-muted-foreground dark:bg-white/[0.03]">
+                    <Users className="size-3" />
+                    {faDigits(c._count.members)} عضو
+                  </span>
                 </div>
-              </div>
-            </article>
-          ))}
-        </div>
+
+                {/* لینک دعوت — نمایش + کپی */}
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-border bg-foreground/[0.02] p-2 dark:bg-white/[0.02]">
+                  <Link2 className="size-4 shrink-0 text-teal-600 dark:text-teal-300" aria-hidden />
+                  <a
+                    href={`/join/${c.inviteSlug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    dir="ltr"
+                    className="min-w-0 flex-1 truncate text-left text-xs font-bold text-teal-700 underline-offset-4 hover:underline dark:text-teal-300"
+                    title={inviteUrl(c.inviteSlug)}
+                  >
+                    /join/{c.inviteSlug}
+                  </a>
+                  <CopyLinkButton slug={c.inviteSlug} />
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-foreground/[0.07] pt-3 dark:border-white/[0.07]">
+                  <span className="text-[0.65rem] font-semibold text-muted-foreground">
+                    ایجاد: {faDate(c.createdAt)}
+                  </span>
+                  {/* عملیات — یک دکمه که منوی کشویی عملیات را باز می‌کند */}
+                  <ClassActionsMenu
+                    c={c}
+                    mobile
+                    onMembers={() => void openMembers(c)}
+                    onAssignments={() => void openAssignments(c)}
+                    onLink={() => openLinkDialog(c)}
+                    onEdit={() => openEdit(c)}
+                    onDelete={() => setDeleteTarget(c)}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
+
+      {/* دیالوگ تأیید حذف — از آیتم «حذف» منوی عملیات باز می‌شود */}
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(o) => !o && !deleting && setDeleteTarget(null)}
+      >
+        <AlertDialogContent dir="rtl" className="max-w-sm rounded-2xl">
+          <AlertDialogHeader className="text-right sm:text-right">
+            <AlertDialogTitle className="text-base">
+              حذف کلاس «{deleteTarget?.title}»
+            </AlertDialogTitle>
+            <AlertDialogDescription className="leading-6">
+              این کلاس و عضویت‌های ثبت‌شده‌ی آن برای همیشه حذف می‌شود. مطمئن هستید؟
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row-reverse gap-2 sm:justify-start">
+            <AlertDialogAction
+              dir="rtl"
+              disabled={deleting}
+              onClick={async () => {
+                if (!deleteTarget) return;
+                setDeleting(true);
+                try {
+                  await handleDelete(deleteTarget);
+                  setDeleteTarget(null);
+                } catch {
+                  // دیالوگ باز می‌ماند؛ خطا در handleDelete نمایش داده شده است
+                } finally {
+                  setDeleting(false);
+                }
+              }}
+              className="bg-destructive/90 font-bold text-white hover:bg-destructive"
+            >
+              {deleting ? <Loader2 className="size-4 animate-spin" /> : null}
+              بله، حذف شود
+            </AlertDialogAction>
+            <AlertDialogCancel dir="rtl" disabled={deleting}>
+              انصراف
+            </AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* ————— دیالوگ ایجاد/ویرایش کلاس ————— */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

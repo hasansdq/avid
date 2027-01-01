@@ -1,3 +1,4 @@
+import { learnerTargets } from "@/lib/course-assignment-access";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/user-auth";
@@ -73,9 +74,50 @@ export async function GET(req: NextRequest) {
 
     const byClass = new Map<string, typeof assignments>();
     for (const a of assignments) {
+      if (!a.classId) continue;
       const list = byClass.get(a.classId) ?? [];
       list.push(a);
       byClass.set(a.classId, list);
+    }
+
+    // — تکالیف دوره‌ای: دوره‌هایی که کاربر «فراگیر» آن‌هاست (خودش یا شخص دیگر) —
+    // پیوند ثبت‌نام به دوره: ثبت‌نامِ گروه‌دار از طریق group.courseId و ثبت‌نامِ
+    // بدون گروه از طریق تطبیق عنوان (الگوی enrollmentScope بقیه‌ی APIهای پنل).
+    // تکلیف کل دوره (groupId=null) یا تکلیف گروهِ ثبت‌نامِ او نمایش داده می‌شود.
+    const { courseIds, groupIds } = await learnerTargets(session.id);
+    const courseAssignments = courseIds.length
+      ? await db.assignment.findMany({
+          where: {
+            classId: null, courseId: { in: courseIds },
+            OR: [{ groupId: null }, { groupId: { in: groupIds } }],
+          },
+          orderBy: { createdAt: "desc" },
+          include: {
+            course: { select: { id: true, title: true } },
+            group: { select: { id: true, title: true } },
+            submissions: {
+              where: { userId: session.id },
+              select: {
+                id: true,
+                note: true,
+                fileUrl: true,
+                fileName: true,
+                filesJson: true,
+                status: true,
+                reviewedAt: true,
+                createdAt: true,
+              },
+            },
+          },
+        })
+      : [];
+
+    const byCourse = new Map<string, typeof courseAssignments>();
+    for (const a of courseAssignments) {
+      if (!a.courseId) continue;
+      const list = byCourse.get(a.courseId) ?? [];
+      list.push(a);
+      byCourse.set(a.courseId, list);
     }
 
     return NextResponse.json(
@@ -102,6 +144,30 @@ export async function GET(req: NextRequest) {
               : null,
           })),
         })),
+        // — تکالیف دوره‌ای — هر دوره با عنوان و تکالیف قابل مشاهده‌ی کاربر —
+        courses: courseAssignments.length
+          ? [...byCourse.entries()].map(([courseId, list]) => ({
+              id: courseId,
+              title: list[0].course?.title ?? "",
+              assignments: list.map((a) => ({
+                id: a.id,
+                title: a.title,
+                description: a.description,
+                dueDate: a.dueDate,
+                fileUrl: a.fileUrl,
+                fileName: a.fileName,
+                files: parseAssignmentFiles(a),
+                groupTitle: a.group?.title ?? null,
+                createdAt: a.createdAt,
+                mySubmission: a.submissions[0]
+                  ? {
+                      ...a.submissions[0],
+                      files: parseAssignmentFiles(a.submissions[0]),
+                    }
+                  : null,
+              })),
+            }))
+          : [],
       },
       { headers: { "Cache-Control": "no-store" } }
     );

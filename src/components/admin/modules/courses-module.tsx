@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ClipboardCheck, Copy, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, Users, Columns3, Archive, ArchiveRestore, EllipsisVertical, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, ClipboardList, Copy, GraduationCap, Loader2, Pencil, Plus, Search, Trash2, Banknote, CalendarClock, Armchair, CalendarDays, Users, Columns3, Archive, ArchiveRestore, EllipsisVertical, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,7 @@ import { apiFetch, toastApiError } from "@/components/admin/api";
 import { CourseAttendancePage } from "@/components/admin/shared/course-attendance";
 import { CourseLearnersPage } from "@/components/admin/shared/course-learners";
 import { CourseGroupsDialog } from "@/components/admin/shared/course-groups-dialog";
+import { CourseAssignmentsDialog } from "@/components/admin/shared/course-assignments-dialog";
 import {
   CourseGroupsEditor,
   GROUP_CAPACITY_MAX,
@@ -306,6 +307,9 @@ export function CoursesModule() {
 
   // — دوره‌ی انتخاب‌شده برای صفحه‌ی حضور و غیاب —
   const [attendanceCourse, setAttendanceCourse] = useState<CourseWithUsage | null>(null);
+
+  // — دوره‌ی انتخاب‌شده برای دیالوگ «تکالیف دوره» (ارسال تکلیف) —
+  const [assignmentsCourse, setAssignmentsCourse] = useState<CourseWithUsage | null>(null);
 
   // — دوره‌ی انتخاب‌شده برای صفحه‌ی «لیست فراگیران» —
   const [learnersCourse, setLearnersCourse] = useState<CourseWithUsage | null>(null);
@@ -1337,6 +1341,7 @@ export function CoursesModule() {
                                 setLearnersCourse(course);
                               }}
                               onAttendance={() => setAttendanceCourse(course)}
+                              onAssignments={() => setAssignmentsCourse(course)}
                               onDuplicate={() => openDuplicate(course)}
                               onEdit={() => openEdit(course)}
                               onDelete={() => setDeleteTarget(course)}
@@ -1531,6 +1536,7 @@ export function CoursesModule() {
                         setLearnersCourse(course);
                       }}
                       onAttendance={() => setAttendanceCourse(course)}
+                      onAssignments={() => setAssignmentsCourse(course)}
                       onDuplicate={() => openDuplicate(course)}
                       onEdit={() => openEdit(course)}
                       onDelete={() => setDeleteTarget(course)}
@@ -2239,6 +2245,22 @@ export function CoursesModule() {
           if (groupsCourse) setLearnersCourse(groupsCourse);
         }}
       />
+
+      {/* دیالوگ «تکالیف دوره» — ارسال تکلیف به کل دوره یا گروه‌های انتخابی */}
+      <CourseAssignmentsDialog
+        course={
+          assignmentsCourse
+            ? {
+                id: assignmentsCourse.id,
+                title: assignmentsCourse.title,
+                groups: (assignmentsCourse.groups ?? [])
+                  .filter((g) => !g.archived)
+                  .map((g) => ({ id: g.id, title: g.title })),
+              }
+            : null
+        }
+        onOpenChange={(o) => !o && setAssignmentsCourse(null)}
+      />
     </div>
   );
 }
@@ -2340,6 +2362,7 @@ function CourseActionsMenu({
   mobile = false,
   onLearners,
   onAttendance,
+  onAssignments,
   onDuplicate,
   onEdit,
   onDelete,
@@ -2349,6 +2372,7 @@ function CourseActionsMenu({
   mobile?: boolean;
   onLearners: () => void;
   onAttendance: () => void;
+  onAssignments: () => void;
   onDuplicate: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -2391,6 +2415,10 @@ function CourseActionsMenu({
         <DropdownMenuItem onClick={onAttendance} className="gap-2 py-2.5 text-xs">
           <ClipboardCheck className="size-4 shrink-0 text-teal-600 dark:text-teal-300" aria-hidden />
           <span className="font-bold">حضور و غیاب</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onAssignments} className="gap-2 py-2.5 text-xs">
+          <ClipboardList className="size-4 shrink-0 text-cyan-600 dark:text-cyan-300" aria-hidden />
+          <span className="font-bold">ارسال تکلیف</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onDuplicate} className="gap-2 py-2.5 text-xs">
